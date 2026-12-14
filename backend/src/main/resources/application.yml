@@ -107,6 +107,9 @@ melonhub:
     jwt-secret: ${IDENTITY_JWT_SECRET:local-only-change-this-identity-secret-32}
     issuer: ${IDENTITY_JWT_ISSUER:https://identity.example.edu}
     expires-seconds: ${IDENTITY_JWT_EXPIRES_SECONDS:7200}
+    bootstrap-console-admin: ${MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN:false}
+    unified-console-enabled: ${MELONHUB_UNIFIED_CONSOLE_ENABLED:false}
+    course-global-enabled: ${MELONHUB_IDENTITY_COURSE_GLOBAL_ENABLED:false}
 logging:
   pattern:
     level: "%5p [%X{requestId:-}]"

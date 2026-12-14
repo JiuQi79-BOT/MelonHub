@@ -64,6 +64,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
     private final String bootstrapUser;
     private final String bootstrapPassword;
     private final boolean bootstrapReset;
+    private final boolean unifiedConsoleEnabled;
     private final int maxFailures;
     private final int lockMinutes;
     private final int sessionSeconds;
@@ -75,6 +76,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
                           @Value("${melonhub.admin-username}") String bootstrapUser,
                           @Value("${melonhub.admin-password}") String bootstrapPassword,
                           @Value("${melonhub.admin-password-reset:false}") boolean bootstrapReset,
+                          @Value("${melonhub.identity.unified-console-enabled:false}") boolean unifiedConsoleEnabled,
                           @Value("${melonhub.admin-security.max-failures:5}") int maxFailures,
                           @Value("${melonhub.admin-security.lock-minutes:15}") int lockMinutes,
                           @Value("${melonhub.admin-security.session-hours:8}") int sessionHours,
@@ -88,6 +90,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
         this.bootstrapUser = bootstrapUser;
         this.bootstrapPassword = bootstrapPassword;
         this.bootstrapReset = bootstrapReset;
+        this.unifiedConsoleEnabled = unifiedConsoleEnabled;
         this.maxFailures = maxFailures;
         this.lockMinutes = lockMinutes;
         this.sessionSeconds = sessionHours * 3600;
@@ -96,6 +99,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        if (unifiedConsoleEnabled) return;
         PasswordPolicy.validateBootstrapAdmin(bootstrapUser, bootstrapPassword);
         if (!accounts.accountExists(bootstrapUser)) {
             accounts.createAccount(bootstrapUser, "平台管理员", AdminPrincipal.SUPER_ADMIN,

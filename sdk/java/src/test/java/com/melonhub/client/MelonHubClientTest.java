@@ -108,6 +108,41 @@ class MelonHubClientTest {
     }
 
     @Test
+    @DisplayName("R27 统一身份后端权限查询使用指定受众并在撤权后立即返回拒绝")
+    void globalApiPermissionUsesAudienceAndReadsEveryDecision() {
+        AtomicInteger calls = new AtomicInteger();
+        stub.on("GET", "/auth/api-permissions/order-approve", (ex, body) -> {
+            assertThat(ex.getRequestHeaders().getFirst("Authorization")).isEqualTo("Bearer user-token");
+            assertThat(ex.getRequestHeaders().getFirst("X-MelonHub-Application")).isEqualTo("orders");
+            assertThat(ex.getRequestHeaders().getFirst("X-API-Key")).isNull();
+            assertThat(ex.getRequestHeaders().getFirst("X-Context-Token")).isNull();
+            return StubServer.Response.json(200, calls.getAndIncrement() == 0
+                    ? "{\"operationId\":\"order-approve\",\"allowed\":true}"
+                    : "{\"operationId\":\"order-approve\",\"allowed\":false}");
+        });
+
+        assertThat(client.hasApiPermission("user-token", "orders", "order-approve")).isTrue();
+        assertThat(client.hasApiPermission("user-token", "orders", "order-approve")).isFalse();
+    }
+
+    @Test
+    @DisplayName("R27 统一身份后端权限查询拒绝其他操作的允许结果和查询故障")
+    void globalApiPermissionFailsClosed() {
+        AtomicInteger calls = new AtomicInteger();
+        stub.on("GET", "/auth/api-permissions/TC", (ex, body) -> switch (calls.getAndIncrement()) {
+            case 0 -> StubServer.Response.json(200, "{\"operationId\":\"TE\",\"allowed\":true}");
+            case 1 -> StubServer.Response.json(200, "{\"operationId\":\"TC\",\"allowed\":\"true\"}");
+            case 2 -> StubServer.Response.json(403, "{\"code\":\"FORBIDDEN\"}");
+            default -> StubServer.Response.json(503, "{\"code\":\"SERVICE_BUSY\"}");
+        });
+        MelonHubClient withoutRetries = MelonHubClient.builder(stub.baseUrl(), "mh_test").maxRetries(0).build();
+
+        for (int i = 0; i < 4; i++) {
+            assertThat(withoutRetries.hasApiPermission("user-token", "course-project-management", "TC")).isFalse();
+        }
+    }
+
+    @Test
     @DisplayName("R27 SDK 撤销上下文与角色申请端点调用正确")
     void revokeAndAccessRequestsEndpoints() {
         stub.on("DELETE", "/api/v1/contexts", (ex, body) -> StubServer.Response.json(200, "{\"ok\":true}"));

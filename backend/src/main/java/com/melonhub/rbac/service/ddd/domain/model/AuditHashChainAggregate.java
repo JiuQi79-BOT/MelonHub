@@ -9,7 +9,8 @@ import java.util.Map;
  * 审计哈希链聚合根：封装按封存序连续计算 SHA-256 链哈希、前缀裁剪边界以及链路篡改/断链/尾缺检测状态机。
  */
 public final class AuditHashChainAggregate {
-    public record SealMetadata(long lastId, long lastSeq, String lastHash, long anchorSeq, String anchorHash, long v2FromSeq) {}
+    public record SealMetadata(long lastId, long lastSeq, String lastHash, long anchorSeq, String anchorHash,
+                               long v2FromSeq, long identityAuditFromSeq) {}
 
     public record ChainLink(long seq, String hash) {}
 
@@ -25,7 +26,11 @@ public final class AuditHashChainAggregate {
             Long epochSeconds,
             Long sealSeq,
             String prevHash,
-            String chainHash
+            String chainHash,
+            String requestId,
+            String identityType,
+            String identityObjectType,
+            String identityObjectId
     ) {}
 
     private final SealMetadata seal;
@@ -35,9 +40,10 @@ public final class AuditHashChainAggregate {
     }
 
     public String computeHash(String previousHash, long sequence, AuditEventData event) {
-        return AuditCanonicalizer.chainHash(previousHash, sequence, seal.v2FromSeq(),
+        return AuditCanonicalizer.chainHash(previousHash, sequence, seal.v2FromSeq(), seal.identityAuditFromSeq(),
                 event.id(), event.actor(), event.action(), event.target(),
-                event.departmentId(), event.applicationId(), event.detail(), event.sourceIp(), event.epochSeconds());
+                event.departmentId(), event.applicationId(), event.detail(), event.sourceIp(), event.epochSeconds(),
+                event.requestId(), event.identityType(), event.identityObjectType(), event.identityObjectId());
     }
 
     public long purgeUpperBoundSeq(Long firstSeqWithinRetention) {

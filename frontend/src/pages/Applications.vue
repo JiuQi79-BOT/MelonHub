@@ -144,7 +144,10 @@ function exportRows() {
     <PageHead title="软件接入" description="选中软件，在配置抽屉中维护部门的角色与权限；配好一处后可复制到多个部门。">
       <a-button @click="exportRows"><ExportOutlined />导出列表</a-button>
       <a-button :loading="loading" @click="reload"><ReloadOutlined />刷新</a-button>
-      <GuardedButton fn="application.manage" type="primary" @click="edit()"><PlusOutlined />接入软件</GuardedButton>
+      <GuardedButton fn="application.manage" type="primary" :allowed="hub.can('application.manage') && !!hub.me?.allApplications"
+        :reason="hub.me?.allApplications ? undefined : '接入软件需要全部软件的管理范围'" @click="edit()">
+        <PlusOutlined />接入软件
+      </GuardedButton>
     </PageHead>
     <a-card :bordered="false">
       <div class="toolbar">

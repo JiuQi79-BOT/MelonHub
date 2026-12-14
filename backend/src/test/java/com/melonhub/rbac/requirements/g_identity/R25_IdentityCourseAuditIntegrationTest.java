@@ -1,6 +1,8 @@
 package com.melonhub.rbac.requirements.g_identity;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -9,7 +11,13 @@ import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.service.port.IdentityUseCase;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.AuditSealUseCase;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +42,9 @@ class R25_IdentityCourseAuditIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired RbacUseCase rbac;
     @Autowired IdentityUseCase identity;
+    @Autowired ObjectMapper mapper;
+    @Autowired JdbcTemplate db;
+    @Autowired AuditSealUseCase sealer;
 
     @Test
     @DisplayName("R25 GET /auth/audit-logs 仅返回持有 AV 权限部门内的课程业务日志")
@@ -76,9 +87,72 @@ class R25_IdentityCourseAuditIntegrationTest {
                 .andExpect(jsonPath("$.items").isEmpty());
         mvc.perform(get(AUDIT_PATH).header("Authorization", token).param("page", "0"))
                 .andExpect(status().isBadRequest());
+        long parent = rbac.role(new Requests.Role("审计授权源", "audit-parent", ""), null, department, app, "test");
+        rbac.rolePermissions(parent, department, app, List.of(permission), "test");
         rbac.rolePermissions(admin, department, app, List.of(), "test");
+        rbac.roleParents(admin, department, app, List.of(parent), "test");
+        mvc.perform(get(AUDIT_PATH).header("Authorization", token).param("actorId", Long.toString(user)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2));
+        rbac.roleStatus(parent, department, app, false, "test");
+        mvc.perform(get("/auth/api-permissions/listAuditLogs").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(false));
         mvc.perform(get(AUDIT_PATH).header("Authorization", token)).andExpect(status().isForbidden());
         mvc.perform(get(AUDIT_PATH)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("R25 POST /auth/audit-logs 按应用隔离幂等键并返回可查询的哈希审计记录")
+    void writesIdempotentCourseAuditWithinItsApplication() throws Exception {
+        String suffix = Credentials.token().substring(0, 12);
+        String username = "audit-write-" + suffix;
+        long department = rbac.department(new Requests.Department("课程写入部门", "audit-write-dept-" + suffix), null, "test");
+        long course = application(SYSTEM);
+        long other = application("audit-write-other-" + suffix);
+        long role = rbac.role(new Requests.Role("课程审计角色", "audit-write-" + suffix, ""), null, department, course, "test");
+        long permission = rbac.permission(new Requests.Permission("课程审计", "AV", "audit", "view"),
+                null, department, course, "test");
+        rbac.rolePermissions(role, department, course, List.of(permission), "test");
+        long user = identity.provisionUser(new Requests.User("审计写入教师", username, "", List.of(department)),
+                TEST_PASSWORD, "test");
+        rbac.userRoles(user, department, course, List.of(role), "test");
+        String token = "Bearer " + identity.login(username, TEST_PASSWORD, List.of(SYSTEM)).get("accessToken");
+        String courseKey = (String) rbac.createKey(course, new Requests.ApiKey("课程审计调用", null), "test").get("apiKey");
+        String otherKey = (String) rbac.createKey(other, new Requests.ApiKey("其他应用审计调用", null), "test").get("apiKey");
+        String requestId = UUID.randomUUID().toString();
+        Map<String, Object> body = Map.of("requestId", requestId, "type", "score_changed", "objectType", "course",
+                "objectId", "cpm-course-42", "target", "课程 42", "before", Map.of("score", 70), "after", Map.of("score", 80));
+
+        rbac.audit(username, "OTHER_APPLICATION_EVENT", "其他应用事件", department, other);
+        Long otherEventId = db.queryForObject("SELECT MAX(id) FROM audit_events WHERE application_id=?", Long.class, other);
+        db.update("UPDATE audit_events SET request_id=? WHERE id=?", requestId, otherEventId);
+
+        var first = mvc.perform(post(AUDIT_PATH).header("Authorization", token).header("X-API-Key", courseKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(body)))
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        long eventId = mapper.readTree(first.getContentAsByteArray()).get("id").asLong();
+        mvc.perform(post(AUDIT_PATH).header("Authorization", token).header("X-API-Key", courseKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(body)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(eventId));
+
+        Map<String, Object> changedBody = Map.of("requestId", requestId, "type", "score_changed", "objectType", "course",
+                "objectId", "cpm-course-42", "target", "课程 42 变更", "before", Map.of("score", 70), "after", Map.of("score", 80));
+        mvc.perform(post(AUDIT_PATH).header("Authorization", token).header("X-API-Key", courseKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(changedBody)))
+                .andExpect(status().isConflict());
+        mvc.perform(post(AUDIT_PATH).header("Authorization", token).header("X-API-Key", otherKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(body)))
+                .andExpect(status().isForbidden());
+
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM audit_events WHERE application_id=? AND request_id=?", Integer.class,
+                course, requestId)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM audit_events WHERE application_id=? AND request_id=?", Integer.class,
+                other, requestId)).isEqualTo(1);
+        mvc.perform(get(AUDIT_PATH).header("Authorization", token).param("target", "课程 42"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].type").value("score_changed"));
+        sealer.sealNow();
+        Long sequence = db.queryForObject("SELECT seal_seq FROM audit_events WHERE id=?", Long.class, eventId);
+        assertThat(sealer.verify(sequence, 10_000).get("ok")).isEqualTo(true);
     }
 
     private long application(String code) {

@@ -21,6 +21,7 @@ public class AuditSeal {
     private long anchorSeq;
     @JdbcTypeCode(SqlTypes.CHAR) @Column(length = 64) private String anchorHash;
     @Column(name = "v2_from_seq") private long v2FromSeq;
+    @Column(name = "identity_audit_from_seq") private long identityAuditFromSeq;
 
     public AuditSeal() {}
     public Integer getId() { return id; }
@@ -41,4 +42,6 @@ public class AuditSeal {
     public AuditSeal setAnchorHash(String anchorHash) { this.anchorHash = anchorHash; return this; }
     public long getV2FromSeq() { return v2FromSeq; }
     public AuditSeal setV2FromSeq(long v2FromSeq) { this.v2FromSeq = v2FromSeq; return this; }
+    public long getIdentityAuditFromSeq() { return identityAuditFromSeq; }
+    public AuditSeal setIdentityAuditFromSeq(long identityAuditFromSeq) { this.identityAuditFromSeq = identityAuditFromSeq; return this; }
 }

@@ -220,7 +220,7 @@ flowchart TB
   - `service/ddd/domain/{value,model,repository}`：**不依赖 Spring/JPA 的 Java 领域层**（仅导入 `java.*`、`javax.crypto.*` 与自身包），封装 12 个规则模型、身份快照或结果组装类（`AdminHierarchy`、`AdminRoleAggregate`、`AdminCredentialAccount`、`UserMembershipAggregate`、`DomainAuthorizationAggregate`、`PermissionContextAggregate`、`AccessRequestAggregate`、`AccessReviewAggregate`、`WebhookEndpointAggregate`、`AuditHashChainAggregate`、`IdentityAccountAggregate`、`SystemStatusReport`）、9 个值对象、静态规则工具或领域异常（`GrantDuration`、`PasswordPolicy`、`AdminScope`、`IsolationDomain`、`AuditCanonicalizer`、`WebhookSignature`、`CoursePermissionCatalog`、`DomainVisibility`、`DomainException`）及 11 个纯领域仓储/网关端口。
   - `service/ddd/application/`：10 个应用服务协调加锁、事务边界、领域模型决策与端口调用，**严禁直接导入 `*Dao`、`entity`、`repository`、`cache` 或 `service.structured`**。
   - `service/ddd/infrastructure/`：10 个适配器将领域仓储/网关端口桥接到共享 JPA DAO、Redis `PermissionCache`、`IdentityTokenService`、BCrypt/TOTP 与 JDK `HttpClient`。
-- 类型应按实现区分：`AdminScope` 是值对象；`CoursePermissionCatalog`、`PasswordPolicy` 是静态规则工具；`SystemStatusReport` 组装结果。`AdminHierarchy` 在内存中校验树不变量，事务与数据库锁仍由应用服务和适配器负责。不按 model 包的类数宣称聚合根数量，详见 [面向对象设计答辩](面向对象设计答辩.md)。
+- 类型应按实现区分：`AdminScope` 是值对象；`CoursePermissionCatalog`、`PasswordPolicy` 是静态规则工具；`SystemStatusReport` 组装结果。`AdminHierarchy` 在内存中校验树不变量，事务与数据库锁仍由应用服务和适配器负责。不按 model 包的类数宣称聚合根数量，详见 [结构化设计与 DDD 设计的区别与联系](结构化设计与DDD设计的区别与联系.md)。
 - 上述四条边界规则由 [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java) 在每次单测中自动源码扫描强制守护；双策略完整装配由 [BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java) 验证。
 
 | 路径 | 职责 |

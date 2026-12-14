@@ -1,0 +1,30 @@
+diff --git a/backend/src/main/java/cn/edu/xmu/projectmgt/infrastructure/security/BearerAuthenticationFilter.java b/backend/src/main/java/cn/edu/xmu/projectmgt/infrastructure/security/BearerAuthenticationFilter.java
+index 092d5c1..a4e12f8 100644
+--- a/backend/src/main/java/cn/edu/xmu/projectmgt/infrastructure/security/BearerAuthenticationFilter.java
++++ b/backend/src/main/java/cn/edu/xmu/projectmgt/infrastructure/security/BearerAuthenticationFilter.java
+@@ -60,9 +60,11 @@ public class BearerAuthenticationFilter extends OncePerRequestFilter
+         }
+ 
+         CurrentIdentity identity;
++        List<String> apiAuthorities;
+         try
+         {
+-            identity = identityGateway.currentIdentity();
++            identity = identityGateway.currentIdentity(authorization);
++            apiAuthorities = identityGateway.listApiPermissions(authorization);
+         }
+         catch (UnauthorizedException exception)
+         {
+@@ -90,11 +92,7 @@ public class BearerAuthenticationFilter extends OncePerRequestFilter
+             writeError(response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "请先登录。");
+             return;
+         }
+-        List<String> permissions = Objects.requireNonNullElse(
+-                identity.permissions(),
+-                List.of()
+-        );
+-        List<SimpleGrantedAuthority> authorities = permissions.stream()
++        List<SimpleGrantedAuthority> authorities = apiAuthorities.stream()
+                 .filter(Objects::nonNull)
+                 .filter(permission -> !permission.isBlank())
+                 .map(SimpleGrantedAuthority::new)

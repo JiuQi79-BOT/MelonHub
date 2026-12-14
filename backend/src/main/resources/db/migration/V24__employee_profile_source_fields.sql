@@ -1,0 +1,3 @@
+ALTER TABLE users
+    ADD COLUMN position VARCHAR(100) NULL,
+    ADD COLUMN telephone VARCHAR(32) NULL;

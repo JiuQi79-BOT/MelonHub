@@ -16,8 +16,8 @@ async function submit() {
   try {
     const body: Record<string, string> = { username: form.username.trim(), password: form.password }
     if (mfaRequired.value) body.mfaCode = mfaForm.code.trim()
-    const result = await send<Principal & { token: string }>('POST', '/auth/login', body)
-    session.save(result.token)
+    const result = await send<Principal & { accessToken: string }>('POST', '/auth/console/login', body)
+    session.save(result.accessToken)
     form.password = ''
     emit('signed-in', {
       id: result.id, username: result.username, displayName: result.displayName, role: result.role, roleName: result.roleName, functions: result.functions,
@@ -47,7 +47,7 @@ function back() { mfaRequired.value = false; mfaForm.code = ''; error.value = ''
     <main class="login-box">
       <img class="login-logo" src="/brand.png" alt="MelonHub" />
       <h1>{{ mfaRequired ? '两步验证' : '登录 MelonHub' }}</h1>
-      <p class="login-sub">{{ mfaRequired ? `输入 ${form.username} 的身份验证器上的 6 位口令` : '使用管理员账号登录控制台' }}</p>
+      <p class="login-sub">{{ mfaRequired ? `输入 ${form.username} 的身份验证器上的 6 位口令` : '使用统一身份账号登录' }}</p>
       <a-alert v-if="error" type="error" :message="error" show-icon class="login-alert" />
       <a-alert v-else-if="notice" type="warning" :message="notice" show-icon class="login-alert" />
       <a-form v-if="!mfaRequired" layout="vertical" :model="form" :required-mark="false" @finish="submit">
@@ -66,7 +66,7 @@ function back() { mfaRequired.value = false; mfaForm.code = ''; error.value = ''
         <a-button type="primary" html-type="submit" size="large" block :loading="loading">验证</a-button>
         <a-button block type="text" class="login-back" @click="back">换一个账号</a-button>
       </a-form>
-      <p class="login-hint">忘记密码请联系超级管理员重置。</p>
+      <p class="login-hint">忘记密码请联系平台管理员。</p>
     </main>
   </div>
 </template>

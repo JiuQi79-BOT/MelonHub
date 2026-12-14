@@ -2,14 +2,17 @@ package com.melonhub.rbac.controller;
 
 import cn.edu.xmu.clonefactory.util.CloneFactory;
 import com.melonhub.rbac.dto.ContextContracts;
+import com.melonhub.rbac.dto.AuthorizationContracts.GlobalRequestInput;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.ApplicationCaller;
 import com.melonhub.rbac.service.port.ContextUseCase;
+import com.melonhub.rbac.service.port.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.GovernanceUseCase;
 import com.melonhub.rbac.service.port.RbacUseCase;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 /** API for business systems. The API key fixes the application, so every call stays inside that application's domains. */
@@ -19,8 +22,9 @@ public class BusinessController {
     private final RbacUseCase r;
     private final ContextUseCase contexts;
     private final GovernanceUseCase governance;
-    public BusinessController(RbacUseCase r, ContextUseCase contexts, GovernanceUseCase governance) {
-        this.r = r; this.contexts = contexts; this.governance = governance;
+    private final AuthorizationUseCase authorization;
+    public BusinessController(RbacUseCase r, ContextUseCase contexts, GovernanceUseCase governance, AuthorizationUseCase authorization) {
+        this.r = r; this.contexts = contexts; this.governance = governance; this.authorization = authorization;
     }
 
     private static long app(HttpServletRequest q) { return ApplicationCaller.of(q).applicationId(); }
@@ -67,6 +71,12 @@ public class BusinessController {
     // ---- employee self-service (submitted by the business system on the user's behalf) ----
     @PostMapping("/access-requests") Object submitRequest(@Valid @RequestBody Requests.AccessRequestSubmit b, HttpServletRequest q) {
         return governance.submit(app(q), b, actor(q));
+    }
+    @PostMapping("/global-access-requests")
+    @ResponseStatus(HttpStatus.CREATED)
+    Map<String, Object> submitGlobalRequest(@Valid @RequestBody GlobalRequestInput input, HttpServletRequest request) {
+        long id = authorization.requestGlobalRole(input, ApplicationCaller.of(request));
+        return Map.of("id", id, "status", "PENDING");
     }
     @GetMapping("/access-requests") Object myRequests(@RequestParam String externalId, HttpServletRequest q) {
         return governance.myRequests(app(q), externalId);

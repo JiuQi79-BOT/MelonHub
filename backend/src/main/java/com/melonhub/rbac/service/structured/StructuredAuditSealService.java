@@ -72,7 +72,7 @@ public class StructuredAuditSealService implements AuditSealUseCase {
         int sealed = 0;
         for (var row : rows) {
             long id = ((Number) row.get("id")).longValue();
-            String hash = AuditDao.chainHash(previous, seq + 1, row, seal.v2FromSeq());
+            String hash = AuditDao.chainHash(previous, seq + 1, row, seal.v2FromSeq(), seal.identityAuditFromSeq());
             // A row deleted after it was read must not leave a link to nothing.
             if (dao.sealEvent(id, seq + 1, previous, hash) == 0) continue;
             seq++;
@@ -122,7 +122,8 @@ public class StructuredAuditSealService implements AuditSealUseCase {
             long id = ((Number) row.get("id")).longValue(), seq = ((Number) row.get("seal_seq")).longValue();
             String previous = (String) row.get("prev_hash");
             if (!equals(previous, expected)) problem = "LINK_BROKEN";
-            else if (!equals((String) row.get("chain_hash"), AuditDao.chainHash(previous, seq, row, seal.v2FromSeq()))) problem = "MODIFIED";
+            else if (!equals((String) row.get("chain_hash"), AuditDao.chainHash(previous, seq, row,
+                    seal.v2FromSeq(), seal.identityAuditFromSeq()))) problem = "MODIFIED";
             if (problem != null) { brokenAt = id; brokenSeq = seq; break; }
             expected = (String) row.get("chain_hash");
             seen = seq;

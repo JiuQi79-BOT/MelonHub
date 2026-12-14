@@ -33,9 +33,11 @@
 - [统一身份联调说明](doc/统一身份联调.md)：课程管理系统 9 个统一身份接口、CORS、联调用户和权限初始化。
 - [第二轮检查问题与回答](doc/第二轮检查问题与回答.md)：助教/教师检查准备、结构化设计、DDD 和 GRASP 问答。
 - [需求与验收对照](doc/需求与验收对照.md)
+- [统一身份与授权模型改造基线](doc/统一身份与授权模型改造基线.md)
+- [答辩整改逐项验收记录](doc/答辩整改验收记录.md)
 - [双系统操作手册](doc/双系统操作手册.md)
 - [后端 UML 与代码导读](doc/后端UML与代码导读.md)
-- [面向对象设计答辩](doc/面向对象设计答辩.md)
+- [结构化设计与 DDD 设计的区别与联系](doc/结构化设计与DDD设计的区别与联系.md)
 - [课程权限接入核对](doc/课程权限接入核对.md)：老师课程系统实际运行镜像、身份客户端及操作权限调用边界。
 
 ## 本机开发
@@ -89,7 +91,7 @@ Invoke-RestMethod http://127.0.0.1:8080/api/health
 | `backend/.../cache` | Redis 权限缓存与失效协议 |
 | `backend/.../security` | 统一鉴权、全局与实例内限流、TOTP、管理员权限、凭据生成与哈希 |
 | `backend/.../dto`、`exception`、`config` | 请求校验、统一错误、数据库目标保护与 Redis 配置 |
-| `backend/src/main/resources/db/migration` | Flyway 迁移 V1–V17，包含旧库兼容、管理员、统一身份、管理员数字主键和隔离域复合外键迁移 |
+| `backend/src/main/resources/db/migration` | 工作区包含 Flyway V1–V34。正式环境版本见 [验证记录](doc/验证记录.md)，隔离升级与还原见 [答辩整改验收记录](doc/答辩整改验收记录.md) |
 | `frontend/src` | 控制台页面、共享组件、主题、状态与请求封装 |
 | `sdk/java` | Java 业务侧 SDK（独立 Maven 工程） |
 | `scripts` | 一键启停、Redis 容器管理、测试与云端检查 |

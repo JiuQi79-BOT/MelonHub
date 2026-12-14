@@ -4,6 +4,7 @@ import static com.melonhub.rbac.security.AdminFunction.*;
 
 import com.melonhub.rbac.dao.Visibility;
 import com.melonhub.rbac.dto.Requests;
+import com.melonhub.rbac.exception.ApiException;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.RequiresFunction;
@@ -53,19 +54,21 @@ public class AdminController {
     @GetMapping("/applications") Object applications(HttpServletRequest req) { return r.applications(AdminAccess.of(req).visibleApplications()); }
     @RequiresFunction(APPLICATION_MANAGE)
     @PostMapping("/applications") Object application(@Valid @RequestBody Requests.Application b, HttpServletRequest req) {
-        return r.application(b, AdminAccess.of(req).actor());
+        var operator = AdminAccess.of(req);
+        if (!operator.allApplications()) throw ApiException.forbidden("接入软件需要全部软件的管理范围");
+        return r.application(b, operator.actor());
     }
     @RequiresFunction(APPLICATION_MANAGE)
     @PutMapping("/applications/{id}") Object application(@PathVariable long id, @Valid @RequestBody Requests.Application b, HttpServletRequest req) {
-        return Map.of("id", r.updateApplication(id, b, AdminAccess.of(req).actor()));
+        return Map.of("id", r.updateApplication(id, b, AdminAccess.application(req, id).actor()));
     }
     @RequiresFunction(APPLICATION_MANAGE)
     @PatchMapping("/applications/{id}/status") Object applicationStatus(@PathVariable long id, @Valid @RequestBody Requests.Enabled b, HttpServletRequest req) {
-        r.applicationStatus(id, b.enabled(), AdminAccess.of(req).actor()); return ok();
+        r.applicationStatus(id, b.enabled(), AdminAccess.application(req, id).actor()); return ok();
     }
     @RequiresFunction(APPLICATION_MANAGE)
     @DeleteMapping("/applications/{id}") Object deleteApplication(@PathVariable long id, HttpServletRequest req) {
-        r.deleteApplication(id, AdminAccess.of(req).actor()); return ok();
+        r.deleteApplication(id, AdminAccess.application(req, id).actor()); return ok();
     }
     @RequiresFunction(DOMAIN_VIEW)
     @GetMapping("/applications/{id}/keys") Object keys(@PathVariable long id, HttpServletRequest req) { AdminAccess.application(req, id); return r.keys(id); }

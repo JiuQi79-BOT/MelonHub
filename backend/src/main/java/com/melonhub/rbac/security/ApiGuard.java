@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.exception.ApiErrors;
 import com.melonhub.rbac.exception.ApiException;
 import com.melonhub.rbac.service.port.AuthUseCase;
+import com.melonhub.rbac.service.port.ConsoleIdentityUseCase;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,18 +43,23 @@ public class ApiGuard extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(ApiGuard.class);
 
     private final AuthUseCase auth;
+    private final ConsoleIdentityUseCase console;
     private final ObjectMapper json;
     private final GlobalRateLimiter global;
     private final ApplicationRateLimits applicationLimits;
     private final int loginsPerMinute;
+    private final boolean unifiedConsoleEnabled;
 
-    public ApiGuard(AuthUseCase auth, ObjectMapper json, GlobalRateLimiter global, ApplicationRateLimits applicationLimits,
-                    @Value("${melonhub.rate-limit.login-per-minute:10}") int loginsPerMinute) {
+    public ApiGuard(AuthUseCase auth, ConsoleIdentityUseCase console, ObjectMapper json, GlobalRateLimiter global, ApplicationRateLimits applicationLimits,
+                    @Value("${melonhub.rate-limit.login-per-minute:10}") int loginsPerMinute,
+                    @Value("${melonhub.identity.unified-console-enabled:false}") boolean unifiedConsoleEnabled) {
         this.auth = auth;
+        this.console = console;
         this.json = json;
         this.global = global;
         this.applicationLimits = applicationLimits;
         this.loginsPerMinute = loginsPerMinute;
+        this.unifiedConsoleEnabled = unifiedConsoleEnabled;
     }
 
     /** 在同一个请求编号下执行鉴权、分派控制器并记录已匹配的 API 请求。 */
@@ -110,13 +116,22 @@ public class ApiGuard extends OncePerRequestFilter {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PATH", "请求路径格式不正确");
         }
         String lower = path.toLowerCase(Locale.ROOT);
-        if (!lower.equals("/api") && !lower.startsWith("/api/")) return;
-        if (path.equals("/api/health")) return;
-        if (path.equals("/api/auth/login")) {
+        if (unifiedConsoleEnabled && (path.startsWith("/api/admin/accounts")
+                || path.equals("/api/admin/admin-functions") || path.startsWith("/api/admin/admin-roles")
+                || path.equals("/api/auth/login") || path.equals("/api/auth/me")
+                || path.equals("/api/auth/logout") || path.equals("/api/auth/password")
+                || path.startsWith("/api/auth/mfa/"))) {
+            throw new ApiException(HttpStatus.GONE, "LEGACY_ADMIN_AUTH_RETIRED", "旧管理员登录和账号接口已停用，请使用统一身份控制台");
+        }
+        if (path.equals("/auth/login") || path.equals("/api/auth/login") || path.equals("/api/auth/console/login")) {
             if (!global.tryAcquire("login", String.valueOf(request.getRemoteAddr()), loginsPerMinute, 60))
                 throw ApiException.rateLimited("登录尝试过多，请稍后重试");
             return;
         }
+        if (!lower.equals("/api") && !lower.startsWith("/api/")) return;
+        if (path.equals("/api/health")) return;
+        // The console identity controller validates the dedicated JWT and its active session.
+        if (path.startsWith("/api/auth/console/")) return;
         if (path.startsWith("/api/v1/")) {
             ApplicationCaller caller = auth.application(request.getHeader("X-API-Key"));
             int limit = applicationLimits.limit(caller.applicationId());
@@ -125,7 +140,13 @@ public class ApiGuard extends OncePerRequestFilter {
             request.setAttribute(ApplicationCaller.ATTRIBUTE, caller);
             return;
         }
-        request.setAttribute(AdminAccess.ATTRIBUTE, auth.admin(request.getHeader("Authorization")));
+        String header = request.getHeader("Authorization");
+        if (path.startsWith("/api/admin/") && (unifiedConsoleEnabled
+                || header != null && header.startsWith("Bearer ") && header.indexOf('.') >= 0)) {
+            request.setAttribute(AdminAccess.ATTRIBUTE, console.operator(header));
+            return;
+        }
+        request.setAttribute(AdminAccess.ATTRIBUTE, auth.admin(header));
     }
 
     private void reject(HttpServletResponse response, ApiException e) throws IOException {

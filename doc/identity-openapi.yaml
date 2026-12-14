@@ -51,7 +51,7 @@ paths:
       operationId: queryIdentityAuditLogs
       tags: [统一身份与权限]
       summary: 查询课程业务日志
-      description: 需要课程系统权限 AV。按授权部门查询已入库的课程业务事件，按时间从新到旧返回。
+      description: 全局模式要求有效的 AV API 映射和单独配置的审计部门范围。只返回该范围内的课程业务事件，按时间从新到旧排序。旧模式按原部门授权查询。
       parameters:
         - { name: actor, in: query, description: 操作人姓名或工号, schema: { type: string } }
         - { name: actorId, in: query, description: 已关联操作人的用户主键, schema: { type: integer, minimum: 1 } }
@@ -80,12 +80,36 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: writeIdentityAuditLog
+      tags: [统一身份与权限]
+      summary: 写入统一身份审计日志
+      security:
+        - bearerAuth: []
+          applicationKey: []
+      description: 课程业务事务成功后调用，应用密钥必须属于课程应用。同一 requestId 和同一内容重试返回原日志，同一 requestId 携带不同内容或不同的明确部门返回 409。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IdentityAuditWriteInput' }
+      responses:
+        '201':
+          description: 审计日志已写入或返回同幂等键的原记录
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdentityAuditLog' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /auth/permissions/{permission}:
     get:
       operationId: checkUiPermission
       tags: [统一身份与权限]
       summary: 校验前端权限
-      description: 仅返回本次请求的权限码与允许结果，不返回用户资料、角色或完整权限列表。
+      description: 权限码使用课程前端的 MCO、MTR、MTE、MLG 菜单码及 MCOR、MCOE 等按钮码。响应只返回 allowed。
       parameters:
         - { name: permission, in: path, required: true, schema: { type: string, minLength: 1 } }
       responses:
@@ -96,21 +120,35 @@ paths:
     get:
       operationId: checkApiPermission
       tags: [统一身份与权限]
-      summary: 校验 API 全局权限
-      description: 使用接入系统声明的 OpenAPI operationId。无权限返回 allowed=false，未登记的操作返回 404。
+      summary: 校验后端 API 权限码
+      description: operationId 路径值是课程系统 AuthorityCodes 权限码，例如 CV、CR、CE。响应返回传入权限码与 allowed。
       parameters:
-        - { name: operationId, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+        - { name: operationId, in: path, required: true, description: AuthorityCodes 权限码, schema: { type: string, minLength: 1, maxLength: 100 } }
       responses:
         '200': { headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }, description: 校验结果, content: { application/json: { schema: { $ref: '#/components/schemas/ApiAllowed' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /auth/api-permissions:
+    get:
+      operationId: listApiAuthorities
+      tags: [统一身份与权限]
+      summary: 获取当前用户全部后端 API 调用权限
+      description: 返回当前受众系统中授予该用户且映射到已启用 API 的 AuthorityCodes 权限码。此集合用于后端强校验，不是前端菜单权限。
+      responses:
+        '200':
+          description: AuthorityCodes 权限码列表
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiPermissionList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /auth/departments:
     get:
       operationId: listIdentityDepartments
       tags: [统一身份与权限]
       summary: 查询部门
-      description: 默认页码为 1，每页 20 条。页码小于 1 时按 1 处理，每页条数限制在 1 到 100。
+      description: 全局模式要求目标应用的 ORG_VIEW。默认页码为 1，每页 20 条。页码小于 1 时按 1 处理，每页条数限制在 1 到 100。
       parameters:
         - { name: keyword, in: query, schema: { type: string } }
         - { name: parentId, in: query, schema: { type: integer, format: int64, minimum: 1 } }
@@ -126,7 +164,7 @@ paths:
       operationId: listIdentityDepartmentUsers
       tags: [统一身份与权限]
       summary: 查询部门用户
-      description: 默认页码为 1，每页 20 条。页码小于 1 时按 1 处理，每页条数限制在 1 到 100。
+      description: 全局模式要求目标应用的 ORG_VIEW。部门参数仅筛选目录，读取不改变功能权限。默认页码为 1，每页 20 条。
       parameters:
         - { name: departmentId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
         - { name: keyword, in: query, schema: { type: string } }
@@ -381,6 +419,7 @@ components:
       schema: { type: integer, format: int64, minimum: 1 }
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+    applicationKey: { type: apiKey, in: header, name: X-API-Key }
     consoleSession: { type: http, scheme: bearer, description: MelonHub 管理控制台会话 }
   headers:
     RequestId:
@@ -422,6 +461,13 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    Unavailable:
+      description: 统一身份认证服务不可用
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
   schemas:
     IdentityAuditLog:
       type: object
@@ -439,6 +485,19 @@ components:
             deleted: { type: boolean }
         type: { type: string, enum: [score_changed, group_changed, milestone_changed, roster_changed] }
         target: { type: string }
+        before: { type: object, additionalProperties: true }
+        after: { type: object, additionalProperties: true }
+    IdentityAuditWriteInput:
+      type: object
+      required: [requestId, type, objectType, objectId, target]
+      properties:
+        requestId: { type: string, format: uuid, description: 同一业务操作重试时复用的幂等键 }
+        type: { type: string, enum: [score_changed, group_changed, milestone_changed, roster_changed] }
+        objectType: { type: string, enum: [term, course, class, group, milestone, student, teacher, submission, oral_record] }
+        objectId: { type: string, pattern: '^cpm-(term|course|class|group|milestone|student|teacher|submission|oral_record)-[0-9]+$' }
+        target: { type: string, minLength: 1, maxLength: 500 }
+        before: { type: object, additionalProperties: true }
+        after: { type: object, additionalProperties: true }
     Error:
       type: object
       required: [code, message]
@@ -541,9 +600,8 @@ components:
     Allowed:
       type: object
       additionalProperties: false
-      required: [permission, allowed]
+      required: [allowed]
       properties:
-        permission: { type: string, description: 本次请求校验的权限码, example: TV }
         allowed: { type: boolean }
     ApiAllowed:
       type: object
@@ -551,6 +609,13 @@ components:
       properties:
         operationId: { type: string }
         allowed: { type: boolean }
+    ApiPermissionList:
+      type: object
+      required: [operationIds]
+      properties:
+        operationIds:
+          type: array
+          items: { type: string, description: AuthorityCodes 中定义的后端权限码 }
     Department:
       type: object
       required: [id, code, name, hasChildren]

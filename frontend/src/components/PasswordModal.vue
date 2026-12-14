@@ -5,6 +5,7 @@ import { send } from '../api'
 import { attempt, newPasswordRules } from '../composables'
 
 const open = defineModel<boolean>('open', { required: true })
+const emit = defineEmits<{ (e: 'changed'): void }>()
 const formRef = ref<FormInstance>()
 const form = reactive({ currentPassword: '', newPassword: '', confirm: '' })
 const saving = ref(false)
@@ -17,8 +18,8 @@ const rules = {
 }
 async function submit() {
   await formRef.value?.validate()
-  const ok = await attempt(saving, () => send('PUT', '/auth/password', { currentPassword: form.currentPassword, newPassword: form.newPassword }), '密码已修改，其他设备上的登录已下线')
-  if (ok) open.value = false
+  const ok = await attempt(saving, () => send('PUT', '/auth/console/password', { currentPassword: form.currentPassword, newPassword: form.newPassword }), '密码已修改，其他系统和设备的会话已下线')
+  if (ok) { emit('changed'); open.value = false }
 }
 </script>
 

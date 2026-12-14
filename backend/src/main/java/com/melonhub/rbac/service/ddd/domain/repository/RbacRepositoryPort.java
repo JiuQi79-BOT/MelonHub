@@ -100,11 +100,17 @@ public interface RbacRepositoryPort {
 
     Set<Long> lockUsers(Collection<Long> ids);
 
-    long createUser(String name, String externalId, String email);
+    long createUser(String name, String externalId, String email, String position, String telephone);
+    default long createUser(String name, String externalId, String email) {
+        return createUser(name, externalId, email, null, null);
+    }
 
     void updateUser(long id, String name, String externalId, String email, boolean bumpVersion);
 
-    void updateUserProfile(long id, String name, String email);
+    void updateUserProfile(long id, String name, String email, String position, String telephone);
+    default void updateUserProfile(long id, String name, String email) {
+        updateUserProfile(id, name, email, null, null);
+    }
 
     void updateUserStatus(long id, boolean enabled);
 

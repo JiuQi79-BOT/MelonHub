@@ -34,6 +34,15 @@ public class IdentityCredential {
     @Column(nullable = false)
     private boolean enabled;
 
+    @Column(name = "mfa_secret", length = 64)
+    private String mfaSecret;
+
+    @Column(name = "mfa_pending_secret", length = 64)
+    private String mfaPendingSecret;
+
+    @Column(name = "mfa_last_step", nullable = false)
+    private long mfaLastStep;
+
     @Generated
     @Column(name = "created_at", insertable = false, updatable = false)
     private Instant createdAt;
@@ -84,6 +93,33 @@ public class IdentityCredential {
 
     public IdentityCredential setEnabled(boolean enabled) {
         this.enabled = enabled;
+        return this;
+    }
+
+    public String getMfaSecret() {
+        return mfaSecret;
+    }
+
+    public IdentityCredential setMfaSecret(String mfaSecret) {
+        this.mfaSecret = mfaSecret;
+        return this;
+    }
+
+    public String getMfaPendingSecret() {
+        return mfaPendingSecret;
+    }
+
+    public IdentityCredential setMfaPendingSecret(String mfaPendingSecret) {
+        this.mfaPendingSecret = mfaPendingSecret;
+        return this;
+    }
+
+    public long getMfaLastStep() {
+        return mfaLastStep;
+    }
+
+    public IdentityCredential setMfaLastStep(long mfaLastStep) {
+        this.mfaLastStep = mfaLastStep;
         return this;
     }
 }

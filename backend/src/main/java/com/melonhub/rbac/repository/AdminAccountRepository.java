@@ -69,6 +69,11 @@ public interface AdminAccountRepository extends JpaRepository<AdminAccount, Long
 
     boolean existsByUsername(String username);
 
+    /** 迁移完成后停用旧的独立管理员身份并推进其凭据版本。 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update AdminAccount a set a.enabled = false, a.credentialVersion = a.credentialVersion + 1 where a.enabled = true")
+    int disableAllLegacyAccounts();
+
     @Query("select a from AdminAccount a order by a.createdAt, a.username")
     List<AdminAccount> listed();
 

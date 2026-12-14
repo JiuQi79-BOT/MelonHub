@@ -83,7 +83,7 @@
 
 [DddAuthService.createAccount](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/DddAuthService.java) 经 [AdminAccountRepositoryPort](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/repository/AdminAccountRepositoryPort.java) 加锁并加载节点，结合角色功能构造 [AdminHierarchy](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/model/AdminHierarchy.java)。候选节点包含不可变范围 [AdminScope](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/value/AdminScope.java)，由 `tree.validateCreate` 判断层级一致性。存储实现为 [JpaAdminAccountRepositoryAdapter](../backend/src/main/java/com/melonhub/rbac/service/ddd/infrastructure/JpaAdminAccountRepositoryAdapter.java)。
 
-两幅时序图都聚焦前置角色、目标上级和范围解析成功后的候选一致性分支；省略的前置步骤在图内注明。模型负责规则，事务与数据库锁仍由应用服务和基础设施保障，不能声称领域对象独自保证并发一致性。GRASP 与概念边界见 [面向对象设计答辩](面向对象设计答辩.md)。
+两幅时序图都聚焦前置角色、目标上级和范围解析成功后的候选一致性分支；省略的前置步骤在图内注明。模型负责规则，事务与数据库锁仍由应用服务和基础设施保障，不能声称领域对象独自保证并发一致性。GRASP 与概念边界见 [结构化设计与 DDD 设计的区别与联系](结构化设计与DDD设计的区别与联系.md)。
 
 
 ## 4. RBAC1 角色继承

@@ -1,0 +1,67 @@
+diff --git a/microsrv/versions/v1/shared/identity-access-starter/src/main/java/cn/edu/xmu/projectmgt/infrastructure/security/BearerAuthenticationFilter.java b/microsrv/versions/v1/shared/identity-access-starter/src/main/java/cn/edu/xmu/projectmgt/infrastructure/security/BearerAuthenticationFilter.java
+index 092d5c1..a4e12f8 100644
+--- a/microsrv/versions/v1/shared/identity-access-starter/src/main/java/cn/edu/xmu/projectmgt/infrastructure/security/BearerAuthenticationFilter.java
++++ b/microsrv/versions/v1/shared/identity-access-starter/src/main/java/cn/edu/xmu/projectmgt/infrastructure/security/BearerAuthenticationFilter.java
+@@ -60,9 +60,11 @@ public class BearerAuthenticationFilter extends OncePerRequestFilter
+         }
+ 
+         CurrentIdentity identity;
++        List<String> apiAuthorities;
+         try
+         {
+-            identity = identityGateway.currentIdentity();
++            identity = identityGateway.currentIdentity(authorization);
++            apiAuthorities = identityGateway.listApiPermissions(authorization);
+         }
+         catch (UnauthorizedException exception)
+         {
+@@ -90,11 +92,7 @@ public class BearerAuthenticationFilter extends OncePerRequestFilter
+             writeError(response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "请先登录。");
+             return;
+         }
+-        List<String> permissions = Objects.requireNonNullElse(
+-                identity.permissions(),
+-                List.of()
+-        );
+-        List<SimpleGrantedAuthority> authorities = permissions.stream()
++        List<SimpleGrantedAuthority> authorities = apiAuthorities.stream()
+                 .filter(Objects::nonNull)
+                 .filter(permission -> !permission.isBlank())
+                 .map(SimpleGrantedAuthority::new)
+diff --git a/microsrv/versions/v1/shared/identity-access-starter/src/main/java/cn/edu/xmu/projectmgt/infrastructure/audit/client/AuditHttpClientConfiguration.java b/microsrv/versions/v1/shared/identity-access-starter/src/main/java/cn/edu/xmu/projectmgt/infrastructure/audit/client/AuditHttpClientConfiguration.java
+index 60376a5..ca108cb 100644
+--- a/microsrv/versions/v1/shared/identity-access-starter/src/main/java/cn/edu/xmu/projectmgt/infrastructure/audit/client/AuditHttpClientConfiguration.java
++++ b/microsrv/versions/v1/shared/identity-access-starter/src/main/java/cn/edu/xmu/projectmgt/infrastructure/audit/client/AuditHttpClientConfiguration.java
+@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
+ import org.springframework.context.annotation.Bean;
+ import org.springframework.context.annotation.Configuration;
+ import org.springframework.context.annotation.Profile;
++import org.springframework.http.HttpMethod;
+ import org.springframework.web.client.RestClient;
+ import org.springframework.web.client.support.RestClientAdapter;
+ import org.springframework.web.service.invoker.HttpServiceProxyFactory;
+@@ -27,10 +28,22 @@ public class AuditHttpClientConfiguration
+     @Bean
+     public UnifiedAuditClient unifiedAuditClient(
+             @Value("${app.identity.base-url}")
+-            String baseUrl
++            String baseUrl,
++            @Value("${IDENTITY_AUDIT_API_KEY:}")
++            String auditApiKey
+     )
+     {
+-        RestClient restClient = restClientFactory.create(baseUrl);
++        RestClient restClient = restClientFactory.create(baseUrl).mutate()
++                .requestInterceptor((request, body, execution) ->
++                {
++                    if (!auditApiKey.isBlank() && request.getMethod() == HttpMethod.POST
++                            && "/auth/audit-logs".equals(request.getURI().getPath()))
++                    {
++                        request.getHeaders().set("X-API-Key", auditApiKey);
++                    }
++                    return execution.execute(request, body);
++                })
++                .build();
+         return HttpServiceProxyFactory.builderFor(RestClientAdapter.create(restClient))
+                 .build()
+                 .createClient(UnifiedAuditClient.class);

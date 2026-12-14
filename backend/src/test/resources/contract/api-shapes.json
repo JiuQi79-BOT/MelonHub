@@ -183,7 +183,7 @@
         "permissions" : [ "string" ]
       } ]
     } ],
-    "exportedAt" : "datetime:dddd-dd-ddTdd:dd:dd.dddddddddZ",
+    "exportedAt" : "instant:utc",
     "version" : "integer"
   },
   "GET /api/admin/overview" : {

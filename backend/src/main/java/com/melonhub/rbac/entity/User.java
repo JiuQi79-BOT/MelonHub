@@ -20,6 +20,8 @@ public class User {
     private String name;
     private String externalId;
     private String email;
+    @Column(length = 100) private String position;
+    @Column(length = 32) private String telephone;
     private boolean enabled;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "active_department_id") private Department activeDepartment;
     private long contextVersion;
@@ -33,6 +35,10 @@ public class User {
     public User setExternalId(String externalId) { this.externalId = externalId; return this; }
     public String getEmail() { return email; }
     public User setEmail(String email) { this.email = email; return this; }
+    public String getPosition() { return position; }
+    public User setPosition(String position) { this.position = position; return this; }
+    public String getTelephone() { return telephone; }
+    public User setTelephone(String telephone) { this.telephone = telephone; return this; }
     public boolean isEnabled() { return enabled; }
     public User setEnabled(boolean enabled) { this.enabled = enabled; return this; }
     public Department getActiveDepartment() { return activeDepartment; }

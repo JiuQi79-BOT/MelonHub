@@ -85,6 +85,15 @@ public class PermissionCache {
         if s then return {'HIT', meta, s} end
         return {'MISS', meta, key}
         """, List.class);
+    private static final DefaultRedisScript<List> GLOBAL_LOOKUP = new DefaultRedisScript<>(GENERATIONS + """
+        local ug, ub = gen(p .. 'gen:u:' .. ARGV[2], ARGV[3])
+        local ag, ab = gen(p .. 'gen:a:' .. ARGV[4], ARGV[5])
+        if ub or ab then return {'MISS', '', ''} end
+        local key = p .. 'global:' .. ARGV[2] .. ':' .. ARGV[4] .. ':' .. epoch .. ':' .. ug .. ':' .. ag
+        local value = redis.call('GET', key)
+        if value then return {'HIT', '', value} end
+        return {'MISS', '', key}
+        """, List.class);
     private static final DefaultRedisScript<Long> TOUCH = new DefaultRedisScript<>("""
         redis.call('SET', ARGV[1], ARGV[2], 'EX', 86400)
         redis.call('INCR', ARGV[1] .. ':busy')
@@ -127,6 +136,9 @@ public class PermissionCache {
 
     public Lookup context(String hash) { return lookup(CONTEXT_LOOKUP, "context", hash, fresh(), fresh(), fresh()); }
     public Lookup applicationKey(String hash) { return lookup(KEY_LOOKUP, "apikey", hash, fresh()); }
+    public Lookup globalPermissions(long user, long application) {
+        return lookup(GLOBAL_LOOKUP, "global", Long.toString(user), fresh(), Long.toString(application), fresh());
+    }
 
     public void putContext(String hash, String meta, long ttlSeconds) { put(prefix + "ctx:" + hash, meta, ttlSeconds); }
     public void putContextAfterCommit(String hash, String meta, long ttlSeconds) {

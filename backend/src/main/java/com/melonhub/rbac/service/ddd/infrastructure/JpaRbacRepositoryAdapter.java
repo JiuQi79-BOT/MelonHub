@@ -73,9 +73,13 @@ public class JpaRbacRepositoryAdapter implements RbacRepositoryPort {
     @Override public Optional<Long> lockUserByExternalId(String externalId) { return dao.lockUserByExternal(externalId); }
     @Override public Optional<Long> userIdByExternalId(String externalId) { return dao.userIdByExternal(externalId); }
     @Override public Set<Long> lockUsers(Collection<Long> ids) { return new LinkedHashSet<>(dao.lockUsers(ids)); }
-    @Override public long createUser(String name, String externalId, String email) { return dao.createUser(name, externalId, email); }
+    @Override public long createUser(String name, String externalId, String email, String position, String telephone) {
+        return dao.createUser(name, externalId, email, position, telephone);
+    }
     @Override public void updateUser(long id, String name, String externalId, String email, boolean bumpVersion) { dao.updateUser(id, name, externalId, email, bumpVersion); }
-    @Override public void updateUserProfile(long id, String name, String email) { dao.updateProfile(id, name, email); }
+    @Override public void updateUserProfile(long id, String name, String email, String position, String telephone) {
+        dao.updateProfile(id, name, email, position, telephone);
+    }
     @Override public void updateUserStatus(long id, boolean enabled) { dao.userStatus(id, enabled); }
     @Override public void invalidateUser(long id) { dao.invalidateUser(id); }
     @Override public void deleteUser(long id) { dao.deleteUser(id); }

@@ -321,15 +321,16 @@ public class DddGovernanceService implements GovernanceUseCase {
                     if (dept == null) throw DomainException.missing("部门编码不存在: " + code);
                     wanted.add(dept);
                 }
-                String email = row.email() == null ? "" : row.email().strip();
+                String email = row.email() == null ? null : row.email().strip();
                 var existing = rbacRepo.lockUserByExternalId(row.externalId());
                 long userId;
                 if (existing.isPresent()) {
                     userId = existing.get();
-                    rbacRepo.updateUserProfile(userId, row.name().strip(), email);
+                    rbacRepo.updateUserProfile(userId, row.name().strip(), email, row.position(), row.telephone());
                     updated++;
                 } else {
-                    userId = rbacRepo.createUser(row.name().strip(), row.externalId(), email);
+                    userId = rbacRepo.createUser(row.name().strip(), row.externalId(), email == null ? "" : email,
+                            row.position(), row.telephone());
                     created++;
                 }
                 var current = new HashSet<>(rbacRepo.lockedUserDepartments(userId));

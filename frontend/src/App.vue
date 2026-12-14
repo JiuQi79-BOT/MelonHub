@@ -5,7 +5,7 @@ import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import {
   ApartmentOutlined, ApiOutlined, AppstoreOutlined, AuditOutlined, DashboardOutlined, DownOutlined, ExperimentOutlined,
   LockOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MonitorOutlined, ReconciliationOutlined,
-  SafetyCertificateOutlined, SafetyOutlined, ScheduleOutlined, TeamOutlined, UserOutlined,
+  SafetyOutlined, ScheduleOutlined, TeamOutlined,
 } from '@ant-design/icons-vue'
 import { get, send, session } from './api'
 import { useHub } from './store'
@@ -28,7 +28,7 @@ let healthTimer: ReturnType<typeof setInterval> | undefined
 const compactEmpty = new Set(['Select', 'TreeSelect', 'Cascader', 'Transfer', 'AutoComplete', 'Mentions'])
 const renderEmpty = (name?: string) => h(EmptyState, { compact: !!name && compactEmpty.has(name) })
 const icon = (component: Component) => () => h(component)
-type MenuEntry = { key: string; icon: () => unknown; label: string; functions?: AdminFunctionCode[] }
+type MenuEntry = { key: string; icon: () => unknown; label: string; functions?: AdminFunctionCode[]; allDepartments?: boolean }
 /** Entries whose page the signed-in role can open; groups left without entries are dropped. */
 const menu = computed(() => {
   const groups: { key: string; label: string; children: MenuEntry[] }[] = [
@@ -38,6 +38,7 @@ const menu = computed(() => {
       { key: '/applications', icon: icon(AppstoreOutlined), label: '软件接入', functions: ['org.view'] },
     ] },
     { key: 'grant', label: '授权治理', children: [
+      { key: '/authorization', icon: icon(SafetyOutlined), label: '统一授权', functions: ['domain.view'], allDepartments: true },
       { key: '/approvals', icon: icon(ScheduleOutlined), label: '审批中心', functions: ['governance.view'] },
       { key: '/reviews', icon: icon(ReconciliationOutlined), label: '权限复核', functions: ['governance.view'] },
       { key: '/simulate', icon: icon(ExperimentOutlined), label: '权限诊断', functions: ['domain.view'] },
@@ -45,12 +46,11 @@ const menu = computed(() => {
     { key: 'security', label: '安全与审计', children: [
       { key: '/audit', icon: icon(AuditOutlined), label: '审计日志', functions: ['audit.view'] },
       { key: '/status', icon: icon(MonitorOutlined), label: '系统状态', functions: ['system.view'] },
-      { key: '/accounts', icon: icon(UserOutlined), label: '管理员账号', functions: ['account.manage'] },
-      { key: '/admin-roles', icon: icon(SafetyCertificateOutlined), label: '管理员角色', functions: ['role.manage', 'account.manage'] },
     ] },
     { key: 'dev', label: '开发接入', children: [{ key: '/integration', icon: icon(ApiOutlined), label: '接入指南' }] },
   ]
-  const allowed = (entry: MenuEntry) => !entry.functions || entry.functions.some(fn => hub.can(fn))
+  const allowed = (entry: MenuEntry) => (!entry.allDepartments || hub.me?.allDepartments)
+    && (!entry.functions || entry.functions.some(fn => hub.can(fn)))
   const items: Record<string, unknown>[] = [{ key: '/', icon: icon(DashboardOutlined), label: '概览' }]
   for (const group of groups) {
     const children = group.children.filter(allowed).map(({ key, icon, label }) => ({ key, icon, label }))
@@ -72,7 +72,9 @@ const initial = computed(() => (hub.me?.displayName || hub.me?.username || '?').
 async function enter(principal: Principal) {
   hub.signIn(principal)
   notice.value = ''
-  await Promise.all([hub.loadLists(), hub.refreshHealth()])
+  const initialLoads = [hub.refreshHealth()]
+  if (hub.can('org.view')) initialLoads.push(hub.loadLists())
+  await Promise.allSettled(initialLoads)
   clearInterval(healthTimer)
   healthTimer = setInterval(() => { if (!document.hidden) hub.refreshHealth() }, 30_000)
 }
@@ -87,8 +89,13 @@ function mfaChanged() {
   hub.signOut()
   notice.value = '两步验证已更新，请重新登录'
 }
+function passwordChanged() {
+  clearInterval(healthTimer)
+  hub.signOut()
+  notice.value = '密码已修改，请使用新密码重新登录'
+}
 async function logout() {
-  try { await send('POST', '/auth/logout') } catch { /* the session is dropped locally either way */ }
+  try { await send('POST', '/auth/console/logout') } catch { /* the session is dropped locally either way */ }
   clearInterval(healthTimer)
   hub.signOut()
   router.push('/')
@@ -105,7 +112,7 @@ watch(isPhone, labelTables, { immediate: true })
 onMounted(async () => {
   window.addEventListener('session-expired', expire)
   if (session.token()) {
-    try { await enter(await get<Principal>('/auth/me')) } catch { hub.signOut() }
+    try { await enter(await get<Principal>('/auth/console/me')) } catch { hub.signOut() }
   }
   booting.value = false
 })
@@ -175,7 +182,7 @@ onBeforeUnmount(() => { window.removeEventListener('session-expired', expire); c
         </a-layout-content>
       </a-layout>
     </a-layout>
-    <PasswordModal v-model:open="passwordOpen" />
+    <PasswordModal v-model:open="passwordOpen" @changed="passwordChanged" />
     <MfaModal v-model:open="mfaOpen" @changed="mfaChanged" />
   </a-config-provider>
 </template>

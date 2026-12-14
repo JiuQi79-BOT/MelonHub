@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 
 /**
  * MelonHub 统一权限平台业务 API 客户端（线程安全）。
@@ -35,6 +36,7 @@ public class MelonHubClient {
     private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(3);
     private static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(5);
     private static final int DEFAULT_MAX_RETRIES = 2;
+    private static final Pattern OPERATION_ID = Pattern.compile("[a-zA-Z0-9_@-][a-zA-Z0-9._@-]{0,99}");
 
     private final String baseUrl;
     private final String apiKey;
@@ -97,6 +99,28 @@ public class MelonHubClient {
         return new CheckResult(node.path("allowed").asBoolean(), decisions, node.path("contextVersion").asLong());
     }
 
+    /**
+     * 用统一身份访问令牌校验目标应用的单个业务操作。每次以服务端当前判定为准，
+     * 受众不匹配、响应格式错误、连接失败或超时均拒绝。
+     */
+    public boolean hasApiPermission(String accessToken, String application, String operationId) {
+        if (accessToken == null || accessToken.isBlank() || application == null || application.isBlank()
+                || operationId == null || !OPERATION_ID.matcher(operationId).matches()) return false;
+        String path = "/auth/api-permissions/" + operationId;
+        try {
+            HttpRequest request = request(path)
+                    .header("Authorization", "Bearer " + accessToken)
+                    .header("X-MelonHub-Application", application)
+                    .GET().build();
+            JsonNode decision = mapper.readTree(executeWithRetry(request, path).body());
+            if (decision == null || !operationId.equals(textOrNull(decision, "operationId"))) return false;
+            JsonNode allowed = decision.path("allowed");
+            return allowed.isBoolean() && allowed.booleanValue();
+        } catch (IOException | IllegalArgumentException | MelonHubException | MelonHubApiException denied) {
+            return false;
+        }
+    }
+
     /** 撤销上下文。 */
     public void revoke(String contextToken) {
         send("DELETE", "/api/v1/contexts", contextToken, null, JsonNode.class);
@@ -138,18 +162,33 @@ public class MelonHubClient {
     }
 
     private <T> T send(String method, String path, String contextToken, Object body, Class<T> type) {
-        HttpResponse<String> response = executeWithRetry(method, path, contextToken, body);
+        HttpRequest.Builder builder = request(path).header("X-API-Key", apiKey);
+        if (contextToken != null) builder.header("X-Context-Token", contextToken);
         try {
+            switch (method) {
+                case "GET" -> builder.GET();
+                case "DELETE" -> builder.DELETE();
+                case "POST" -> builder.header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(
+                                body == null ? "{}" : mapper.writeValueAsString(body), StandardCharsets.UTF_8));
+                default -> throw new IllegalArgumentException("不支持的方法: " + method);
+            }
+            HttpResponse<String> response = executeWithRetry(builder.build(), path);
             return mapper.readValue(response.body(), type);
         } catch (IOException e) {
-            throw new MelonHubException("解析响应失败: " + path, e);
+            throw new MelonHubException("无法处理 JSON: " + path, e);
         }
     }
 
-    private HttpResponse<String> executeWithRetry(String method, String path, String contextToken, Object body) {
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder().uri(URI.create(baseUrl + path))
+                .timeout(requestTimeout).header("Accept", "application/json");
+    }
+
+    private HttpResponse<String> executeWithRetry(HttpRequest request, String path) {
         int attempt = 0;
         while (true) {
-            HttpResponse<String> response = executeOnce(method, path, contextToken, body);
+            HttpResponse<String> response = executeOnce(request, path);
             int status = response.statusCode();
             if ((status == 429 || status == 503) && attempt < maxRetries) {
                 sleep(retryAfterMillis(response));
@@ -163,25 +202,10 @@ public class MelonHubClient {
         }
     }
 
-    private HttpResponse<String> executeOnce(String method, String path, String contextToken, Object body) {
+    private HttpResponse<String> executeOnce(HttpRequest request, String path) {
+        String method = request.method();
         try {
-            String json = body == null ? null : mapper.writeValueAsString(body);
-            HttpRequest.Builder builder = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl + path))
-                    .timeout(requestTimeout)
-                    .header("Accept", "application/json")
-                    .header("X-API-Key", apiKey);
-            if (contextToken != null) {
-                builder.header("X-Context-Token", contextToken);
-            }
-            switch (method) {
-                case "GET" -> builder.GET();
-                case "DELETE" -> builder.DELETE();
-                case "POST" -> builder.header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(json == null ? "{}" : json, StandardCharsets.UTF_8));
-                default -> throw new IllegalArgumentException("不支持的方法: " + method);
-            }
-            var response = http.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            var response = http.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             try {
                 return response.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
             } finally {
@@ -191,8 +215,6 @@ public class MelonHubClient {
             throw new MelonHubException("请求超时: " + method + " " + path, e);
         } catch (ExecutionException e) {
             throw new MelonHubException("请求失败: " + method + " " + path, e.getCause());
-        } catch (IOException e) {
-            throw new MelonHubException("请求失败: " + method + " " + path + " - " + e.getMessage(), e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new MelonHubException("请求被中断: " + method + " " + path, e);
@@ -245,7 +267,7 @@ public class MelonHubClient {
     }
 
     private static String textOrNull(JsonNode node, String field) {
-        JsonNode v = node.get(field);
+        JsonNode v = node == null ? null : node.get(field);
         return v != null && v.isTextual() ? v.asText() : null;
     }
 

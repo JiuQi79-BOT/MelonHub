@@ -15,6 +15,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.http.MediaType;
 import org.springframework.web.servlet.HandlerMapping;
 
 /** 核对管理菜单请求的完成日志与脱敏边界。 对应需求：R22（见 doc/requirements.md）。 */
@@ -24,8 +25,9 @@ class R22_ApiGuardRequestLogUnitTest {
     @Test
     @DisplayName("R22 / MH-06 管理菜单请求记录同一请求编号且省略凭据和用户输入")
     void recordsMenuRequestWithoutCredentialsOrUserInput(CapturedOutput output) throws Exception {
-        ApiGuard guard = new ApiGuard(mock(AuthUseCase.class), new ObjectMapper(),
-                mock(GlobalRateLimiter.class), mock(ApplicationRateLimits.class), 10);
+        ApiGuard guard = new ApiGuard(mock(AuthUseCase.class),
+                mock(com.melonhub.rbac.service.port.ConsoleIdentityUseCase.class), new ObjectMapper(),
+                mock(GlobalRateLimiter.class), mock(ApplicationRateLimits.class), 10, false);
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/admin/accounts/42");
         request.addHeader("X-Request-Id", "menu-test-1234");
         request.addHeader("Authorization", "Bearer private-test-token");
@@ -41,5 +43,24 @@ class R22_ApiGuardRequestLogUnitTest {
         assertThat(output.getOut())
                 .contains("requestId=menu-test-1234 method=GET route=/api/admin/accounts/{id} status=403 durationMs=")
                 .doesNotContain("example-user", "private-test-token", "private-search-value");
+    }
+
+    /** 统一控制台启用后，旧管理员登录入口必须关闭。 */
+    @Test
+    @DisplayName("R22 统一身份控制台切换后拒绝旧管理员登录入口")
+    void retiresLegacyAdminLoginWhenUnifiedConsoleIsEnabled() throws Exception {
+        ApiGuard guard = new ApiGuard(mock(AuthUseCase.class),
+                mock(com.melonhub.rbac.service.port.ConsoleIdentityUseCase.class), new ObjectMapper(),
+                mock(GlobalRateLimiter.class), mock(ApplicationRateLimits.class), 10, true);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/login");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        guard.doFilter(request, response, (incoming, outgoing) -> {
+            throw new AssertionError("retired login must not reach its controller");
+        });
+
+        assertThat(response.getStatus()).isEqualTo(410);
+        assertThat(response.getContentType()).contains(MediaType.APPLICATION_JSON_VALUE);
+        assertThat(response.getContentAsString()).contains("LEGACY_ADMIN_AUTH_RETIRED");
     }
 }

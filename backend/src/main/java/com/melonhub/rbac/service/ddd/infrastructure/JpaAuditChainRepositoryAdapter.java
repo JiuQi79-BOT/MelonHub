@@ -42,7 +42,7 @@ public class JpaAuditChainRepositoryAdapter implements AuditChainRepositoryPort 
 
     private static AuditHashChainAggregate.SealMetadata toSeal(AuditDao.SealRow row) {
         return new AuditHashChainAggregate.SealMetadata(row.lastId(), row.lastSeq(), row.lastHash(),
-                row.anchorSeq(), row.anchorHash(), row.v2FromSeq());
+                row.anchorSeq(), row.anchorHash(), row.v2FromSeq(), row.identityAuditFromSeq());
     }
 
     private static AuditHashChainAggregate.AuditEventData toEvent(Map<String, Object> row) {
@@ -58,7 +58,11 @@ public class JpaAuditChainRepositoryAdapter implements AuditChainRepositoryPort 
                 nullableLong(row.get("ts")),
                 nullableLong(row.get("seal_seq")),
                 (String) row.get("prev_hash"),
-                (String) row.get("chain_hash")
+                (String) row.get("chain_hash"),
+                (String) row.get("request_id"),
+                (String) row.get("identity_type"),
+                (String) row.get("identity_object_type"),
+                (String) row.get("identity_object_id")
         );
     }
 

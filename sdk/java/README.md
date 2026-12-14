@@ -2,6 +2,11 @@
 
 业务后端接入 MelonHub 统一权限平台的 Java 客户端。基于 Java 17 自带的 `java.net.http.HttpClient`，无强制 Spring 依赖；Spring Boot 环境下提供自动装配与注解式权限拦截。
 
+统一身份模式下，业务后端可用 `client.hasApiPermission(accessToken, applicationCode, operationId)`
+查询当前请求对应的后端操作。传入用户的统一身份访问令牌原值与已登记的目标应用。
+客户端每次查询服务端当前判定，受众错误、接口错误和请求故障均返回 `false`。
+该方法与旧版部门上下文接口共存，共用请求超时与重试配置。
+
 ## 安装
 
 坐标：

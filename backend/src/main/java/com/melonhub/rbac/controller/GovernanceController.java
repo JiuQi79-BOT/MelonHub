@@ -12,6 +12,7 @@ import com.melonhub.rbac.service.port.ConsoleUseCase;
 import com.melonhub.rbac.service.port.GovernanceUseCase;
 import com.melonhub.rbac.service.port.RbacUseCase;
 import com.melonhub.rbac.service.port.WebhookUseCase;
+import com.melonhub.rbac.service.OrganizationImportService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.Map;
@@ -26,10 +27,17 @@ public class GovernanceController {
     private final WebhookUseCase webhooks;
     private final AuditSealUseCase auditSeal;
     private final RbacUseCase rbac;
+    private final OrganizationImportService organizationImport;
 
     public GovernanceController(GovernanceUseCase g, ConsoleUseCase console, WebhookUseCase webhooks,
-                                AuditSealUseCase auditSeal, RbacUseCase rbac) {
+                                AuditSealUseCase auditSeal, RbacUseCase rbac, OrganizationImportService organizationImport) {
         this.g = g; this.console = console; this.webhooks = webhooks; this.auditSeal = auditSeal; this.rbac = rbac;
+        this.organizationImport = organizationImport;
+    }
+
+    @RequiresFunction(DEPARTMENT_MANAGE)
+    @PostMapping("/departments/import") Object importDepartments(@Valid @RequestBody Requests.DepartmentImport body, HttpServletRequest req) {
+        return organizationImport.importHierarchy(body, AdminAccess.allDepartments(req).actor());
     }
 
     private static Visibility visible(AdminPrincipal principal) { return principal.visibility(); }

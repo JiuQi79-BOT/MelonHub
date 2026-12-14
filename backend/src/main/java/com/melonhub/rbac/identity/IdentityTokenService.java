@@ -115,7 +115,8 @@ public final class IdentityTokenService {
             String jti = stringClaim(claims, "jti");
             List<String> audience = audienceClaim(claims.get("aud"));
             long now = java.time.Instant.now().getEpochSecond();
-            if (!issuer.equals(claimIssuer) || !audience.contains(expectedAudience) || expiresAt <= now || issuedAt > now + 60) {
+            if (!issuer.equals(claimIssuer) || (expectedAudience != null && !audience.contains(expectedAudience))
+                    || expiresAt <= now || issuedAt > now + 60) {
                 throw invalid();
             }
             return new Claims(subject, audience, java.time.Instant.ofEpochSecond(issuedAt), java.time.Instant.ofEpochSecond(expiresAt), jti);
@@ -124,6 +125,11 @@ public final class IdentityTokenService {
         } catch (Exception exception) {
             throw invalid();
         }
+    }
+
+    /** Verify the token against one of the audiences it names. */
+    public Claims verifyAnyAudience(String token) {
+        return verify(token, null);
     }
 
     private byte[] sign(String value) {
@@ -153,7 +159,8 @@ public final class IdentityTokenService {
     }
 
     private static List<String> audienceClaim(Object value) {
-        if (!(value instanceof List<?> values) || values.isEmpty()) {
+        if (!(value instanceof List<?> values) || values.isEmpty()
+                || values.stream().anyMatch(item -> !(item instanceof String string) || string.isBlank())) {
             throw invalid();
         }
         return values.stream().filter(String.class::isInstance).map(String.class::cast).toList();

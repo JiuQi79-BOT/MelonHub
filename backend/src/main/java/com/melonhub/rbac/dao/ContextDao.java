@@ -109,7 +109,7 @@ public class ContextDao {
                         t.get(4, Instant.class)), Boolean.TRUE.equals(t.get(5))));
     }
     public List<Map<String,Object>> effectiveRoles(long user, String hash, long dept, long app) {
-        var roleIds = effectiveRoleIds(hash, dept, app);
+        var roleIds = effectiveRoleIds(user, hash, dept, app);
         if (roleIds.isEmpty()) return List.of();
         return Jpql.rows(em.createQuery("""
                 select r.id as id, r.name as name, r.code as code, ur.expiresAt as expires_at
@@ -118,7 +118,7 @@ public class ContextDao {
                 .setParameter("user", user).setParameter("roles", roleIds).setParameter("dept", dept).setParameter("app", app).getResultList());
     }
     public List<String> effectivePermissions(long user, String hash, long dept, long app) {
-        var roleIds = effectiveRoleIds(hash, dept, app);
+        var roleIds = effectiveRoleIds(user, hash, dept, app);
         if (roleIds.isEmpty()) return List.of();
         return em.createQuery("""
 select distinct p.code from RolePermission rp join rp.permission p join rp.role r
@@ -128,9 +128,14 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
 
     private static final String CURRENT_ASSIGNMENT = "(ur.expiresAt is null or ur.expiresAt > current_timestamp)";
 
-    private List<Long> effectiveRoleIds(String hash, long dept, long app) {
-        var roots = em.createQuery("select cr.role.id from ContextRole cr where cr.context.id = :hash", Long.class)
-                .setParameter("hash", hash).getResultList();
+    private List<Long> effectiveRoleIds(long user, String hash, long dept, long app) {
+        var roots = em.createQuery("""
+                select cr.role.id from ContextRole cr, UserRole ur
+                where cr.context.id = :hash and ur.role = cr.role and ur.user.id = :user
+                  and cr.role.department.id = :dept and cr.role.application.id = :app
+                  and cr.role.enabled = true and """ + CURRENT_ASSIGNMENT, Long.class)
+                .setParameter("hash", hash).setParameter("user", user)
+                .setParameter("dept", dept).setParameter("app", app).getResultList();
         var parents = new java.util.LinkedHashMap<Long, List<Long>>();
         for (Tuple t : em.createQuery("""
 select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri

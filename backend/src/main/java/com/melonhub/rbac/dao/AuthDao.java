@@ -161,6 +161,13 @@ public class AuthDao {
         return removed;
     }
 
+    /** 只在统一控制台超级管理员完成初始化后停用旧账号并清空旧会话。 */
+    public int retireLegacyAdministratorIdentities() {
+        int disabled = accounts.disableAllLegacyAccounts();
+        sessions.deleteAllInBatch();
+        return disabled;
+    }
+
     public List<Map<String,Object>> accounts() {
         Instant now = Instant.now();
         var sessionCounts = new HashMap<Long,Long>();

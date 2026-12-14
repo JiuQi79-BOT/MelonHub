@@ -120,7 +120,12 @@ public final class Requests {
     // ---- bulk user import ----
     /** Rows are validated one by one during import, so one bad row is reported instead of rejecting the file. */
     public record UserImportRow(@NotBlank @Size(max=100) String name, @NotBlank @Size(max=100) String externalId,
-                                @Size(max=150) String email, @NotNull @Size(max=100) List<@NotBlank @Size(max=64) String> departmentCodes) {}
+                                @Size(max=150) String email, @NotNull @Size(max=100) List<@NotBlank @Size(max=64) String> departmentCodes,
+                                @Size(max=100) String position, @Size(max=32) String telephone) {
+        public UserImportRow(String name, String externalId, String email, List<String> departmentCodes) {
+            this(name, externalId, email, departmentCodes, null, null);
+        }
+    }
     public record UserImport(@NotNull @Size(min=1,max=500) List<UserImportRow> users) {}
 
     /**
@@ -143,6 +148,20 @@ public final class Requests {
     public record IdentityLogin(@NotBlank @Size(max=128) String username,
                                 @NotBlank @Size(max=256) String password,
                                 @NotNull @Size(min=1,max=20) List<@NotBlank @Size(max=128) String> systems) {}
+
+    public record IdentityAuditWrite(@NotBlank @Pattern(regexp="[0-9a-fA-F-]{36}") String requestId,
+                                     @NotBlank @Pattern(regexp="score_changed|group_changed|milestone_changed|roster_changed") String type,
+                                     @NotBlank @Pattern(regexp="term|course|class|group|milestone|student|teacher|submission|oral_record") String objectType,
+                                     @NotBlank @Pattern(regexp="^cpm-(term|course|class|group|milestone|student|teacher|submission|oral_record)-[0-9]+$") String objectId,
+                                     @NotBlank @Size(max=500) String target,
+                                     @Positive Long departmentId,
+                                     java.util.Map<String, Object> before, java.util.Map<String, Object> after) {}
+
+    public record DepartmentImportRow(@NotBlank @Size(max=100) String name,
+                                      @NotBlank @Pattern(regexp=CODE) String code,
+                                      @Size(max=100) String managerName,
+                                      @Size(max=64) String parentCode) {}
+    public record DepartmentImport(@NotNull @Size(min=1,max=500) List<@Valid DepartmentImportRow> departments) {}
 
     // ---- permission manifest (export/import of one application's roles and permissions) ----
     public record ManifestPermission(@NotBlank @Pattern(regexp=DOMAIN_CODE) String code, @NotBlank @Size(max=100) String name,

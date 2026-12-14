@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "operations": [
+    {
+      "code": "listAuditLogs",
+      "name": "查询课程审计日志",
+      "method": "GET",
+      "route": "/audit-logs",
+      "enabled": true,
+      "authorityCode": "AV"
+    },
+    {
+      "code": "listAdminCourses",
+      "name": "查询管理端课程",
+      "method": "GET",
+      "route": "/admin/courses",
+      "enabled": true,
+      "authorityCode": "CV"
+    },
+    {
+      "code": "refreshCourseSummary",
+      "name": "刷新课程统计",
+      "method": "PUT",
+      "route": "/courses/{courseId}/summary",
+      "enabled": true,
+      "authorityCode": "CE"
+    },
+    {
+      "code": "updateCourse",
+      "name": "编辑课程",
+      "method": "PATCH",
+      "route": "/courses/{courseId}",
+      "enabled": true,
+      "authorityCode": "CE"
+    },
+    {
+      "code": "resetCourseToApplication",
+      "name": "课程退回申报",
+      "method": "POST",
+      "route": "/courses/{courseId}/reset-to-application",
+      "enabled": true,
+      "authorityCode": "CRS"
+    },
+    {
+      "code": "reviewCourse",
+      "name": "审核课程",
+      "method": "POST",
+      "route": "/courses/{courseId}/review",
+      "enabled": true,
+      "authorityCode": "CR"
+    },
+    {
+      "code": "deleteCourse",
+      "name": "删除课程",
+      "method": "DELETE",
+      "route": "/courses/{courseId}",
+      "enabled": true,
+      "authorityCode": "CD"
+    },
+    {
+      "code": "setCourseLeaders",
+      "name": "设置课程组长",
+      "method": "PUT",
+      "route": "/courses/{courseId}/leaders",
+      "enabled": true,
+      "authorityCode": "CTM"
+    },
+    {
+      "code": "listTeachers",
+      "name": "查询教师",
+      "method": "GET",
+      "route": "/teachers",
+      "enabled": true,
+      "authorityCode": "TV"
+    },
+    {
+      "code": "createTeacher",
+      "name": "添加教师",
+      "method": "POST",
+      "route": "/teachers",
+      "enabled": true,
+      "authorityCode": "TEC"
+    },
+    {
+      "code": "updateTeacher",
+      "name": "编辑教师",
+      "method": "PATCH",
+      "route": "/teachers/{teacherId}",
+      "enabled": true,
+      "authorityCode": "TEE"
+    },
+    {
+      "code": "deleteTeacher",
+      "name": "删除教师",
+      "method": "DELETE",
+      "route": "/teachers/{teacherId}",
+      "enabled": true,
+      "authorityCode": "TED"
+    },
+    {
+      "code": "setClassTeachers",
+      "name": "设置教学班教师",
+      "method": "PUT",
+      "route": "/classes/{classId}/teachers",
+      "enabled": true,
+      "authorityCode": "CTM"
+    },
+    {
+      "code": "replaceCurrentTerm",
+      "name": "设置当前学期",
+      "method": "PUT",
+      "route": "/current-term",
+      "enabled": true,
+      "authorityCode": "TCM"
+    },
+    {
+      "code": "clearCurrentTerm",
+      "name": "取消当前学期",
+      "method": "DELETE",
+      "route": "/current-term",
+      "enabled": true,
+      "authorityCode": "TCM"
+    },
+    {
+      "code": "createTerm",
+      "name": "新建学期",
+      "method": "POST",
+      "route": "/terms",
+      "enabled": true,
+      "authorityCode": "TC"
+    },
+    {
+      "code": "updateTerm",
+      "name": "编辑学期",
+      "method": "PATCH",
+      "route": "/terms/{termId}",
+      "enabled": true,
+      "authorityCode": "TE"
+    },
+    {
+      "code": "deleteTerm",
+      "name": "删除学期",
+      "method": "DELETE",
+      "route": "/terms/{termId}",
+      "enabled": true,
+      "authorityCode": "TD"
+    },
+    {
+      "code": "lookupIdentityUser",
+      "name": "查询统一身份用户",
+      "method": "GET",
+      "route": "/auth/users/{userId}",
+      "enabled": true,
+      "authorityCode": "UL"
+    }
+  ]
+}

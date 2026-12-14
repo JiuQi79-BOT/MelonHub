@@ -26,7 +26,7 @@ watch(open, value => {
 
 async function setup() {
   const ok = await attempt(busy, async () => {
-    const result = await send<{ secret: string; uri: string }>('POST', '/auth/mfa/setup')
+    const result = await send<{ secret: string; uri: string }>('POST', '/auth/console/mfa/setup')
     secret.value = result.secret
     uri.value = result.uri
   })
@@ -34,12 +34,12 @@ async function setup() {
 }
 async function confirm() {
   await confirmRef.value?.validate()
-  const ok = await attempt(busy, () => send('POST', '/auth/mfa/confirm', { code: confirmForm.code.trim() }), '两步验证已启用')
+  const ok = await attempt(busy, () => send('POST', '/auth/console/mfa/confirm', { code: confirmForm.code.trim() }), '两步验证已启用')
   if (ok) { emit('changed'); open.value = false }
 }
 async function disable() {
   await disableRef.value?.validate()
-  const ok = await attempt(busy, () => send('POST', '/auth/mfa/disable', { password: disableForm.password, code: disableForm.code.trim() }), '两步验证已停用')
+  const ok = await attempt(busy, () => send('POST', '/auth/console/mfa/disable', { password: disableForm.password, code: disableForm.code.trim() }), '两步验证已停用')
   if (ok) { emit('changed'); open.value = false }
 }
 const codeRules = [{ required: true, pattern: /^\d{6}$/, message: '请输入 6 位动态口令' }]

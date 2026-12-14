@@ -2,37 +2,41 @@ package com.melonhub.rbac.controller;
 
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.exception.ApiException;
-import com.melonhub.rbac.service.port.IdentityUseCase;
+import com.melonhub.rbac.service.IdentityProtocolService;
 import jakarta.validation.Valid;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ResponseStatus;
+
 
 /**
- * 对外提供课程管理系统使用的统一身份认证 API。
+ * 对外提供统一身份、应用权限和课程审计接口。
  */
 @RestController
 @RequestMapping("/auth")
 public class IdentityController {
+    private static final String APPLICATION = "X-MelonHub-Application";
 
-    private final IdentityUseCase identityService;
+    private final IdentityProtocolService protocol;
 
     /**
      * 创建统一身份控制器。
      *
-     * @param identityService 统一身份服务
+     * @param protocol 统一身份协议服务
      */
-    public IdentityController(IdentityUseCase identityService) {
-        this.identityService = identityService;
+    public IdentityController(IdentityProtocolService protocol) {
+        this.protocol = protocol;
     }
 
     /**
@@ -43,7 +47,16 @@ public class IdentityController {
      */
     @PostMapping("/login")
     public Map<String, Object> login(@Valid @RequestBody Requests.IdentityLogin body) {
-        return identityService.login(body.username(), body.password(), body.systems());
+        return protocol.login(body);
+    }
+
+    /** 业务事务提交后写入统一身份审计。 */
+    @PostMapping("/audit-logs")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> writeAuditLog(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                             @RequestHeader(value = "X-API-Key", required = false) String applicationKey,
+                                             @Valid @RequestBody Requests.IdentityAuditWrite body) {
+        return protocol.writeAuditLog(authorization, applicationKey, body);
     }
 
     /**
@@ -54,7 +67,7 @@ public class IdentityController {
      */
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        identityService.logout(authorization);
+        protocol.logout(authorization);
         return ResponseEntity.noContent().build();
     }
 
@@ -65,8 +78,9 @@ public class IdentityController {
      * @return 当前用户
      */
     @GetMapping("/me")
-    public Map<String, Object> me(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        return identityService.currentUser(authorization);
+    public Map<String, Object> me(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                  @RequestHeader(value = APPLICATION, required = false) String application) {
+        return protocol.currentUser(authorization, application);
     }
 
     /** 按操作人、对象和时间分页查询课程业务日志。 */
@@ -94,7 +108,7 @@ public class IdentityController {
         if (from != null && to != null && from.isAfter(to)) {
             throw ApiException.bad("起始时间不能晚于结束时间。");
         }
-        return identityService.auditLogs(authorization, actor, actorId, target, from, to, page, pageSize);
+        return protocol.auditLogs(authorization, actor, actorId, target, from, to, page, pageSize);
     }
 
     /**
@@ -110,12 +124,14 @@ public class IdentityController {
     @GetMapping("/departments")
     public Map<String, Object> departments(
             @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = APPLICATION, required = false) String application,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long parentId,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize
     ) {
-        return identityService.departments(authorization, keyword, parentId, normalizePage(page), normalizePageSize(pageSize));
+        if (parentId != null && parentId < 1) throw ApiException.bad("父部门 ID 须大于 0。");
+        return protocol.departments(authorization, application, keyword, parentId, normalizePage(page), normalizePageSize(pageSize));
     }
 
     /**
@@ -131,12 +147,14 @@ public class IdentityController {
     @GetMapping("/departments/{departmentId}/users")
     public Map<String, Object> departmentUsers(
             @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = APPLICATION, required = false) String application,
             @PathVariable long departmentId,
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize
     ) {
-        return identityService.departmentUsers(authorization, departmentId, keyword, normalizePage(page), normalizePageSize(pageSize));
+        if (departmentId < 1) throw ApiException.bad("部门 ID 须大于 0。");
+        return protocol.departmentUsers(authorization, application, departmentId, keyword, normalizePage(page), normalizePageSize(pageSize));
     }
 
     /**
@@ -149,9 +167,10 @@ public class IdentityController {
     @GetMapping("/permissions/{permission}")
     public Map<String, Object> permission(
             @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = APPLICATION, required = false) String application,
             @PathVariable String permission
     ) {
-        return identityService.checkPermission(authorization, permission);
+        return protocol.checkUiPermission(authorization, application, permission);
     }
 
     /**
@@ -164,9 +183,17 @@ public class IdentityController {
     @GetMapping("/api-permissions/{operationId}")
     public Map<String, Object> apiPermission(
             @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = APPLICATION, required = false) String application,
             @PathVariable String operationId
     ) {
-        return identityService.checkApiPermission(authorization, operationId);
+        return protocol.checkApiPermission(authorization, application, operationId);
+    }
+
+    /** 返回当前用户在本应用中拥有的、已映射到启用 API 的 AuthorityCodes 代码。 */
+    @GetMapping("/api-permissions")
+    public Map<String, Object> apiPermissions(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                              @RequestHeader(value = APPLICATION, required = false) String application) {
+        return protocol.apiPermissions(authorization, application);
     }
 
     /**
@@ -179,9 +206,10 @@ public class IdentityController {
     @GetMapping("/users/{userId}")
     public Map<String, Object> user(
             @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = APPLICATION, required = false) String application,
             @PathVariable String userId
     ) {
-        return identityService.lookupUser(authorization, userId);
+        return protocol.lookupUser(authorization, application, userId);
     }
 
     private static int normalizePage(int page) {

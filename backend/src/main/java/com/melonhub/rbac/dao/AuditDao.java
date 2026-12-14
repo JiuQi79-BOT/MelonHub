@@ -1,11 +1,10 @@
 package com.melonhub.rbac.dao;
 
 import com.melonhub.rbac.entity.AuditSeal;
+import com.melonhub.rbac.service.ddd.domain.value.AuditCanonicalizer;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.Tuple;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
@@ -26,16 +25,20 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class AuditDao {
     public static final String GENESIS = "0".repeat(64);
-    public record SealRow(long lastId, long lastSeq, String lastHash, long anchorSeq, String anchorHash, long v2FromSeq) {}
+    public record SealRow(long lastId, long lastSeq, String lastHash, long anchorSeq, String anchorHash,
+                          long v2FromSeq, long identityAuditFromSeq) {}
     public record Link(long seq, String hash) {}
 
     private static final String COLUMNS = "e.id as id, e.actor as actor, e.action as action, e.target as target, e.departmentId as department_id, "
-            + "e.applicationId as application_id, e.detail as detail, e.sourceIp as source_ip, e.createdAt as created_at";
+            + "e.applicationId as application_id, e.detail as detail, e.sourceIp as source_ip, e.createdAt as created_at, "
+            + "e.requestId as request_id, e.identityType as identity_type, e.identityObjectType as identity_object_type, "
+            + "e.identityObjectId as identity_object_id";
     private final EntityManager em;
     public AuditDao(EntityManager em) { this.em = em; }
 
     private static SealRow sealRow(AuditSeal seal) {
-        return new SealRow(seal.getLastId(), seal.getLastSeq(), seal.getLastHash(), seal.getAnchorSeq(), seal.getAnchorHash(), seal.getV2FromSeq());
+        return new SealRow(seal.getLastId(), seal.getLastSeq(), seal.getLastHash(), seal.getAnchorSeq(), seal.getAnchorHash(),
+                seal.getV2FromSeq(), seal.getIdentityAuditFromSeq());
     }
     /** The seal row, read again under the lock: it may already sit in this persistence context with older values. */
     public SealRow lockSeal() {
@@ -147,14 +150,35 @@ public class AuditDao {
         return text.toString();
     }
     /** Rows at or after v2FromSeq use the v2 form; earlier rows were sealed with v1. */
-    public static String chainHash(String prevHash, long seq, Map<String,Object> row, long v2FromSeq) {
-        return sha256(prevHash + "|" + (seq >= v2FromSeq ? canonicalV2(seq, row) : canonicalV1(row)));
+    public static String canonicalV3(long seq, Map<String, Object> row) {
+        return AuditCanonicalizer.canonicalV3(number(row, "seal_seq", seq), number(row, "id", null),
+                (String) row.get("actor"), (String) row.get("action"), (String) row.get("target"),
+                number(row, "department_id", null), number(row, "application_id", null),
+                (String) row.get("detail"), (String) row.get("source_ip"), number(row, "ts", null),
+                (String) row.get("request_id"), (String) row.get("identity_type"),
+                (String) row.get("identity_object_type"), (String) row.get("identity_object_id"));
+    }
+
+    /** 选择兼容旧链格式或包含统一身份审计字段的新链格式。 */
+    public static String chainHash(String prevHash, long seq, Map<String,Object> row, long v2FromSeq, long identityAuditFromSeq) {
+        return AuditCanonicalizer.chainHash(prevHash, seq, v2FromSeq, identityAuditFromSeq,
+                number(row, "id", 0L), (String) row.get("actor"), (String) row.get("action"),
+                (String) row.get("target"), number(row, "department_id", null), number(row, "application_id", null),
+                (String) row.get("detail"), (String) row.get("source_ip"), number(row, "ts", null),
+                (String) row.get("request_id"), (String) row.get("identity_type"),
+                (String) row.get("identity_object_type"), (String) row.get("identity_object_id"));
+    }
+
+    /** 兼容旧版调用点，按仅含 v1/v2 记录处理。 */
+    public static String chainHash(String prevHash, long seq, Map<String, Object> row, long v2FromSeq) {
+        return chainHash(prevHash, seq, row, v2FromSeq, Long.MAX_VALUE);
+    }
+
+    private static Long number(Map<String, Object> row, String key, Long fallback) {
+        Object value = row.get(key);
+        if (value == null) return fallback;
+        return Long.valueOf(((Number) value).longValue());
     }
 
     private static String value(Object column) { return column == null ? "" : column.toString(); }
-    private static String sha256(String text) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
-    }
 }

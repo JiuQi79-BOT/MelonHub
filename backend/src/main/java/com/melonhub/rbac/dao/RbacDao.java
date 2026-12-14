@@ -262,7 +262,11 @@ public class RbacDao {
                 .map(Jpql::row);
     }
     public long createUser(String name, String external, String email) {
-        return persisted(new User().setName(name).setExternalId(external).setEmail(email).setEnabled(true)).getId();
+        return createUser(name, external, email, null, null);
+    }
+    public long createUser(String name, String external, String email, String position, String telephone) {
+        return persisted(new User().setName(name).setExternalId(external).setEmail(email).setPosition(position)
+                .setTelephone(telephone).setEnabled(true)).getId();
     }
     public Optional<String> lockUser(long id) {
         return lockedRead(query("select u from User u where u.id = :id", User.class, "id", id), LockModeType.PESSIMISTIC_WRITE).stream()
@@ -278,9 +282,11 @@ public class RbacDao {
         return lockedRead(query("select u from User u where u.externalId = :external", User.class, "external", external), LockModeType.PESSIMISTIC_WRITE)
                 .stream().findFirst().map(User::getId);
     }
-    /** Name and email only; the external id is left as it is now, not as it was when the caller looked it up. */
-    public void updateProfile(long id, String name, String email) {
-        update("update User u set u.name = :name, u.email = :email where u.id = :id", "name", name, "email", email, "id", id);
+    /** A missing email leaves the stored address intact. The external id is never updated here. */
+    public void updateProfile(long id, String name, String email, String position, String telephone) {
+        update("update User u set u.name = :name, u.email = coalesce(:email, u.email), "
+                        + "u.position = coalesce(:position, u.position), u.telephone = coalesce(:telephone, u.telephone) where u.id = :id",
+                "name", name, "email", email, "position", position, "telephone", telephone, "id", id);
     }
     public void updateUser(long id, String name, String external, String email, boolean invalidate) {
         update("update User u set u.name = :name, u.externalId = :external, u.email = :email, u.contextVersion = u.contextVersion + :step where u.id = :id",

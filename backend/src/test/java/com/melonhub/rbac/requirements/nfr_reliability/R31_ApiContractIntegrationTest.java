@@ -95,6 +95,7 @@ class R31_ApiContractIntegrationTest {
         long r2 = r.role(new Requests.Role("Writer " + s, "writer", ""), null, d1, a1, "contract");
         r.rolePermissions(r1, d1, a1, List.of(p1), "contract");
         r.rolePermissions(r2, d1, a1, List.of(p1, p2), "contract");
+        r.roleParents(r2, d1, a1, List.of(r1), "contract");
         JsonNode hook = record("POST /api/admin/applications/{id}/webhooks", post("/api/admin/applications/" + a1 + "/webhooks"),
                 new Requests.Webhook("Contract hook", "http://127.0.0.1:1/hook", null, List.of("*"), true), true);
         r.userRoles(u1, d1, a1, List.of(r1, r2), 30, "contract");
@@ -221,12 +222,24 @@ class R31_ApiContractIntegrationTest {
         var fields = new TreeMap<String, JsonNode>();
         node.fields().forEachRemaining(e -> {
             String key = NUMERIC_KEY.matcher(e.getKey()).matches() ? "<number>" : e.getKey();
-            JsonNode value = shape(e.getValue());
+            JsonNode value = key.equals("exportedAt") && e.getValue().isTextual()
+                    ? instantShape(e.getValue()) : shape(e.getValue());
             fields.merge(key, value, R31_ApiContractIntegrationTest::merge);
         });
         var object = NODES.objectNode();
         fields.forEach(object::set);
         return object;
+    }
+
+    private static JsonNode instantShape(JsonNode node) {
+        if (!node.asText().endsWith("Z")) return shape(node);
+        try {
+            // Instant.toString() 会省略末尾零组。导出字段契约是 UTC ISO 时间。
+            java.time.Instant.parse(node.asText());
+            return TextNode.valueOf("instant:utc");
+        } catch (java.time.format.DateTimeParseException invalid) {
+            return shape(node);
+        }
     }
 
     static JsonNode merge(JsonNode a, JsonNode b) {

@@ -19,6 +19,7 @@ public class Department {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     private String name;
     private String code;
+    @Column(name = "manager_name", length = 100) private String managerName;
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id")
     private Department parent;
@@ -32,6 +33,8 @@ public class Department {
     public Department setName(String name) { this.name = name; return this; }
     public String getCode() { return code; }
     public Department setCode(String code) { this.code = code; return this; }
+    public String getManagerName() { return managerName; }
+    public Department setManagerName(String managerName) { this.managerName = managerName; return this; }
     public Department getParent() { return parent; }
     public Department setParent(Department parent) { this.parent = parent; return this; }
     public Instant getCreatedAt() { return createdAt; }

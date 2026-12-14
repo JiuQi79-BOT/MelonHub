@@ -37,6 +37,23 @@ class R09_R11_ContextAndCheckIntegrationTest extends RbacIntegrationSupport {
         assertThat((List<?>) c.effective(a1, noRoles).get("permissions")).isEmpty();
     }
 
+    @DisplayName("R10 禁用或到期的起始角色不再贡献继承权限")
+    @Test void inactiveOrExpiredStartingRoleDoesNotKeepInheritedPermissions() {
+        r.roleParents(r2, d1, a1, List.of(r1), "test");
+        r.userRoles(u1, d1, a1, List.of(r2), "test");
+        String token = issue(a1, d1);
+        assertThat(c.effective(a1, token).get("permissions")).isEqualTo(List.of("item:read", "item:write"));
+
+        r.roleStatus(r2, d1, a1, false, "test");
+        assertThat((List<?>) c.effective(a1, token).get("permissions")).isEmpty();
+        r.roleStatus(r2, d1, a1, true, "test");
+        assertThat(c.effective(a1, token).get("permissions")).isEqualTo(List.of("item:read", "item:write"));
+
+        db.update("UPDATE user_roles SET expires_at=DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 1 SECOND) WHERE user_id=? AND role_id=?", u1, r2);
+
+        assertThat((List<?>) c.effective(a1, token).get("permissions")).isEmpty();
+    }
+
     @DisplayName("R9 跨部门切换作废原部门全部软件上下文且切回不恢复")
     @Test void departmentSwitchInvalidatesOldContextsAcrossApplicationsAndSwitchBack() {
         String old = issue(a1, d1), oldOther = issue(a2, d1), next = issue(a1, d2);

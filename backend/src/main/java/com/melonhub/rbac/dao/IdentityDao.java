@@ -2,6 +2,8 @@ package com.melonhub.rbac.dao;
 
 import com.melonhub.rbac.entity.IdentityCredential;
 import com.melonhub.rbac.entity.IdentitySession;
+import com.melonhub.rbac.entity.AuditEvent;
+import com.melonhub.rbac.entity.AuditSeal;
 import com.melonhub.rbac.entity.User;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
@@ -26,7 +28,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class IdentityDao {
 
     /** 登录凭据行。 */
-    public record CredentialRow(long userId, String username, String passwordHash) {
+    public record CredentialRow(long userId, String username, String passwordHash,
+                                String mfaSecret, String mfaPendingSecret, long mfaLastStep) {
+        public CredentialRow(long userId, String username, String passwordHash) {
+            this(userId, username, passwordHash, null, null, 0);
+        }
     }
 
     /** 用户身份行。 */
@@ -63,7 +69,8 @@ public class IdentityDao {
      */
     public Optional<CredentialRow> credential(String username) {
         List<Tuple> rows = entityManager.createQuery(
-                        "select c.userId as userId, c.username as username, c.passwordHash as passwordHash "
+                        "select c.userId as userId, c.username as username, c.passwordHash as passwordHash, "
+                                + "c.mfaSecret as mfaSecret, c.mfaPendingSecret as mfaPendingSecret, c.mfaLastStep as mfaLastStep "
                                 + "from IdentityCredential c join c.user u "
                                 + "where c.username = :username and c.enabled = true and u.enabled = true",
                         Tuple.class
@@ -78,7 +85,10 @@ public class IdentityDao {
         return Optional.of(new CredentialRow(
                 row.get("userId", Long.class),
                 row.get("username", String.class),
-                row.get("passwordHash", String.class)
+                row.get("passwordHash", String.class),
+                row.get("mfaSecret", String.class),
+                row.get("mfaPendingSecret", String.class),
+                row.get("mfaLastStep", Long.class)
         ));
     }
 
@@ -100,6 +110,31 @@ public class IdentityDao {
         return rows.stream().findFirst().map(IdentityDao::userRow);
     }
 
+    public List<UserRow> lockEnabledUsersByExternalIds(Collection<String> externalIds) {
+        if (externalIds.isEmpty()) return List.of();
+        return entityManager.createQuery("select u from User u where u.externalId in :externalIds and u.enabled = true order by u.id", User.class)
+                .setParameter("externalIds", externalIds).setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+                .getResultList().stream().map(user -> new UserRow(user.getId(), user.getExternalId(), user.getName())).toList();
+    }
+
+    /** 返回用户唯一组织部门，多部门用户必须由调用契约明确给出归属。 */
+    public Optional<Long> singleMembershipDepartment(long userId) {
+        List<Long> departments = entityManager.createQuery(
+                        "select m.id.departmentId from Membership m where m.user.id = :userId order by m.id.departmentId", Long.class)
+                .setParameter("userId", userId)
+                .setMaxResults(2)
+                .getResultList();
+        return departments.size() == 1 ? Optional.of(departments.get(0)) : Optional.empty();
+    }
+
+    /** 验证身份用户是否属于明确指定的组织部门。 */
+    public boolean userBelongsToDepartment(long userId, long departmentId) {
+        return entityManager.createQuery("select count(m) from Membership m where m.user.id = :userId and m.id.departmentId = :departmentId", Long.class)
+                .setParameter("userId", userId)
+                .setParameter("departmentId", departmentId)
+                .getSingleResult() > 0;
+    }
+
     /**
      * 按数据库用户主键查询用户。
      *
@@ -116,6 +151,16 @@ public class IdentityDao {
                 .setMaxResults(1)
                 .getResultList();
         return rows.stream().findFirst().map(IdentityDao::userRow);
+    }
+
+    public Optional<UserRow> sessionUser(String tokenHash, String audience, Instant now) {
+        return entityManager.createQuery("""
+                        select u.id as id, u.externalId as externalId, u.name as name
+                        from IdentitySession s join s.user u
+                        where s.tokenHash = :tokenHash and s.audience = :audience and u.enabled = true
+                          and s.revokedAt is null and s.expiresAt > :now""", Tuple.class)
+                .setParameter("tokenHash", tokenHash).setParameter("audience", audience).setParameter("now", now)
+                .getResultStream().findFirst().map(IdentityDao::userRow);
     }
 
     /**
@@ -153,8 +198,8 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
         var roles = effectiveRoleIds(userId, applicationCode);
         if (roles.isEmpty()) return List.of();
         return entityManager.createQuery("""
-select distinct p.department.id from RolePermission rp join rp.permission p
-                where rp.role.id in :roles and p.code = :permission order by p.department.id""", Long.class)
+select distinct p.department.id from RolePermission rp join rp.permission p join rp.role r
+                where r.id in :roles and r.enabled = true and p.code = :permission order by p.department.id""", Long.class)
                 .setParameter("roles", roles)
                 .setParameter("permission", permission).getResultList();
     }
@@ -190,7 +235,8 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
         Jpql.Where where = new Jpql.Where()
                 .and("a.code = ?", applicationCode)
                 .in("e.departmentId", departments)
-                .in("e.action", COURSE_AUDIT_TYPES);
+                .and("(e.identityType in ? or (e.identityType is null and e.action in ?))",
+                        COURSE_AUDIT_TYPES, COURSE_AUDIT_TYPES);
         if (actor != null && !actor.isBlank()) {
             String pattern = Jpql.like(actor.strip());
             where.and("(e.actor like ? escape '!' or u.name like ? escape '!')", pattern, pattern);
@@ -200,8 +246,9 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
         if (from != null) where.and("e.createdAt >= ?", from);
         if (to != null) where.and("e.createdAt <= ?", to);
         return Jpql.page(entityManager, """
-                select e.id as id, e.createdAt as at, e.action as type, e.target as target, e.actor as actorNo,
-                       u.id as actorId, u.name as actorName
+                select e.id as id, e.createdAt as at, coalesce(e.identityType, e.action) as type, e.target as target, e.actor as actorNo,
+                       u.id as actorId, u.name as actorName, e.identityObjectType as objectType,
+                       e.identityObjectId as objectId, e.detail as detail
                 """, "from AuditEvent e join e.application a left join User u on u.externalId = e.actor",
                 where, "e.createdAt desc, e.id desc", page, pageSize);
     }
@@ -257,7 +304,8 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
         if (keyword != null && !keyword.isBlank()) {
             query.setParameter("keyword", "%" + keyword.strip() + "%");
         }
-        List<Tuple> rows = query.setFirstResult((page - 1) * pageSize).setMaxResults(pageSize).getResultList();
+        List<Tuple> rows = query.setFirstResult((int) Math.min(Integer.MAX_VALUE, (long) (page - 1) * pageSize))
+                .setMaxResults(pageSize).getResultList();
         Set<Long> departmentIds = new LinkedHashSet<>();
         for (Tuple row : rows) {
             departmentIds.add(row.get("id", Long.class));
@@ -319,6 +367,12 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
                 .getSingleResult() > 0;
     }
 
+    public boolean departmentsExist(Set<Long> departmentIds) {
+        if (departmentIds.isEmpty()) return true;
+        return entityManager.createQuery("select count(d) from Department d where d.id in :ids", Long.class)
+                .setParameter("ids", departmentIds).getSingleResult() == departmentIds.size();
+    }
+
     /**
      * 分页查询部门成员。
      *
@@ -342,7 +396,8 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
         if (keyword != null && !keyword.isBlank()) {
             query.setParameter("keyword", "%" + keyword.strip() + "%");
         }
-        return query.setFirstResult((page - 1) * pageSize).setMaxResults(pageSize).getResultList().stream()
+        return query.setFirstResult((int) Math.min(Integer.MAX_VALUE, (long) (page - 1) * pageSize))
+                .setMaxResults(pageSize).getResultList().stream()
                 .map(row -> new DepartmentUserRow(
                         row.get("userId", String.class),
                         row.get("no", String.class),
@@ -448,6 +503,101 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
                 .setParameter("tokenHash", tokenHash)
                 .setParameter("now", now)
                 .getSingleResult() > 0;
+    }
+
+    /** 在用户和凭据行锁下替换密码，并撤销该用户的所有应用会话。 */
+    public boolean replaceCredentialPassword(long userId, String expectedHash, String newHash, Instant revokedAt) {
+        User user = entityManager.find(User.class, userId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (user == null || !user.isEnabled()) return false;
+        IdentityCredential credential = entityManager.find(IdentityCredential.class, userId,
+                jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (credential == null || !credential.isEnabled() || !credential.getPasswordHash().equals(expectedHash)) return false;
+        credential.setPasswordHash(newHash);
+        entityManager.flush();
+        entityManager.createQuery("update IdentitySession s set s.revokedAt = :revokedAt "
+                        + "where s.user.id = :userId and s.revokedAt is null")
+                .setParameter("revokedAt", revokedAt)
+                .setParameter("userId", userId)
+                .executeUpdate();
+        entityManager.clear();
+        return true;
+    }
+
+    /** 保存待绑定的身份 TOTP 密钥；已经绑定时拒绝覆盖。 */
+    public boolean setIdentityMfaPending(long userId, String secret) {
+        IdentityCredential credential = lockIdentityCredential(userId);
+        if (credential == null || credential.getMfaSecret() != null) return false;
+        credential.setMfaPendingSecret(secret);
+        return true;
+    }
+
+    /** 验证绑定仍指向本次待确认密钥后启用 TOTP，并结束现有会话。 */
+    public boolean confirmIdentityMfa(long userId, String pendingSecret, long step, Instant revokedAt) {
+        IdentityCredential credential = lockIdentityCredential(userId);
+        if (credential == null || credential.getMfaSecret() != null
+                || !pendingSecret.equals(credential.getMfaPendingSecret())) return false;
+        credential.setMfaSecret(pendingSecret).setMfaPendingSecret(null).setMfaLastStep(step);
+        revokeIdentitySessions(userId, revokedAt);
+        return true;
+    }
+
+    /** 原子地消费一个未使用的 TOTP 时间步，防止同一口令并发复用。 */
+    public boolean consumeIdentityMfaStep(long userId, String expectedHash, String secret, long step) {
+        IdentityCredential credential = lockIdentityCredential(userId);
+        if (credential == null || !credential.getPasswordHash().equals(expectedHash)
+                || !secret.equals(credential.getMfaSecret()) || step <= credential.getMfaLastStep()) return false;
+        credential.setMfaLastStep(step);
+        return true;
+    }
+
+    /** 验证密码摘要、密钥和时间步后关闭身份 TOTP，并撤销所有受众会话。 */
+    public boolean disableIdentityMfa(long userId, String expectedHash, String secret, long step, Instant revokedAt) {
+        IdentityCredential credential = lockIdentityCredential(userId);
+        if (credential == null || !credential.getPasswordHash().equals(expectedHash)
+                || !secret.equals(credential.getMfaSecret()) || step <= credential.getMfaLastStep()) return false;
+        credential.setMfaSecret(null).setMfaPendingSecret(null).setMfaLastStep(step);
+        revokeIdentitySessions(userId, revokedAt);
+        return true;
+    }
+
+    private IdentityCredential lockIdentityCredential(long userId) {
+        entityManager.find(User.class, userId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        IdentityCredential credential = entityManager.find(IdentityCredential.class, userId);
+        if (credential == null || !credential.isEnabled()) return null;
+        entityManager.refresh(credential, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        return credential;
+    }
+
+    private void revokeIdentitySessions(long userId, Instant revokedAt) {
+        entityManager.flush();
+        entityManager.createQuery("update IdentitySession s set s.revokedAt = :revokedAt "
+                        + "where s.user.id = :userId and s.revokedAt is null")
+                .setParameter("revokedAt", revokedAt)
+                .setParameter("userId", userId)
+                .executeUpdate();
+        entityManager.clear();
+    }
+
+    public AuditEvent recordCourseAudit(long userId, long applicationId, Long departmentId, String requestId, String type,
+                                        String objectType, String objectId, String target, String before, String after) {
+        entityManager.find(AuditSeal.class, 1, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        AuditEvent existing = entityManager.createQuery("select e from AuditEvent e where e.applicationId = :applicationId and e.requestId = :requestId", AuditEvent.class)
+                .setParameter("applicationId", applicationId)
+                .setParameter("requestId", requestId).getResultStream().findFirst().orElse(null);
+        String action = "COURSE_AUDIT_" + type.toUpperCase(Locale.ROOT);
+        String detail = "objectType=" + objectType + "; objectId=" + objectId
+                + "; before=" + before + "; after=" + after;
+        if (existing != null) {
+            return existing;
+        }
+        User user = entityManager.find(User.class, userId, jakarta.persistence.LockModeType.PESSIMISTIC_READ);
+        if (user == null || !user.isEnabled()) return null;
+        AuditEvent event = new AuditEvent().setActor(user.getExternalId()).setAction(action).setTarget(target)
+                .setDepartmentId(departmentId).setApplicationId(applicationId).setSourceIp("").setDetail(detail)
+                .setIdentityAudit(requestId, type, objectType, objectId);
+        entityManager.persist(event);
+        entityManager.flush();
+        return event;
     }
 
     /**

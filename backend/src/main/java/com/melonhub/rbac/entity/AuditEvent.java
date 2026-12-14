@@ -26,7 +26,11 @@ public class AuditEvent {
     @Column(name = "application_id") private Long applicationId;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "department_id", insertable = false, updatable = false) private Department department;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "application_id", insertable = false, updatable = false) private Application application;
-    private String detail;
+    @Column(columnDefinition = "text") private String detail;
+    @JdbcTypeCode(SqlTypes.CHAR) @Column(name = "request_id", length = 36) private String requestId;
+    @Column(name = "identity_type", length = 32) private String identityType;
+    @Column(name = "identity_object_type", length = 32) private String identityObjectType;
+    @Column(name = "identity_object_id", length = 100) private String identityObjectId;
     private String sourceIp;
     @Generated @Column(insertable = false, updatable = false) private Instant createdAt;
     @JdbcTypeCode(SqlTypes.CHAR) @Column(length = 64) private String prevHash;
@@ -49,6 +53,17 @@ public class AuditEvent {
     public Application getApplication() { return application; }
     public String getDetail() { return detail; }
     public AuditEvent setDetail(String detail) { this.detail = detail; return this; }
+    public String getRequestId() { return requestId; }
+    public String getIdentityType() { return identityType; }
+    public String getIdentityObjectType() { return identityObjectType; }
+    public String getIdentityObjectId() { return identityObjectId; }
+    public AuditEvent setIdentityAudit(String requestId, String type, String objectType, String objectId) {
+        this.requestId = requestId;
+        this.identityType = type;
+        this.identityObjectType = objectType;
+        this.identityObjectId = objectId;
+        return this;
+    }
     public String getSourceIp() { return sourceIp; }
     public AuditEvent setSourceIp(String sourceIp) { this.sourceIp = sourceIp; return this; }
     public Instant getCreatedAt() { return createdAt; }

@@ -61,6 +61,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     private final String bootstrapUser;
     private final String bootstrapPassword;
     private final boolean bootstrapReset;
+    private final boolean unifiedConsoleEnabled;
     private final int maxFailures;
     private final int lockMinutes;
     private final int sessionSeconds;
@@ -72,12 +73,14 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
                        @Value("${melonhub.admin-username}") String bootstrapUser,
                        @Value("${melonhub.admin-password}") String bootstrapPassword,
                        @Value("${melonhub.admin-password-reset:false}") boolean bootstrapReset,
+                       @Value("${melonhub.identity.unified-console-enabled:false}") boolean unifiedConsoleEnabled,
                        @Value("${melonhub.admin-security.max-failures:5}") int maxFailures,
                        @Value("${melonhub.admin-security.lock-minutes:15}") int lockMinutes,
                        @Value("${melonhub.admin-security.session-hours:8}") int sessionHours,
                        @Value("${melonhub.admin-security.idle-minutes:30}") int idleMinutes) {
         this.dao = dao; this.roles = roles; this.rbac = rbac; this.cache = cache; this.json = json;
         this.bootstrapUser = bootstrapUser; this.bootstrapPassword = bootstrapPassword; this.bootstrapReset = bootstrapReset;
+        this.unifiedConsoleEnabled = unifiedConsoleEnabled;
         this.maxFailures = maxFailures; this.lockMinutes = lockMinutes; this.sessionSeconds = sessionHours * 3600; this.idleMinutes = idleMinutes;
         // Unknown usernames still pay for one BCrypt comparison so response time does not reveal which accounts exist.
         this.dummyHash = encoder.encode(Credentials.token());
@@ -85,6 +88,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
 
     /** Creates the bootstrap super administrator once; later password changes happen in the console. */
     @Override public void run(ApplicationArguments args) {
+        if (unifiedConsoleEnabled) return;
         if (bootstrapPassword == null || bootstrapPassword.length() < 12) throw new IllegalStateException("ADMIN_PASSWORD must contain at least 12 characters");
         if (bytes(bootstrapPassword) > PASSWORD_MAX_BYTES) throw new IllegalStateException("ADMIN_PASSWORD must not exceed 72 bytes in UTF-8");
         if (!bootstrapUser.matches(Requests.USERNAME)) throw new IllegalStateException("ADMIN_USERNAME must be 3-100 letters, digits or _.@-");

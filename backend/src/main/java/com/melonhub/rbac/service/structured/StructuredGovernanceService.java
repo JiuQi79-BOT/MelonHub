@@ -283,15 +283,16 @@ public class StructuredGovernanceService implements GovernanceUseCase {
                     if (dept == null) throw ApiException.missing("部门编码不存在: " + code);
                     wanted.add(dept);
                 }
-                String email = row.email() == null ? "" : row.email().strip();
+                String email = row.email() == null ? null : row.email().strip();
                 var existing = dao.lockUserByExternal(row.externalId());
                 long userId;
                 if (existing.isPresent()) {
                     userId = existing.get();
-                    dao.updateProfile(userId, row.name().strip(), email);
+                    dao.updateProfile(userId, row.name().strip(), email, row.position(), row.telephone());
                     updated++;
                 } else {
-                    userId = dao.createUser(row.name().strip(), row.externalId(), email);
+                    userId = dao.createUser(row.name().strip(), row.externalId(), email == null ? "" : email,
+                            row.position(), row.telephone());
                     created++;
                 }
                 var current = new HashSet<>(dao.lockedUserDepartments(userId));

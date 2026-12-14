@@ -18,6 +18,20 @@
 
 API Key 对应的软件由服务端决定，调用方无法通过参数切换到其他软件。密钥只交给业务后端保存，不能下发到普通用户的浏览器或客户端。
 
+### 1.1 课程身份、组织和审计接口
+
+课程接口的请求与响应见 [统一身份 OpenAPI](identity-openapi.yaml)。启用课程全局授权后，组织列表及部门成员使用目标应用的 `ORG_VIEW`。选择部门只筛选目录数据，用户的全局岗位权限按应用独立计算。
+
+`GET /auth/audit-logs` 要求课程受众的用户会话、有效的 `AV` API 映射及指定的部门范围。`GET` 与 `PUT /api/admin/authorization/users/{user}/applications/{app}/audit-scope` 读取及整体替换 `{"departmentIds":[1,2]}`。操作者需要角色管理功能、全部部门范围和目标应用范围。空列表清除授权范围，之后审计查询返回 403。用户的组织成员关系和岗位授予各自独立。
+
+`POST /auth/audit-logs` 由课程后端在业务事务成功后调用，携带用户 `Authorization` 和课程应用 `X-API-Key`。明确传入的 `departmentId` 必须是写入者的成员部门。只有一个成员部门时可省略并自动归属。相同调用方、用户、`requestId` 和内容重试返回原记录。相同编号修改内容或明确的部门会返回 409。
+
+### 1.2 API 目录
+
+平台管理员可在 `/api/admin/authorization/applications/{applicationId}/api-catalog` 单条维护受保护操作，或使用 `{"version":1,"operations":[...]}` 进行预览和增量导入。每项包含稳定 `code`、名称、HTTP 方法、路由模板、启用状态和可选 `authorityCode`。导入缺少的项目不会删除现有目录，重复导入返回 `UNCHANGED`，已有权限映射保留。
+
+`authorityCode` 用于业务后端按权限码查询。课程应用的目录由 [课程 API 目录清单](../deploy/course-project-mgt-api-catalog.json) 提供参考。保存已有课程操作时必须保留该字段，否则按稳定标识判断会改变业务后端的授权语义。
+
 业务后端必须先认证真实用户，再提交可信的 `externalId`。平台只做授权判断，不代替业务系统登录，也不执行业务操作。
 
 ## 2. 通用约定
@@ -162,7 +176,7 @@ POST /api/v1/access-requests
 | 事件 | 触发 |
 | --- | --- |
 | `user.updated`、`user.enabled`、`user.disabled`、`user.deleted` | 用户编辑、启停、删除；平台级事件，推送到所有订阅它的软件，`applicationId` 为 0 |
-| `user.roles.changed` | 用户在本软件某域的角色被重新分配，或角色成员被调整（后者 `data` 含 `roleId`、`added`、`removed`） |
+| `user.roles.changed` | 用户在本软件某域的角色重新分配、角色成员调整或全局角色分配变更。全局角色事件发送到受影响的应用，`data` 含 `applicationId`、`userId`、`externalId` 和 `roleIds`，由接入应用按用户刷新授权。 |
 | `user.roles.expired` | 用户在本软件某域的角色分配到期，`data` 含 `userId`、`externalId`、`departmentId`、`roleIds`；后台每分钟检查一次，同一批到期的角色合并为一个事件 |
 | `role.enabled`、`role.disabled`、`role.deleted`、`role.permissions.changed`、`role.inheritance.changed` | 本软件的角色启停、删除、角色权限调整（含清单导入产生的启停及权限变化） |
 | `permission.updated`、`permission.deleted` | 本软件的权限修改、删除，`data` 含 `permissionId`、`departmentId` |
@@ -303,13 +317,24 @@ POST /api/v1/access-requests
 
 统一身份批量导入接口 `POST /api/admin/identity/users/import` 要求 `user.manage`、`user.credentials` 和全部部门范围。
 
+### 全局角色审批与复核
+
+| 方法 | 路径 | 输入与结果 |
+| --- | --- | --- |
+| POST | `/api/v1/global-access-requests` | 申请应用密钥、`externalId`、`roleId`、`reason` 和可选 `durationDays`。该角色须涉及密钥所属应用，返回待审批编号。 |
+| GET | `/api/admin/authorization/governance` | 可按 `status`、`page` 和 `size` 查询当前管理员范围内的申请与复核。 |
+| POST | `/api/admin/authorization/governance/reviews` | 用 `userId`、`roleId` 和 `reason` 发起单笔分配复核，返回授权实例和涉及的应用。 |
+| POST | `/api/admin/authorization/governance/{id}/decision` | 传 `decision`、`applicationIds` 及可选 `comment`。申请可批准或驳回，复核可保留或回收。 |
+
+处理人须拥有相应管理功能、全部部门范围，以及角色涉及的每个应用的管理范围。批准和回收需要确认完整应用集合。集合变化返回 409，申请可驳回后按新范围重提，复核可保留后重新发起。回收只处理复核开始时的 `grantId`。期间分配被撤销、到期或重新授予时，结果为 `SKIPPED`。
+
 批量导入一次最多 500 行：
 
 ```json
 {"users":[{"name":"张三","externalId":"zhangsan","email":"","departmentCodes":["rd-center"]}]}
 ```
 
-按 `externalId` 新建或更新用户，按部门编码补齐成员关系，**不会移除**已有成员关系，也不分配角色；已存在用户的外部标识不会被改写。每行单独校验（字段缺失、超长或格式错误只让该行失败，不会拒绝整个请求），逐行处理、部分成功：响应为 `{"created":3,"updated":1,"failed":[{"line":5,"externalId":"...","error":"部门编码不存在: xxx"}]}`，`line` 从 1 开始。
+按 `externalId` 新建或更新用户，按部门编码补齐成员关系。`departmentCodes` 可传空数组，已有成员关系和角色分配会保留。省略 `email` 或传 `null` 会保留已有邮箱，传空字符串可清除邮箱。已存在用户的外部标识不会被改写。每行单独校验（字段缺失、超长或格式错误只让该行失败，不会拒绝整个请求），逐行处理、部分成功，`line` 从 1 开始。
 
 ### 5.5 授权域：角色、权限与分配
 

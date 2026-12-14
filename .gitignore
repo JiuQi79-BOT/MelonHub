@@ -5,6 +5,8 @@ target/
 .env.*
 !.env.example
 .local/
+/review/市政公司员工信息表.xlsx
+/review/市政公司部门信息表.xlsx
 output/
 .codeartsdoer/
 tmp/pdfs/

@@ -91,23 +91,23 @@ class DddDomainAndDualStrategyParityUnitTest {
                 42L, "admin", "ROLE_UPDATED", "ops|role", 3L, null, "detail:value", "127.0.0.1", 1732440000L);
         assertThat(v2Ddd).isEqualTo(v2Legacy);
 
-        var seal = new AuditHashChainAggregate.SealMetadata(42L, 1L, v1Ddd, 0L, AuditCanonicalizer.GENESIS, 5L);
+        var seal = new AuditHashChainAggregate.SealMetadata(42L, 1L, v1Ddd, 0L, AuditCanonicalizer.GENESIS, 5L, Long.MAX_VALUE);
         var aggregate = new AuditHashChainAggregate(seal);
         var goodEvent = new AuditHashChainAggregate.AuditEventData(
                 42L, "admin", "ROLE_UPDATED", "ops|role", 3L, null, "detail:value", "127.0.0.1", 1732440000L,
-                1L, AuditCanonicalizer.GENESIS, v1Ddd);
+                1L, AuditCanonicalizer.GENESIS, v1Ddd, null, null, null, null);
         assertThat(aggregate.verifySegment(List.of(goodEvent), null, 100, Map.of()))
                 .containsEntry("ok", true).containsEntry("problem", null).containsEntry("complete", true);
 
         var modified = new AuditHashChainAggregate.AuditEventData(
                 42L, "attacker", "ROLE_UPDATED", "ops|role", 3L, null, "detail:value", "127.0.0.1", 1732440000L,
-                1L, AuditCanonicalizer.GENESIS, v1Ddd);
+                1L, AuditCanonicalizer.GENESIS, v1Ddd, null, null, null, null);
         assertThat(aggregate.verifySegment(List.of(modified), null, 100, Map.of()))
                 .containsEntry("ok", false).containsEntry("problem", "MODIFIED");
 
         var brokenLink = new AuditHashChainAggregate.AuditEventData(
                 42L, "admin", "ROLE_UPDATED", "ops|role", 3L, null, "detail:value", "127.0.0.1", 1732440000L,
-                1L, "f".repeat(64), v1Ddd);
+                1L, "f".repeat(64), v1Ddd, null, null, null, null);
         assertThat(aggregate.verifySegment(List.of(brokenLink), null, 100, Map.of()))
                 .containsEntry("ok", false).containsEntry("problem", "LINK_BROKEN");
 

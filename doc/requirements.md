@@ -1,7 +1,7 @@
 # MelonHub 统一权限平台 · 需求文档 v2.0
 
 > 术语含义一律以根目录 [CONTEXT.md](../CONTEXT.md) 为准。  
-> 编写原则：仿照联调示例项目 `CourseProjectMgt` 的需求规格与测试对照规范，整合早期《统一权限系统软件需求说明书（1.0 草案）》与项目全周期迭代记录；**凡与现行代码（提交 `8bd2fcd`，Flyway `V1–V17`）存在差异的条款，一律以现行代码实现为准**，差异原因集中记录在第 6 节。
+> 编写原则：本文件中的 R1–R34 记录当前部署模型及其测试追踪。统一身份、跨应用全局角色和权限树的下一版目标见 [统一授权改造基线](统一身份与授权模型改造基线.md)。目标项尚未实现前，不用当前代码差异覆盖目标，也不把目标描述成现有能力。
 > 需求与现有测试代码按本文件编号 `R1–R34` 建立可定位的对照（见第 5 节）。
 
 ---
@@ -85,6 +85,7 @@
 管理全部部门且具备 `user.manage` 功能的超级/平台管理员可一次导入最多 500 行用户 JSON 数据。
 
 - 按 `externalId` 幂等创建或更新用户，按部门编码补齐成员关系，不移除已有成员关系，不自动授予任何角色，不覆盖已有用户的 `externalId`。
+- 用户可先建档，`departmentCodes` 可传空数组。对于既有用户，省略 `email` 或传 `null` 保留已有邮箱，显式传空字符串可清除邮箱。
 - 逐行独立校验：某行缺少必填项、长度超限或部门编码不存在仅令该行失败并报告行号与原因，不中断其余合法行的导入。
 - 验收：批量导入混合合法与非法行时，合法行成功落库、非法行在响应中精确列出失败行号与原因。
 
@@ -381,7 +382,7 @@ mvn -f backend/pom.xml test "-Dtest=*UnitTest"
 | --- | --- | --- | --- | --- |
 | **R1** | 部门管理与依赖保护 | [R01_R04_OrgUserAndAppIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/a_org_app/R01_R04_OrgUserAndAppIntegrationTest.java)<br>[R19_AdminTreeIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/e_admin_security/R19_AdminTreeIntegrationTest.java) | `deletingDepartmentOrApplicationInUseNamesWhatRemains`<br>`aDepartmentThatLimitsAnAdministratorCannotBeDeleted` | 已列场景通过 |
 | **R2** | 用户资料、多部门归属、状态与导出 | [R01_R04_OrgUserAndAppIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/a_org_app/R01_R04_OrgUserAndAppIntegrationTest.java)<br>[R02_UserAndAuditExportIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/a_org_app/R02_UserAndAuditExportIntegrationTest.java) | `disabledUserCannotReuseOldContextAfterReactivation`、`editingDisplayFieldsKeepsContextsButChangingExternalIdEndsThem`、`removingMembershipEndsContextsInThatDepartment`、`forcedSignOutEndsEveryContextOfTheUser`、`usersArePagedAndSearchable`<br>`exportsIncludeAllFilteredUsersAndOnlyVisibleAuditRows` | 已列场景通过 |
-| **R2a** | 用户批量导入（部分成功逐行报错） | [R02a_UserBulkImportIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/a_org_app/R02a_UserBulkImportIntegrationTest.java)<br>[R02a_UserBulkImportValidationIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/a_org_app/R02a_UserBulkImportValidationIntegrationTest.java) | `bulkImportCreatesUpdatesAndReportsRowErrors`<br>`bulkImportReportsInvalidRowsInsteadOfRejectingTheRequest` | 已列场景通过 |
+| **R2a** | 用户批量导入、先建档再补归属、部分成功逐行报错 | [R02a_UserBulkImportIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/a_org_app/R02a_UserBulkImportIntegrationTest.java)<br>[R02a_UserBulkImportValidationIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/a_org_app/R02a_UserBulkImportValidationIntegrationTest.java) | `bulkImportCreatesUpdatesAndReportsRowErrors`<br>`bulkImportReportsInvalidRowsInsteadOfRejectingTheRequest`<br>`profileImportCanPrecedeDepartmentAndCredentialSetup` | 本轮执行结果见 [验证记录](验证记录.md) |
 | **R3** | 接入软件生命周期与停用失效 | [R01_R04_OrgUserAndAppIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/a_org_app/R01_R04_OrgUserAndAppIntegrationTest.java)<br>[R14_R28_PermissionCacheIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/R14_R28_PermissionCacheIntegrationTest.java) | `deletingDepartmentOrApplicationInUseNamesWhatRemains`、`disabledApplicationLosesKeysAndContexts`<br>`revokedOrDisabledApiKeysStopWorkingImmediately` | MySQL 场景通过；Redis 场景未复验 |
 | **R4** | 多 API Key 管理、有效期与轮换 | [R01_R04_OrgUserAndAppIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/a_org_app/R01_R04_OrgUserAndAppIntegrationTest.java)<br>[R14_R28_PermissionCacheIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/R14_R28_PermissionCacheIntegrationTest.java) | `apiKeyIsBoundToApplicationAndCannotAssignForeignRoles`、`adminAndBusinessEndpointsRequireDistinctCredentials`、`keyRotationRejectsOldKeyImmediately`、`applicationsCanHoldSeveralKeysWithExpiryAndRevocation`<br>`revokedOrDisabledApiKeysStopWorkingImmediately` | MySQL 场景通过；Redis 场景未复验 |
 | **R5** | 隔离域（部门 × 软件）物理与逻辑隔离 | [R05_R08_DomainRbacIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/b_rbac_domain/R05_R08_DomainRbacIntegrationTest.java) | `crossDomainRolePermissionAssignmentsAreRejectedAtomically`、`databaseForeignKeysAlsoRejectCrossDomainRelationships`、`businessCrudCannotEditOrDeleteRolesInAnotherDomain` | 已列场景通过 |

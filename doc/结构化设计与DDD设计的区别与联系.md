@@ -1,8 +1,26 @@
-# MelonHub 面向对象设计答辩
+# MelonHub 结构化设计与 DDD 设计的区别与联系
 
-以下以当前 RBAC1 实现 `99dfa84` 为准。图和源码入口见 [后端 UML 与代码导读](后端UML与代码导读.md)。回答时应先说具体责任分配，再指出代码；类名或包名本身不能证明符合某个设计原则。
+本文以当前 RBAC1 实现为准。图和源码入口见 [后端 UML 与代码导读](后端UML与代码导读.md)。项目在同一个 Spring Boot 工程中保留了 `structured` 和 `ddd` 两种后端实现，便于比较两种设计方式在同一业务契约下的差异。
 
-## 1. 结构化设计与 DDD 有何不同？
+## 1. 先理解两个概念
+
+### 结构化设计
+
+结构化设计按照业务用例和处理步骤组织代码。一个服务方法通常负责读取数据、校验前置条件、执行写入、处理事务和触发审计或缓存失效。规则会被拆成方法或过程，由调用顺序保证一次操作的完整性。
+
+这种设计适合流程清晰、规则主要表现为步骤的功能。它并不等于“没有对象”，服务、DAO、DTO 和接口仍然是对象和抽象；区别在于业务行为主要由服务过程协调，数据对象通常不承担完整的业务决策。
+
+### DDD 设计
+
+领域驱动设计以业务领域概念和不变量为中心。实体、值对象、聚合和领域服务持有与自身状态相关的行为，应用服务负责组织用例、事务和外部协作，仓储端口隔离持久化实现，基础设施适配器连接 JPA、Redis 和其他技术设施。
+
+DDD 不是简单地把类放进 `domain` 包，也不是把每个数据库表都改名为实体。判断是否采用了 DDD，要看业务规则是否归属于能够解释这些规则的领域对象，以及领域层是否尽量不依赖具体数据库和 Web 框架。
+
+### 二者的关系
+
+二者都可以使用分层、接口、依赖倒置和面向对象技术，也都需要应用服务来完成一个完整用例。主要区别是业务规则的组织中心不同：结构化设计以流程为中心，DDD 以领域状态、行为和不变量为中心。DDD 仍然包含流程编排，结构化设计也可以有良好的封装，不能只看类的数量、包名或是否使用接口下结论。
+
+## 2. 项目中的两套实现
 
 MelonHub 在一个 Spring Boot 工程里提供两种可选实现。控制器依赖 `service.port` 的用例接口，启动时按 `melonhub.backend-strategy` 选择 `structured` 或 `ddd`；它们使用同一数据库、HTTP 契约及共享设施。
 
@@ -16,9 +34,19 @@ MelonHub 在一个 Spring Boot 工程里提供两种可选实现。控制器依�
 | 并发一致性 | 服务事务、统一锁序与 DAO 锁配合过程校验 | 同样需要服务事务与仓储锁；领域对象负责内存中的规则判断 |
 | 测试重点 | 输入数据与过程输出、事务和持久化效果 | 领域决策、应用编排、适配器与事务效果，以及同契约回归 |
 
-结构化设计也可以用 Java 类和接口，也可以做到低耦合；DDD 也包含过程编排。区别主要是业务规则由谁持有、怎样组织状态与行为，不能用“有没有类”或“分了几层”区分。这里展示的是已有代码中的 DDD 分层实践，不宣称已完整实施战略 DDD，也不宣称所有应用服务都很薄：`DddRbacService` 等仍包含较多编排与校验。
+两套实现都由控制器依赖 `service.port` 用例接口，启动时通过 `melonhub.backend-strategy` 选择实现，因此 HTTP 路由、数据库表和对外响应保持一致。结构化实现的主要入口是 `Structured*Service`，DDD 实现的主要入口是 `Ddd*Service`、`domain` 下的模型和 `infrastructure` 下的适配器。
 
-## 2. 哪些是真正的值对象、领域模型和工具？
+项目采用的是面向部分复杂规则的 DDD 实践，不宣称已经完整实施战略 DDD，也不宣称所有 DDD 应用服务都很薄。`DddRbacService` 等仍然包含用例编排和部分校验，这是当前实现的实际边界。
+
+## 3. 用管理员层级说明差异
+
+创建或修改管理员时，结构化实现由 `StructuredAuthService` 读取账号、角色功能、部门和软件范围，再调用 `StructuredAdminHierarchyProcedures` 按步骤完成校验和写入。规则以过程参数和返回结果的形式传递。
+
+DDD 实现由 `DddAuthService` 组装 `AdminHierarchy`，再调用 `validateCreate`、`validateUpdate` 和 `violations`。`AdminHierarchy` 持有节点、子节点索引和角色功能，负责检查父子关系、角色功能边界和管理范围。`AdminScope` 封装部门与软件集合，并提供范围包含判断。
+
+这体现了同一业务规则的两种组织方式。前者便于沿着业务步骤阅读，后者让层级和范围不变量靠近掌握这些信息的对象。
+
+## 4. 项目中哪些对象属于领域模型
 
 | 当前类型 | 可以据代码说明的性质 | 不应夸大的说法 |
 | --- | --- | --- |
@@ -29,9 +57,9 @@ MelonHub 在一个 Spring Boot 工程里提供两种可选实现。控制器依�
 | [PasswordPolicy](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/value/PasswordPolicy.java) | 静态密码规则工具 | 规则工具不是密码值对象 |
 | [SystemStatusReport](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/model/SystemStatusReport.java) | 静态状态结果组装函数 | 不因位于 model 包就称为聚合根 |
 
-因此，材料不再把 `model` 包的 12 个类统称为“12 个聚合根”，也不把 `value` 包全部称为值对象。聚合是业务一致性边界和对象所有权设计，不能按文件数计算。
+因此，不能把 `model` 包的类全部称为聚合根，也不能把 `value` 包的类全部称为值对象。聚合表示业务一致性边界和对象所有权，不能按文件数量计算。
 
-## 3. 创建管理员 API 体现哪些 GRASP 原则？
+## 5. 面向对象责任分配
 
 **Information Expert（信息专家）**：`AdminHierarchy` 拥有父子节点和角色功能，负责 `validateCreate` / `validateUpdate` / `violations`；`AdminScope` 拥有部门和软件集合，负责 `coversDepartmentsOf` / `coversApplicationsOf`。判断交给掌握所需信息的对象，而不是让控制器复制规则。
 
@@ -41,7 +69,7 @@ MelonHub 在一个 Spring Boot 工程里提供两种可选实现。控制器依�
 
 具体链路：`AccountController.create → AuthUseCase.createAccount → DddAuthService → AdminHierarchy.validateCreate → AdminAccountRepositoryPort`。禁止越界时，在写账号前抛出领域异常，由 `DddBoundary` 转为 HTTP 层使用的异常；事务回滚。
 
-## 4. API 权限查询与双策略体现哪些 GRASP 原则？
+## 6. API 权限查询与双策略体现哪些原则？
 
 **Controller（控制器）**：`IdentityController.apiPermission` 接受系统事件、读取协议参数并委托 `IdentityUseCase`。它不直接查询数据库或复制权限判定逻辑。GRASP Controller 是责任分配概念，不能只凭类带 `@RestController` 注解就认定实现合理。
 
@@ -51,11 +79,13 @@ MelonHub 在一个 Spring Boot 工程里提供两种可选实现。控制器依�
 
 **Pure Fabrication（纯虚构）**：仓储适配器不是业务世界中的实体，而是为了存储职责和降低耦合设计的软件对象。无需为了凑齐全部 GRASP 原则，为每个 API 强行附会所有原则。
 
-## 5. 怎样说明两套实现的验证程度？
+## 7. 两套实现如何保持可比较
 
 - [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java) 检查源码依赖边界；它不能证明领域建模质量或所有运行行为。
 - [BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java) 检查两种配置的用例端口装配。
 - [DddDomainAndDualStrategyParityUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/DddDomainAndDualStrategyParityUnitTest.java) 与 [R19_AdminTreeUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/e_admin_security/R19_AdminTreeUnitTest.java) 检查选定领域规则和同输入的决策。
 - PR #8 复审已执行后端 65 项单测，以及 `structured`、`ddd` 各 109 项 MySQL 集成测试。Redis 两个集成类排除，前端只有 1 项会话竞态自动测试；不能由此宣称全部需求或两种实现“100% 等价”。详见 [需求与测试矩阵](requirements.md#5-需求与测试代码对照矩阵) 和 [验证记录](验证记录.md)。
 
-答辩可以说：“我们以同一契约和同一组回归场景约束两套实现，在本次已执行场景中结果一致；源码边界和装配另有自动检查。”
+比较两套实现时，不能只比较返回值，还要同时看事务、锁顺序、缓存失效、审计和异常映射。项目用同一组用例接口、数据库契约和回归场景约束两套实现；在已执行场景中结果一致，但这不等于证明所有未覆盖场景都完全等价。
+
+可以这样概括项目的设计选择：结构化实现提供一条以用例流程为中心的清晰基线，DDD 实现把复杂的管理员层级、授权范围、身份权限和审计规则进一步放入领域模型。两套实现共享契约和基础设施约束，便于验证规则变化，也保留了根据业务复杂度选择实现方式的空间。
