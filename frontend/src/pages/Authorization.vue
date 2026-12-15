@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Modal } from 'ant-design-vue'
 import { errorText, get, send } from '../api'
 import { authorizationPath, derivedRolePermissions, governanceStatuses, permissionKinds, permissionTree, type ApplicationPermission,
@@ -12,6 +13,7 @@ import PageHead from '../components/PageHead.vue'
 import UserPicker from '../components/UserPicker.vue'
 
 const hub = useHub()
+const route = useRoute()
 const app = ref<number>(), tab = ref('permissions')
 const permissions = ref<ApplicationPermission[]>([]), roles = ref<GlobalRole[]>([]), grants = ref<GlobalRoleGrant[]>([])
 const allPermissions = ref<ApplicationPermission[]>([])
@@ -115,8 +117,17 @@ async function loadOperatorScope() {
   operatorScope.value = current ? { kind: current.kind, targetId: current.targetId ?? undefined } : { kind: 'DEPARTMENT' }
 }
 
-watch(() => hub.applicationOptions, options => {
-  if (!options.some(option => option.value === app.value)) app.value = options[0]?.value
+watch([() => hub.applicationOptions, () => route.query.applicationId], ([options, requested]) => {
+  const id = Number(requested)
+  if (options.some(option => option.value === id)) app.value = id
+  else if (!options.some(option => option.value === app.value)) app.value = options[0]?.value
+}, { immediate: true })
+watch(() => route.query.tab, value => {
+  if (typeof value === 'string' && ['permissions', 'catalog', 'roles', 'grants', 'governance'].includes(value)) tab.value = value
+}, { immediate: true })
+watch(() => route.query.userId, value => {
+  const parsed = Number(value)
+  if (Number.isSafeInteger(parsed) && parsed > 0) userId.value = parsed
 }, { immediate: true })
 watch(app, () => { editPermission.value = false; void loadPermissions() }, { immediate: true })
 watch(scopedUser, () => { void loadGrants(); void loadOperatorScope() })

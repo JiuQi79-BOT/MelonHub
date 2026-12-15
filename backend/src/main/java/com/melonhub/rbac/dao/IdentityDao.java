@@ -25,27 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Repository
 @Transactional
-public class IdentityDao {
-
-    /** 登录凭据行。 */
-    public record CredentialRow(long userId, String username, String passwordHash,
-                                String mfaSecret, String mfaPendingSecret, long mfaLastStep) {
-        public CredentialRow(long userId, String username, String passwordHash) {
-            this(userId, username, passwordHash, null, null, 0);
-        }
-    }
-
-    /** 用户身份行。 */
-    public record UserRow(long id, String externalId, String name) {
-    }
-
-    /** 部门行。 */
-    public record DepartmentRow(long id, String code, String name, Long parentId, boolean hasChildren) {
-    }
-
-    /** 部门用户行。 */
-    public record DepartmentUserRow(String userId, String no, String name, long departmentId, String departmentName) {
-    }
+public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore, CourseAuditStore {
 
     private static final List<String> COURSE_AUDIT_TYPES =
             List.of("score_changed", "group_changed", "milestone_changed", "roster_changed");
@@ -578,8 +558,8 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
         entityManager.clear();
     }
 
-    public AuditEvent recordCourseAudit(long userId, long applicationId, Long departmentId, String requestId, String type,
-                                        String objectType, String objectId, String target, String before, String after) {
+    public Event recordCourseAudit(long userId, long applicationId, Long departmentId, String requestId, String type,
+                                   String objectType, String objectId, String target, String before, String after) {
         entityManager.find(AuditSeal.class, 1, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         AuditEvent existing = entityManager.createQuery("select e from AuditEvent e where e.applicationId = :applicationId and e.requestId = :requestId", AuditEvent.class)
                 .setParameter("applicationId", applicationId)
@@ -588,7 +568,7 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
         String detail = "objectType=" + objectType + "; objectId=" + objectId
                 + "; before=" + before + "; after=" + after;
         if (existing != null) {
-            return existing;
+            return courseAuditEvent(existing);
         }
         User user = entityManager.find(User.class, userId, jakarta.persistence.LockModeType.PESSIMISTIC_READ);
         if (user == null || !user.isEnabled()) return null;
@@ -597,7 +577,12 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
                 .setIdentityAudit(requestId, type, objectType, objectId);
         entityManager.persist(event);
         entityManager.flush();
-        return event;
+        return courseAuditEvent(event);
+    }
+
+    private static Event courseAuditEvent(AuditEvent event) {
+        return new Event(event.getId(), event.getCreatedAt(), event.getActor(), event.getDepartmentId(),
+                event.getIdentityType(), event.getIdentityObjectType(), event.getIdentityObjectId(), event.getTarget(), event.getDetail());
     }
 
     /**

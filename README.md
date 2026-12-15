@@ -2,7 +2,7 @@
 
 企业内部统一权限服务，为 20 多个业务软件提供角色、权限配置和在线授权判断。按 **部门 × 软件** 隔离，以 RBAC1 角色层级为核心：用户通过角色获得权限，角色可继承同域父角色的权限，禁止循环继承和跨域继承。
 
-技术栈：Spring Boot 3.5 + Spring Data JPA（Hibernate）+ Flyway + MySQL（唯一数据源）+ Redis（权限缓存与全局限流），前端 Vue 3 + TypeScript + Ant Design Vue 4，业务侧提供 Java SDK。
+后端使用 Spring Boot 3.5，MySQL 部署使用 Spring Data JPA、Flyway 和可选 Redis。MongoDB 版承载统一身份、全局角色和应用权限树。前端使用 Vue 3、TypeScript 和 Ant Design Vue 4，业务侧提供 Java SDK。
 
 验收使用服务器上的 Docker Swarm。浏览器访问服务器 `5174` 即可使用 MelonHub，服务器后端和数据库负责处理请求。当前部署版本、端口与核验方法见 [Docker Swarm 部署](deploy/README.md) 和 [验证记录](doc/验证记录.md)。
 
@@ -35,6 +35,7 @@
 - [需求与验收对照](doc/需求与验收对照.md)
 - [统一身份与授权模型改造基线](doc/统一身份与授权模型改造基线.md)
 - [答辩整改逐项验收记录](doc/答辩整改验收记录.md)
+- [MongoDB 员工数据导入](doc/MongoDB员工数据导入.md)
 - [双系统操作手册](doc/双系统操作手册.md)
 - [后端 UML 与代码导读](doc/后端UML与代码导读.md)
 - [结构化设计与 DDD 设计的区别与联系](doc/结构化设计与DDD设计的区别与联系.md)

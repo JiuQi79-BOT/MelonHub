@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.exception.ApiErrors;
 import com.melonhub.rbac.exception.ApiException;
 import com.melonhub.rbac.service.port.AuthUseCase;
+import com.melonhub.rbac.service.port.ApplicationKeyAuthenticator;
 import com.melonhub.rbac.service.port.ConsoleIdentityUseCase;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -13,11 +14,14 @@ import java.io.IOException;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.function.LongToIntFunction;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
@@ -42,18 +46,27 @@ public class ApiGuard extends OncePerRequestFilter {
     private static final Pattern REQUEST_ID = Pattern.compile("[A-Za-z0-9._-]{8,64}");
     private static final Logger log = LoggerFactory.getLogger(ApiGuard.class);
 
-    private final AuthUseCase auth;
+    private final ApplicationKeyAuthenticator keys;
+    private final Function<String, AdminPrincipal> legacyAdministrator;
     private final ConsoleIdentityUseCase console;
     private final ObjectMapper json;
     private final GlobalRateLimiter global;
-    private final ApplicationRateLimits applicationLimits;
+    private final LongToIntFunction applicationLimits;
     private final int loginsPerMinute;
     private final boolean unifiedConsoleEnabled;
 
+    @Autowired
     public ApiGuard(AuthUseCase auth, ConsoleIdentityUseCase console, ObjectMapper json, GlobalRateLimiter global, ApplicationRateLimits applicationLimits,
                     @Value("${melonhub.rate-limit.login-per-minute:10}") int loginsPerMinute,
                     @Value("${melonhub.identity.unified-console-enabled:false}") boolean unifiedConsoleEnabled) {
-        this.auth = auth;
+        this(auth, auth::admin, console, json, global, applicationLimits::limit, loginsPerMinute, unifiedConsoleEnabled);
+    }
+
+    public ApiGuard(ApplicationKeyAuthenticator keys, Function<String, AdminPrincipal> legacyAdministrator,
+                    ConsoleIdentityUseCase console, ObjectMapper json, GlobalRateLimiter global,
+                    LongToIntFunction applicationLimits, int loginsPerMinute, boolean unifiedConsoleEnabled) {
+        this.keys = keys;
+        this.legacyAdministrator = legacyAdministrator;
         this.console = console;
         this.json = json;
         this.global = global;
@@ -133,8 +146,8 @@ public class ApiGuard extends OncePerRequestFilter {
         // The console identity controller validates the dedicated JWT and its active session.
         if (path.startsWith("/api/auth/console/")) return;
         if (path.startsWith("/api/v1/")) {
-            ApplicationCaller caller = auth.application(request.getHeader("X-API-Key"));
-            int limit = applicationLimits.limit(caller.applicationId());
+            ApplicationCaller caller = keys.application(request.getHeader("X-API-Key"));
+            int limit = applicationLimits.applyAsInt(caller.applicationId());
             if (!global.tryAcquire("app", String.valueOf(caller.applicationId()), limit, 1))
                 throw ApiException.rateLimited("调用频率超过平台限制，请稍后重试");
             request.setAttribute(ApplicationCaller.ATTRIBUTE, caller);
@@ -146,7 +159,7 @@ public class ApiGuard extends OncePerRequestFilter {
             request.setAttribute(AdminAccess.ATTRIBUTE, console.operator(header));
             return;
         }
-        request.setAttribute(AdminAccess.ATTRIBUTE, auth.admin(header));
+        request.setAttribute(AdminAccess.ATTRIBUTE, legacyAdministrator.apply(header));
     }
 
     private void reject(HttpServletResponse response, ApiException e) throws IOException {

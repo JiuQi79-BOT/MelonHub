@@ -32,6 +32,7 @@ public class GlobalRoleGrant {
     }
 
     public Long id() { return id; }
+    public long userId() { return userId; }
     public long roleId() { return roleId; }
     public String grantId() { return grantId; }
     public String grantedBy() { return grantedBy; }

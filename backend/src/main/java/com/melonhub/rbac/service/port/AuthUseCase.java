@@ -3,7 +3,6 @@ package com.melonhub.rbac.service.port;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
-import com.melonhub.rbac.security.ApplicationCaller;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,7 +11,7 @@ import java.util.Set;
 /**
  * 控制台管理员认证、会话、MFA、API Key 校验与管理员层级账号管理用例端口。
  */
-public interface AuthUseCase {
+public interface AuthUseCase extends ApplicationKeyAuthenticator {
     int PASSWORD_MAX_BYTES = 72;
 
     static Map<String, Object> view(AdminPrincipal principal) {
@@ -51,8 +50,6 @@ public interface AuthUseCase {
     void resetMfa(long id, AdminPrincipal actor);
 
     Map<String, Object> me(AdminPrincipal principal);
-
-    ApplicationCaller application(String key);
 
     void flushKeyUsage();
 

@@ -46,9 +46,9 @@ function afterOpenChange(value: boolean) { if (!value) hub.loadLists() }
   <a-drawer v-model:open="open" :title="title" width="min(1180px, 94vw)" destroy-on-close :push="false"
             root-class-name="authorization-drawer" @after-open-change="afterOpenChange">
     <template #extra>
-      <GuardedButton v-if="hub.departments.length > 1" fn="domain.transfer" :allowed="canCopy" @click="copyOpen = true">{{ props.applicationId ? '复制到多个部门' : '批量配置软件' }}</GuardedButton>
+      <GuardedButton v-if="!hub.mongoStorage && hub.departments.length > 1" fn="domain.transfer" :allowed="canCopy" @click="copyOpen = true">{{ props.applicationId ? '复制到多个部门' : '批量配置软件' }}</GuardedButton>
     </template>
-    <div class="toolbar authorization-scope">
+    <div v-if="!hub.mongoStorage" class="toolbar authorization-scope">
       <template v-if="props.applicationId">
         <span>配置部门</span>
         <a-select v-model:value="departmentId" :options="hub.departmentOptions" placeholder="选择部门" aria-label="配置部门" show-search option-filter-prop="label" class="toolbar-select" />
@@ -59,14 +59,14 @@ function afterOpenChange(value: boolean) { if (!value) hub.loadLists() }
       </template>
       <span class="muted">{{ department?.name }} × {{ application?.name }}</span>
     </div>
-    <a-tabs v-model:active-key="tab">
+    <a-tabs v-if="!hub.mongoStorage" v-model:active-key="tab">
       <a-tab-pane key="assignments" tab="成员授权" />
       <a-tab-pane key="roles" tab="角色" />
       <a-tab-pane key="permissions" tab="权限项" />
       <a-tab-pane key="members" tab="部门成员" />
     </a-tabs>
     <div v-if="open" class="authorization-content">
-      <Users v-if="tab === 'members' && departmentId" :key="`members:${departmentId}`" embedded :department-id="departmentId" @navigate="navigate" />
+      <Users v-if="(hub.mongoStorage || tab === 'members') && departmentId" :key="`members:${departmentId}`" embedded :department-id="departmentId" @navigate="navigate" />
       <template v-else-if="scope.hasDomain">
         <Roles v-if="tab === 'roles'" :key="`roles:${scope.domainKey}:${revision}`" embedded @navigate="navigate" />
         <Permissions v-else-if="tab === 'permissions'" :key="`permissions:${scope.domainKey}:${revision}`" embedded />

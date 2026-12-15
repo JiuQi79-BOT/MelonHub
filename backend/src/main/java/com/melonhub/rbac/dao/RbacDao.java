@@ -44,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Repository
 @Transactional
-public class RbacDao {
+public class RbacDao implements AuthorizationSubjects {
     public record Page(List<Map<String,Object>> items, long total) {}
     /** visible limits the rows to the operator's applications and departments; records without a department need both unlimited. */
     public record AuditFilter(Long departmentId, Long applicationId, Visibility visible, String actor,
@@ -116,6 +116,7 @@ public class RbacDao {
                 .setApplicationId(app).setDetail(truncate(detail, 1000)).setSourceIp(truncate(sourceIp, 64)));
     }
     public boolean departmentExists(long id) { return count("select count(d) from Department d where d.id = :id", "id", id) > 0; }
+    @Override
     public boolean applicationExists(long id) { return count("select count(a) from Application a where a.id = :id", "id", id) > 0; }
     /** Name and code of a department or application, read before deletion so the audit record stays readable. */
     public Optional<String[]> label(String table, long id) {

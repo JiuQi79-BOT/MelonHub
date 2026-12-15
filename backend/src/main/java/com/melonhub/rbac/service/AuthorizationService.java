@@ -3,9 +3,10 @@ package com.melonhub.rbac.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.cache.PermissionCache;
-import com.melonhub.rbac.dao.AuthorizationDao;
-import com.melonhub.rbac.dao.IdentityDao;
-import com.melonhub.rbac.dao.RbacDao;
+import com.melonhub.rbac.dao.AuthorizationStore;
+import com.melonhub.rbac.dao.AuthorizationSubjects;
+import com.melonhub.rbac.dao.IdentityDirectoryStore;
+import com.melonhub.rbac.dao.IdentitySessionStore;
 import com.melonhub.rbac.dto.AuthorizationContracts.EffectivePermissions;
 import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.Grant;
@@ -35,8 +36,8 @@ import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.ApplicationCaller;
 import com.melonhub.rbac.service.port.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.ConsoleIdentityUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
-import com.melonhub.rbac.service.port.WebhookUseCase;
+import com.melonhub.rbac.service.port.AuditWriter;
+import com.melonhub.rbac.service.port.AuthorizationEventSink;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
@@ -67,28 +68,33 @@ public class AuthorizationService implements AuthorizationUseCase {
     private static final Comparator<Permission> PERMISSION_ORDER = Comparator.comparingInt(Permission::sortOrder)
             .thenComparingLong(Permission::id);
 
-    private final AuthorizationDao dao;
-    private final IdentityDao identityDao;
-    private final RbacDao rbacDao;
-    private final RbacUseCase rbac;
+    private final AuthorizationStore dao;
+    private final IdentityDirectoryStore directory;
+    private final IdentitySessionStore identities;
+    private final AuthorizationSubjects subjects;
+    private final AuditWriter rbac;
     private final PermissionCache cache;
-    private final WebhookUseCase webhooks;
+    private final AuthorizationEventSink webhooks;
     private final ObjectMapper json;
     private final TransactionTemplate authorizationSnapshot;
 
-    public AuthorizationService(AuthorizationDao dao, IdentityDao identityDao, RbacDao rbacDao, RbacUseCase rbac,
-                                PermissionCache cache, WebhookUseCase webhooks,
+    public AuthorizationService(AuthorizationStore dao, IdentityDirectoryStore directory, IdentitySessionStore identities,
+                                AuthorizationSubjects subjects, AuditWriter rbac,
+                                PermissionCache cache, AuthorizationEventSink webhooks,
                                 ObjectMapper json, PlatformTransactionManager transactions) {
         this.dao = dao;
-        this.identityDao = identityDao;
-        this.rbacDao = rbacDao;
+        this.directory = directory;
+        this.identities = identities;
+        this.subjects = subjects;
         this.rbac = rbac;
         this.cache = cache;
         this.webhooks = webhooks;
         this.json = json;
         this.authorizationSnapshot = new TransactionTemplate(transactions);
         this.authorizationSnapshot.setReadOnly(true);
-        this.authorizationSnapshot.setIsolationLevel(TransactionTemplate.ISOLATION_REPEATABLE_READ);
+        if (!(transactions instanceof org.springframework.data.mongodb.MongoTransactionManager)) {
+            this.authorizationSnapshot.setIsolationLevel(TransactionTemplate.ISOLATION_REPEATABLE_READ);
+        }
     }
 
     @Override
@@ -242,7 +248,7 @@ public class AuthorizationService implements AuthorizationUseCase {
         if ((kind == ConsoleOperatorScope.Kind.PLATFORM) != (input.targetId() == null)) {
             throw ApiException.bad("范围类型与目标不匹配");
         }
-        if (department != null && !identityDao.departmentExists(department)) throw ApiException.missing("部门不存在");
+        if (department != null && !directory.departmentExists(department)) throw ApiException.missing("部门不存在");
         if (application != null) requireApplication(application);
         dao.saveConsoleScope(userId, kind, department, application);
         rbac.audit(actor, "UNIFIED_CONSOLE_SCOPE_CHANGED", "用户 ID " + userId, department, application, kind.name());
@@ -266,9 +272,9 @@ public class AuthorizationService implements AuthorizationUseCase {
     @Override
     @Transactional
     public void saveAuditDepartments(long userId, long applicationId, Set<Long> departments, String actor) {
-        if (rbacDao.lockUsers(Set.of(userId)).isEmpty()) throw ApiException.missing("用户不存在");
+        if (subjects.lockUsers(Set.of(userId)).isEmpty()) throw ApiException.missing("用户不存在");
         requireApplication(applicationId);
-        if (!identityDao.departmentsExist(departments)) throw ApiException.missing("存在未登记的部门");
+        if (!directory.departmentsExist(departments)) throw ApiException.missing("存在未登记的部门");
         dao.saveAuditDepartments(userId, applicationId, departments);
         rbac.audit(actor, "APPLICATION_AUDIT_SCOPE_CHANGED", "用户 ID " + userId, null, applicationId,
                 "部门 ID " + departments.stream().sorted().toList());
@@ -280,7 +286,7 @@ public class AuthorizationService implements AuthorizationUseCase {
         String actor = admin.actor();
         var externalIds = input.grants().stream().map(GrantImportRow::externalId).toList();
         if (new HashSet<>(externalIds).size() != externalIds.size()) throw ApiException.bad("同一批次不能重复导入用户");
-        var users = identityDao.lockEnabledUsersByExternalIds(externalIds);
+        var users = directory.lockEnabledUsersByExternalIds(externalIds);
         if (users.size() != externalIds.size()) throw ApiException.conflict("至少一个用户不存在或已停用");
         dao.lockConfiguration();
         Map<String, GlobalRole> roles = dao.roles().stream().collect(Collectors.toMap(GlobalRole::code, Function.identity()));
@@ -293,7 +299,7 @@ public class AuthorizationService implements AuthorizationUseCase {
             affectedRoles.add(role.id());
         }
         requireConsoleDelegation(admin, permissionIds(reachableRoles(affectedRoles, graph, false), graph));
-        var userIds = users.stream().collect(Collectors.toMap(IdentityDao.UserRow::externalId, IdentityDao.UserRow::id));
+        var userIds = users.stream().collect(Collectors.toMap(IdentitySessionStore.UserRow::externalId, IdentitySessionStore.UserRow::id));
         var newGrants = new ArrayList<GlobalRoleGrant>();
         var changedByUser = new HashMap<Long, Set<Long>>();
         int created = 0;
@@ -330,7 +336,7 @@ public class AuthorizationService implements AuthorizationUseCase {
     @Transactional
     public long requestGlobalRole(GlobalRequestInput input, ApplicationCaller caller) {
         if (caller.applicationId() <= 0) throw ApiException.unauthorized();
-        long userId = identityDao.lockEnabledUsersByExternalIds(List.of(input.externalId())).stream()
+        long userId = directory.lockEnabledUsersByExternalIds(List.of(input.externalId())).stream()
                 .findFirst().orElseThrow(() -> ApiException.missing("用户不存在或已停用")).id();
         dao.lockConfiguration();
         var graph = roleGraph();
@@ -375,7 +381,7 @@ public class AuthorizationService implements AuthorizationUseCase {
     public GlobalGovernanceView decideGlobalGovernance(long id, GlobalDecisionInput input, AdminPrincipal admin) {
         var original = dao.governanceCase(id, false).orElseThrow(() -> ApiException.missing("申请或复核不存在"));
         long userId = original.userId();
-        boolean userExists = !rbacDao.lockUsers(Set.of(userId)).isEmpty();
+        boolean userExists = !subjects.lockUsers(Set.of(userId)).isEmpty();
         dao.lockConfiguration();
         var entry = governanceCase(id);
         boolean request = entry.kind() == GovernanceKind.REQUEST;
@@ -402,7 +408,7 @@ public class AuthorizationService implements AuthorizationUseCase {
         GovernanceStatus outcome;
         switch (input.decision()) {
             case APPROVE -> {
-                if (!userExists || identityDao.userById(userId).isEmpty() || role == null) {
+                if (!userExists || identities.userById(userId).isEmpty() || role == null) {
                     throw ApiException.conflict("用户或角色已不可用");
                 }
                 if (dao.grant(userId, role.id()).filter(grant -> active(grant, Instant.now())).isPresent()) {
@@ -531,7 +537,7 @@ public class AuthorizationService implements AuthorizationUseCase {
         var active = dao.activeGrants(userId, Instant.now());
         if (active.isEmpty()) return new PermissionSnapshot(denied, null);
         Map<Long, GlobalRole> graph = roleGraph();
-        Set<Long> roleIds = reachableRoles(active.stream().map(AuthorizationDao.ActiveGrant::roleId).toList(), graph, true);
+        Set<Long> roleIds = reachableRoles(active.stream().map(AuthorizationStore.ActiveGrant::roleId).toList(), graph, true);
         Map<Long, ApplicationPermission> tree = permissionTree(applicationId);
         Set<Long> direct = new LinkedHashSet<>();
         Set<Long> inherited = new LinkedHashSet<>();
@@ -544,18 +550,18 @@ public class AuthorizationService implements AuthorizationUseCase {
         inherited.removeAll(direct);
         boolean login = direct.stream().anyMatch(id -> tree.get(id).kind() == ApplicationPermission.Kind.LOGIN)
                 || inherited.stream().anyMatch(id -> tree.get(id).kind() == ApplicationPermission.Kind.LOGIN);
-        Instant expiry = active.stream().map(AuthorizationDao.ActiveGrant::expiresAt).filter(Objects::nonNull)
+        Instant expiry = active.stream().map(AuthorizationStore.ActiveGrant::expiresAt).filter(Objects::nonNull)
                 .min(Comparator.naturalOrder()).orElse(null);
         return new PermissionSnapshot(new EffectivePermissions(userId, applicationId, login,
                 orderedPermissions(tree, direct), orderedPermissions(tree, inherited)), expiry);
     }
 
     private void requireApplication(long id) {
-        rbacDao.applicationRow(id).orElseThrow(() -> ApiException.missing("应用不存在"));
+        if (!subjects.applicationExists(id)) throw ApiException.missing("应用不存在");
     }
 
     private void lockUserAndConfiguration(long userId) {
-        if (rbacDao.lockUsers(Set.of(userId)).isEmpty()) throw ApiException.missing("用户不存在");
+        if (subjects.lockUsers(Set.of(userId)).isEmpty()) throw ApiException.missing("用户不存在");
         dao.lockConfiguration();
     }
 
@@ -569,7 +575,7 @@ public class AuthorizationService implements AuthorizationUseCase {
     private void notifyUserRolesChanged(long userId, Set<Long> roles, Set<Long> applications) {
         cache.touchUser(userId);
         if (applications.isEmpty()) return;
-        var user = rbacDao.user(userId).orElseThrow(() -> ApiException.missing("用户不存在"));
+        var user = subjects.user(userId).orElseThrow(() -> ApiException.missing("用户不存在"));
         var roleIds = roles.stream().sorted().toList();
         for (long applicationId : applications.stream().sorted().toList()) {
             webhooks.emit(applicationId, "user.roles.changed", Map.of("applicationId", applicationId,

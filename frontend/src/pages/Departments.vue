@@ -74,7 +74,7 @@ function remove(row: Department) {
   })
 }
 const configurationOpen = ref(false), configurationId = ref<number>(), configurationTab = ref('assignments')
-function manage(row: Department) { configurationId.value = row.id; configurationTab.value = 'assignments'; configurationOpen.value = true }
+function manage(row: Department) { configurationId.value = row.id; configurationTab.value = hub.mongoStorage ? 'members' : 'assignments'; configurationOpen.value = true }
 watch(() => [route.query.configure, hub.departments.length], () => {
   const row = hub.departments.find(d => d.id === Number(route.query.configure))
   if (row) manage(row)
@@ -88,7 +88,7 @@ function exportRows() {
 
 <template>
   <div class="page">
-    <PageHead title="部门" description="选中部门，在配置抽屉中管理软件、角色和成员授权。">
+    <PageHead title="部门" :description="hub.mongoStorage ? '维护公司组织及部门成员。' : '选中部门，在配置抽屉中管理软件、角色和成员授权。'">
       <a-button @click="exportRows"><ExportOutlined />导出列表</a-button>
       <a-button :loading="loading" @click="reload"><ReloadOutlined />刷新</a-button>
       <GuardedButton fn="department.manage" type="primary" @click="edit()"><PlusOutlined />新建部门</GuardedButton>
@@ -105,7 +105,7 @@ function exportRows() {
           <template v-else-if="column.key === 'createdAt'">{{ fmt(record.createdAt) }}</template>
           <template v-else-if="column.key === 'actions'">
             <a-space :size="4" class="row-actions">
-              <a @click="manage(record)">软件与授权</a>
+              <a @click="manage(record)">{{ hub.mongoStorage ? '部门成员' : '软件与授权' }}</a>
               <a-divider type="vertical" />
               <GuardedLink fn="department.manage" @click="edit(record)">编辑</GuardedLink>
               <a-divider type="vertical" />

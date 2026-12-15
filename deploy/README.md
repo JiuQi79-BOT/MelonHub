@@ -44,6 +44,17 @@ docker network inspect javaee-proxy >/dev/null
 docker stack deploy --resolve-image never -c stack.yml melonhub
 ```
 
+## MongoDB 正式切换
+
+MongoDB 版使用 [mongodb-infrastructure.yml](mongodb-infrastructure.yml) 管理 MelonHub 专用副本集，并使用 [stack-mongodb.yml](stack-mongodb.yml) 更新正式前后端。两个清单分别部署到 `melonhubdb` 和 `melonhub`。数据库服务接入内部加密网络 `melonhub-mongo-private`，使用独立持久卷 `melonhub-mongo-data`。通过 Swarm Secret 挂载副本集密钥、应用连接和初始化凭据。
+
+1. 在目标节点加载验收通过的 MongoDB 镜像并核对摘要。设置 `MONGODB_IMAGE`、`MONGODB_NODE` 和 `MONGODB_REPLICA_SECRET` 后部署 `melonhubdb`。初始化副本集 `melonhub`，成员地址为 `melonhub-mongodb:27017`。在专用库创建应用账户，并限制权限到该库。
+2. 按[员工导入步骤](../doc/MongoDB员工数据导入.md)执行导入，逐条核对原始资料、成员关系和角色授予。确认 112 个部门、10,000 名员工、190 名教师和 9,810 名学生。核对教师与学生权限、API 映射和课程系统账号名单。建立 MongoDB 备份，在独立库恢复后重新对账。
+3. 在隔离服务启动候选镜像。通过 `MONGODB_URI_SECRET`、`MONGODB_ADMIN_PASSWORD_SECRET`、`MONGODB_IDENTITY_JWT_SECRET` 和 `MONGODB_SCOPED_ADMIN_PASSWORDS_SECRET` 引用私有配置。管理员密码映射采用以 `部门名称.admin` 和 `软件名称.admin` 为键、独立初始密码为值的 JSON 对象。首次初始化启用 `MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN`。核对 `admin` 的 19 项功能、范围管理员的实际可见范围、课程身份协议和业务调用。随后关掉初始化开关并复测。
+4. 保存当前正式服务规格及前后端镜像。以停旧启新的方式部署 `stack-mongodb.yml`。通过正式 `5174` 核对 `/api/health` 返回 `storage=mongodb` 和 `database=UP`，复测登录、用户分页、权限配置和审计校验。通过课程 `18090` 复测教师、学生身份和受保护的业务请求。服务验收失败时回退到保存的前后端规格，保留已产生的 MongoDB 数据和事件供核对。
+
+切换状态和已完成验收见[员工导入记录](../doc/MongoDB员工数据导入.md)。
+
 ## 发布验证
 
 ```bash

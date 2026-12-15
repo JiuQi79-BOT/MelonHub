@@ -1,8 +1,8 @@
 package com.melonhub.rbac.config;
 
-import com.melonhub.rbac.dao.AuthorizationDao;
+import com.melonhub.rbac.dao.AuthorizationStore;
 import com.melonhub.rbac.dao.AuthDao;
-import com.melonhub.rbac.dao.IdentityDao;
+import com.melonhub.rbac.dao.IdentitySessionStore;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind;
@@ -35,8 +35,8 @@ public class UnifiedConsoleBootstrap implements ApplicationRunner {
 
     private final String username;
     private final String password;
-    private final IdentityDao identities;
-    private final AuthorizationDao authorizationDao;
+    private final IdentitySessionStore identities;
+    private final AuthorizationStore authorizationDao;
     private final AuthDao legacyAdmins;
     private final RbacDao users;
     private final AuthorizationUseCase authorization;
@@ -46,7 +46,7 @@ public class UnifiedConsoleBootstrap implements ApplicationRunner {
 
     public UnifiedConsoleBootstrap(@Value("${melonhub.admin-username}") String username,
                                    @Value("${melonhub.admin-password}") String password,
-                                   IdentityDao identities, AuthorizationDao authorizationDao,
+                                   IdentitySessionStore identities, AuthorizationStore authorizationDao,
                                    AuthorizationUseCase authorization, ConsoleIdentityUseCase consoleIdentity, RbacUseCase rbac,
                                    PasswordEncoder passwords, AuthDao legacyAdmins, RbacDao users) {
         this.username = username;
@@ -74,7 +74,7 @@ public class UnifiedConsoleBootstrap implements ApplicationRunner {
         if (credential != null) {
             userId = credential.userId();
         } else {
-            userId = identities.userByExternalId(username).map(IdentityDao.UserRow::id)
+            userId = identities.userByExternalId(username).map(IdentitySessionStore.UserRow::id)
                     .orElseGet(() -> rbac.user(new Requests.User(username, username, "", List.of()), null, "system"));
             identities.upsertCredential(userId, username, passwords.encode(password));
         }

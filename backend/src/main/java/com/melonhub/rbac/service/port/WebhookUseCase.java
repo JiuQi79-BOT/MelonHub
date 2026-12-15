@@ -13,7 +13,7 @@ import javax.crypto.spec.SecretKeySpec;
 /**
  * Webhook 订阅管理、事务外盒发信与 HMAC-SHA256 签名投递用例端口。
  */
-public interface WebhookUseCase {
+public interface WebhookUseCase extends AuthorizationEventSink {
     List<String> EVENT_TYPES = List.of(
             "user.enabled", "user.disabled", "user.deleted", "user.roles.changed", "user.roles.expired",
             "user.updated", "user.contexts.revoked", "role.enabled", "role.disabled", "role.deleted", "role.permissions.changed", "role.inheritance.changed",
@@ -44,8 +44,6 @@ public interface WebhookUseCase {
     Map<String, Object> deliveries(long id, int page, int size);
 
     void test(long id, String actor);
-
-    void emit(long app, String type, Map<String, Object> data);
 
     void emitAll(String type, Map<String, Object> data);
 

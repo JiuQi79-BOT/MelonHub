@@ -1,7 +1,7 @@
 package com.melonhub.rbac.service;
 
-import com.melonhub.rbac.dao.AuthorizationDao;
-import com.melonhub.rbac.dao.IdentityDao;
+import com.melonhub.rbac.dao.AuthorizationStore;
+import com.melonhub.rbac.dao.IdentitySessionStore;
 import com.melonhub.rbac.dto.AuthorizationContracts.EffectivePermissions;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.AdminFunction;
@@ -13,7 +13,7 @@ import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.security.Totp;
 import com.melonhub.rbac.service.port.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.ConsoleIdentityUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.AuditWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
@@ -29,15 +29,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class ConsoleIdentityService implements ConsoleIdentityUseCase {
-    private final IdentityDao identity;
-    private final AuthorizationDao dao;
+    private final IdentitySessionStore identity;
+    private final AuthorizationStore dao;
     private final AuthorizationUseCase authorization;
     private final IdentityTokenService tokens;
     private final PasswordEncoder passwords;
-    private final RbacUseCase rbac;
+    private final AuditWriter rbac;
 
-    public ConsoleIdentityService(IdentityDao identity, AuthorizationDao dao, AuthorizationUseCase authorization,
-                                  IdentityTokenService tokens, PasswordEncoder passwords, RbacUseCase rbac) {
+    public ConsoleIdentityService(IdentitySessionStore identity, AuthorizationStore dao, AuthorizationUseCase authorization,
+                                  IdentityTokenService tokens, PasswordEncoder passwords, AuditWriter rbac) {
         this.identity = identity;
         this.dao = dao;
         this.authorization = authorization;
@@ -151,6 +151,7 @@ public class ConsoleIdentityService implements ConsoleIdentityUseCase {
     }
 
     @Override
+    @Transactional
     public java.util.Map<String, Object> setupMfa(String header) {
         Principal principal = principal(header);
         var credential = identity.credential(principal.username()).orElseThrow(ApiException::unauthorized);

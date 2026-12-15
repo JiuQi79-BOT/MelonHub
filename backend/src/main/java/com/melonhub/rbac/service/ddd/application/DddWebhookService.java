@@ -11,6 +11,7 @@ import com.melonhub.rbac.service.ddd.domain.repository.WebhookRepositoryPort;
 import com.melonhub.rbac.service.ddd.domain.value.DomainException;
 import com.melonhub.rbac.service.ddd.domain.value.WebhookSignature;
 import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.AuditWriter;
 import com.melonhub.rbac.service.port.WebhookUseCase;
 import jakarta.annotation.PreDestroy;
 import java.time.Instant;
@@ -26,6 +27,7 @@ import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -43,7 +45,7 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
     private static final int BATCH = 20;
 
     private final WebhookRepositoryPort repository;
-    private final RbacRepositoryPort rbacRepository;
+    private final AuditWriter auditWriter;
     private final JsonCodec json;
     private final CryptoGateway crypto;
     private final WebhookTransport transport;
@@ -52,14 +54,23 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
     private final int maxAttempts;
     private final ThreadPoolExecutor senders;
 
+    @Autowired
     public DddWebhookService(WebhookRepositoryPort repository, RbacRepositoryPort rbacRepository, JsonCodec json,
                              CryptoGateway crypto, WebhookTransport transport,
                              @Value("${melonhub.webhooks.delivery:true}") boolean deliveryEnabled,
                              @Value("${melonhub.webhooks.timeout-millis:5000}") int timeoutMillis,
                              @Value("${melonhub.webhooks.max-attempts:8}") int maxAttempts,
                              @Value("${melonhub.webhooks.concurrency:4}") int concurrency) {
+        this(repository, (actor, action, target, department, app, detail) ->
+                rbacRepository.recordAudit(actor, action, target, department, app, detail, crypto.currentClientAddress()),
+                json, crypto, transport, deliveryEnabled, timeoutMillis, maxAttempts, concurrency);
+    }
+
+    public DddWebhookService(WebhookRepositoryPort repository, AuditWriter auditWriter, JsonCodec json,
+                             CryptoGateway crypto, WebhookTransport transport, boolean deliveryEnabled,
+                             int timeoutMillis, int maxAttempts, int concurrency) {
         this.repository = repository;
-        this.rbacRepository = rbacRepository;
+        this.auditWriter = auditWriter;
         this.json = json;
         this.crypto = crypto;
         this.transport = transport;
@@ -243,6 +254,6 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
     }
 
     private void audit(String actor, String action, String target, long app, String detail) {
-        rbacRepository.recordAudit(actor, action, target, null, app, detail, crypto.currentClientAddress());
+        auditWriter.audit(actor, action, target, null, app, detail);
     }
 }

@@ -122,9 +122,9 @@ class R14_R28_PermissionCacheIntegrationTest {
         unavailableRedis.afterPropertiesSet();
         try {
             var remoteCache = new PermissionCache(redis, localMetrics, true, cachePrefix);
-            var reader = new AuthorizationService(authorizationDao, identityDao, rbacDao, r, remoteCache, webhooks, mapper, transactions);
+            var reader = new AuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, remoteCache, webhooks, mapper, transactions);
             var unreachableCache = new PermissionCache(new StringRedisTemplate(unavailableRedis), localMetrics, true, cachePrefix);
-            var fallbackReader = new AuthorizationService(authorizationDao, identityDao, rbacDao, r, unreachableCache, webhooks, mapper, transactions);
+            var fallbackReader = new AuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, unreachableCache, webhooks, mapper, transactions);
             var root = new PermissionInput(null, "login", "登录", PermissionKind.LOGIN, null, 0, true);
             long p1 = authorization.savePermission(a1, null, root, ACTOR).id();
             long p2 = authorization.savePermission(otherApp, null, root, ACTOR).id();

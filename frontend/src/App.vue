@@ -39,9 +39,11 @@ const menu = computed(() => {
     ] },
     { key: 'grant', label: '授权治理', children: [
       { key: '/authorization', icon: icon(SafetyOutlined), label: '统一授权', functions: ['domain.view'], allDepartments: true },
-      { key: '/approvals', icon: icon(ScheduleOutlined), label: '审批中心', functions: ['governance.view'] },
-      { key: '/reviews', icon: icon(ReconciliationOutlined), label: '权限复核', functions: ['governance.view'] },
-      { key: '/simulate', icon: icon(ExperimentOutlined), label: '权限诊断', functions: ['domain.view'] },
+      ...(hub.mongoStorage ? [] : [
+        { key: '/approvals', icon: icon(ScheduleOutlined), label: '审批中心', functions: ['governance.view'] as AdminFunctionCode[] },
+        { key: '/reviews', icon: icon(ReconciliationOutlined), label: '权限复核', functions: ['governance.view'] as AdminFunctionCode[] },
+        { key: '/simulate', icon: icon(ExperimentOutlined), label: '权限诊断', functions: ['domain.view'] as AdminFunctionCode[] },
+      ]),
     ] },
     { key: 'security', label: '安全与审计', children: [
       { key: '/audit', icon: icon(AuditOutlined), label: '审计日志', functions: ['audit.view'] },
@@ -75,6 +77,9 @@ async function enter(principal: Principal) {
   const initialLoads = [hub.refreshHealth()]
   if (hub.can('org.view')) initialLoads.push(hub.loadLists())
   await Promise.allSettled(initialLoads)
+  if (hub.mongoStorage && ['/roles', '/permissions', '/assignments', '/approvals', '/reviews', '/simulate'].includes(route.path)) {
+    await router.replace({ path: '/authorization' })
+  }
   clearInterval(healthTimer)
   healthTimer = setInterval(() => { if (!document.hidden) hub.refreshHealth() }, 30_000)
 }

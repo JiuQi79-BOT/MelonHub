@@ -22,7 +22,7 @@ import java.util.Set;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public class AuthorizationDao {
+public class AuthorizationDao implements AuthorizationStore {
     private final EntityManager em;
 
     public AuthorizationDao(EntityManager em) {
@@ -115,11 +115,9 @@ public class AuthorizationDao {
         return result;
     }
 
-    public record ActiveGrant(long roleId, Instant expiresAt) {}
-
     public List<ActiveGrant> activeGrants(long userId, Instant now) {
         return em.createQuery("""
-                select new com.melonhub.rbac.dao.AuthorizationDao$ActiveGrant(g.roleId, g.expiresAt)
+                select new com.melonhub.rbac.dao.AuthorizationStore$ActiveGrant(g.roleId, g.expiresAt)
                 from GlobalRoleGrant g, User u
                 where g.userId = :user and u.id = g.userId and u.enabled = true
                   and (g.expiresAt is null or g.expiresAt > :now)""", ActiveGrant.class)
@@ -131,8 +129,6 @@ public class AuthorizationDao {
                 ? em.find(GlobalRoleGovernance.class, id, LockModeType.PESSIMISTIC_WRITE)
                 : em.find(GlobalRoleGovernance.class, id));
     }
-
-    public record GovernancePage(List<GlobalRoleGovernance> items, long total) {}
 
     public GovernancePage governanceCases(GovernanceStatus status, Set<Long> applications, int page, int size) {
         if (applications != null && applications.isEmpty()) return new GovernancePage(List.of(), 0);

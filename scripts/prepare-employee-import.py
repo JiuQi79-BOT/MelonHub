@@ -179,22 +179,10 @@ def write_batches(preview, size):
     write_json(directory / "manifest.json", {"summary": preview["summary"], "requests": files})
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--employee", type=Path, default=ROOT / "review" / "市政公司员工信息表.xlsx")
-    parser.add_argument("--department", type=Path, default=ROOT / "review" / "市政公司部门信息表.xlsx")
-    parser.add_argument("--review", type=Path, help="含 confirmedDepartmentName 的本地异常分组文件")
-    parser.add_argument("--batches", action="store_true", help="生成完整组织、用户资料与课程角色请求文件")
-    parser.add_argument("--batch-size", type=int, default=50, metavar="1..500", help="每个员工资料和角色请求的行数，默认 50")
-    args = parser.parse_args()
-    if not 1 <= args.batch_size <= 500:
-        parser.error("--batch-size 必须介于 1 和 500 之间")
-    try:
-        entries = organization(args.department)
-        confirmed = confirmed_mappings(args.review, entries)
-        users, unresolved = employees(args.employee, entries, confirmed)
-    except (ValueError, OSError, KeyError, TypeError, IndexError, ET.ParseError) as error:
-        parser.exit(2, f"预检失败。{type(error).__name__}。{str(error) if isinstance(error, ValueError) and not isinstance(error, json.JSONDecodeError) else ''}\n")
+def build_preview(employee_workbook, department_workbook, review):
+    entries = organization(department_workbook)
+    confirmed = confirmed_mappings(review, entries)
+    users, unresolved = employees(employee_workbook, entries, confirmed)
     course_roles = Counter(user["courseRoleCode"] for user in users)
     root = next(name for name, item in entries.items() if item["parentName"] is None)
     course_department = {
@@ -208,8 +196,8 @@ def main():
         raise ValueError("源部门表已包含学生课程管理部，需先核对重复部门")
 
     result = {
-        "employeeSha256": sha256(args.employee.read_bytes()).hexdigest(),
-        "departmentSha256": sha256(args.department.read_bytes()).hexdigest(),
+        "employeeSha256": sha256(employee_workbook.read_bytes()).hexdigest(),
+        "departmentSha256": sha256(department_workbook.read_bytes()).hexdigest(),
         "departmentCount": len(entries),
         "employeeCount": len(users),
         "mappedEmployees": len(users) - sum(unresolved.values()),
@@ -218,20 +206,36 @@ def main():
         "courseDepartmentCount": 1,
         "courseRoleCounts": dict(sorted(course_roles.items())),
     }
-    preview = {
+    return {
         "summary": result,
         "departments": [*entries.values(), course_department],
         "employees": users,
         "unresolved": [{"branch": branch, "department": department, "employees": count}
                        for (branch, department), count in sorted(unresolved.items())],
     }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--employee", type=Path, default=ROOT / "review" / "市政公司员工信息表.xlsx")
+    parser.add_argument("--department", type=Path, default=ROOT / "review" / "市政公司部门信息表.xlsx")
+    parser.add_argument("--review", type=Path, help="含 confirmedDepartmentName 的本地异常分组文件")
+    parser.add_argument("--batches", action="store_true", help="生成完整组织、用户资料与课程角色请求文件")
+    parser.add_argument("--batch-size", type=int, default=50, metavar="1..500", help="每个员工资料和角色请求的行数，默认 50")
+    args = parser.parse_args()
+    if not 1 <= args.batch_size <= 500:
+        parser.error("--batch-size 必须介于 1 和 500 之间")
+    try:
+        preview = build_preview(args.employee, args.department, args.review)
+    except (ValueError, OSError, KeyError, TypeError, IndexError, ET.ParseError) as error:
+        parser.exit(2, f"预检失败。{type(error).__name__}。{str(error) if isinstance(error, ValueError) and not isinstance(error, json.JSONDecodeError) else ''}\n")
     LOCAL.mkdir(parents=True, exist_ok=True)
     write_json(LOCAL / "employee-import-preview.json", preview)
     if args.batches:
-        if unresolved:
+        if preview["unresolved"]:
             parser.exit(2, "仍有未映射员工。请先复核预览，再生成完整导入请求。\n")
         write_batches(preview, args.batch_size)
-    print(json.dumps(result, ensure_ascii=False))
+    print(json.dumps(preview["summary"], ensure_ascii=False))
 
 
 if __name__ == "__main__":

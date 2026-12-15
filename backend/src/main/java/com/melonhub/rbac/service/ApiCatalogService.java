@@ -1,8 +1,8 @@
 package com.melonhub.rbac.service;
 
 import com.melonhub.rbac.cache.PermissionCache;
-import com.melonhub.rbac.dao.AuthorizationDao;
-import com.melonhub.rbac.dao.RbacDao;
+import com.melonhub.rbac.dao.AuthorizationStore;
+import com.melonhub.rbac.dao.AuthorizationSubjects;
 import com.melonhub.rbac.dto.ApiCatalogContracts.Change;
 import com.melonhub.rbac.dto.ApiCatalogContracts.Decision;
 import com.melonhub.rbac.dto.ApiCatalogContracts.ImportInput;
@@ -14,8 +14,8 @@ import com.melonhub.rbac.entity.ApplicationApi;
 import com.melonhub.rbac.exception.ApiException;
 import com.melonhub.rbac.service.port.ApiCatalogUseCase;
 import com.melonhub.rbac.service.port.AuthorizationUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
-import com.melonhub.rbac.service.port.WebhookUseCase;
+import com.melonhub.rbac.service.port.AuditWriter;
+import com.melonhub.rbac.service.port.AuthorizationEventSink;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -32,17 +32,17 @@ public class ApiCatalogService implements ApiCatalogUseCase {
     private static final Pattern VARIABLE = Pattern.compile("\\{[A-Za-z_][A-Za-z0-9_]*}");
     private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_.~-]+");
 
-    private final AuthorizationDao dao;
-    private final RbacDao rbacDao;
+    private final AuthorizationStore dao;
+    private final AuthorizationSubjects subjects;
     private final AuthorizationUseCase authorization;
-    private final RbacUseCase rbac;
+    private final AuditWriter rbac;
     private final PermissionCache cache;
-    private final WebhookUseCase webhooks;
+    private final AuthorizationEventSink webhooks;
 
-    public ApiCatalogService(AuthorizationDao dao, RbacDao rbacDao, AuthorizationUseCase authorization, RbacUseCase rbac,
-                             PermissionCache cache, WebhookUseCase webhooks) {
+    public ApiCatalogService(AuthorizationStore dao, AuthorizationSubjects subjects, AuthorizationUseCase authorization, AuditWriter rbac,
+                             PermissionCache cache, AuthorizationEventSink webhooks) {
         this.dao = dao;
-        this.rbacDao = rbacDao;
+        this.subjects = subjects;
         this.authorization = authorization;
         this.rbac = rbac;
         this.cache = cache;
@@ -179,7 +179,7 @@ public class ApiCatalogService implements ApiCatalogUseCase {
     }
 
     private void requireApplication(long app) {
-        rbacDao.applicationRow(app).orElseThrow(() -> ApiException.missing("应用不存在"));
+        if (!subjects.applicationExists(app)) throw ApiException.missing("应用不存在");
     }
 
     private ApplicationApi requireOperation(long app, long id) {

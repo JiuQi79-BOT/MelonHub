@@ -1,0 +1,16 @@
+spring:
+  config:
+    import: "optional:configtree:/run/secrets/"
+melonhub:
+  cache:
+    enabled: false
+  rate-limit:
+    global: false
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    redis:
+      enabled: false

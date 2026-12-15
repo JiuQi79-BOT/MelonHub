@@ -44,7 +44,7 @@ export interface Overview {
   applications: number; enabledApplications: number; departments: number; users: number; enabledUsers: number; departmentMembers: number
   roles: number; permissions: number; members: number; activeKeys: number; activeContexts: number; auditLast24h: number
 }
-export interface Health { status: string; database: string; cache: string; model?: string }
+export interface Health { status: string; database: string; cache: string; model?: string; storage?: string }
 export interface Account {
   id: number; username: string; displayName: string; role: string; enabled: boolean; failedAttempts: number; locked: boolean
   lockedUntil: string | null; lastLoginAt: string | null; passwordChangedAt: string | null; createdAt: string

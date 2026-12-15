@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Modal, message, type FormInstance, type TableColumnsType } from 'ant-design-vue'
 import { DownOutlined, ExportOutlined, ImportOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { downloadCsv } from '../csv'
@@ -17,6 +17,7 @@ import GuardedButton from '../components/GuardedButton.vue'
 import GuardedLink from '../components/GuardedLink.vue'
 
 const hub = useHub()
+const router = useRouter()
 const props = defineProps<{ embedded?: boolean; departmentId?: number }>()
 const emit = defineEmits<{ navigate: [tab: string] }>()
 const AuthorizationDrawer = defineAsyncComponent(() => import('../components/AuthorizationDrawer.vue'))
@@ -163,9 +164,15 @@ const accessOpen = ref(false), accessUser = ref<number>()
 function access(row: User) { accessUser.value = row.id; accessOpen.value = true }
 
 // Granting roles needs the assignment function for some software; the drawer checks it again per selected software.
-const canGrant = computed(() => hub.applications.some(a => hub.can('domain.assign', a.id)))
+const canGrant = computed(() => hub.mongoStorage
+  ? !!hub.me?.allDepartments && !!hub.me?.allApplications && hub.can('domain.assign')
+  : hub.applications.some(a => hub.can('domain.assign', a.id)))
 const grantOpen = ref(false), grantUser = ref<User>()
-function grantRoles(row: User) { grantUser.value = row; grantOpen.value = true }
+function grantRoles(row: User) {
+  if (hub.mongoStorage) { router.push({ path: '/authorization', query: { tab: 'grants', userId: String(row.id) } }); return }
+  grantUser.value = row
+  grantOpen.value = true
+}
 
 const exporting = ref(false)
 async function exportUsers() {
@@ -202,8 +209,8 @@ async function runImport() {
 <template>
   <div class="page">
     <PageHead :title="embedded ? undefined : '用户'" description="维护用户资料和所属部门；选中用户可直接分配角色，多人授权使用「成员授权」。">
-      <GuardedButton v-if="embedded" fn="domain.assign" :allowed="canGrant" @click="emit('navigate', 'assignments')">成员授权</GuardedButton>
-      <GuardedButton v-else fn="domain.assign" :allowed="canGrant" :disabled="!filters.departmentId" @click="configurationOpen = true">为所选部门批量授权</GuardedButton>
+      <GuardedButton v-if="embedded && !hub.mongoStorage" fn="domain.assign" :allowed="canGrant" @click="emit('navigate', 'assignments')">成员授权</GuardedButton>
+      <GuardedButton v-if="!embedded && !hub.mongoStorage" fn="domain.assign" :allowed="canGrant" :disabled="!filters.departmentId" @click="configurationOpen = true">为所选部门批量授权</GuardedButton>
       <a-button :loading="exporting" @click="exportUsers"><ExportOutlined />导出列表</a-button>
       <a-button :loading="table.loading.value" @click="table.load()"><ReloadOutlined />刷新</a-button>
       <GuardedButton v-if="embedded" fn="user.manage" @click="chooseExisting">添加已有用户</GuardedButton>
@@ -232,7 +239,7 @@ async function runImport() {
             <a-space :size="4">
               <GuardedLink fn="domain.assign" :allowed="canGrant" @click="grantRoles(record)">分配角色</GuardedLink>
               <a-divider type="vertical" />
-              <a @click="access(record)">授权详情</a>
+              <a v-if="!hub.mongoStorage" @click="access(record)">授权详情</a>
               <a-divider type="vertical" />
               <GuardedLink fn="user.manage" @click="edit(record)">编辑</GuardedLink>
               <a-divider type="vertical" />

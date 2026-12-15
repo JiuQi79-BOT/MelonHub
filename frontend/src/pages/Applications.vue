@@ -58,7 +58,11 @@ const secretOpen = ref(false), secret = ref(''), configureAfterSecret = ref(fals
 watch(secretOpen, value => {
   if (value) return
   secret.value = ''
-  if (configureAfterSecret.value) { configureAfterSecret.value = false; configurationOpen.value = true }
+  if (configureAfterSecret.value) {
+    configureAfterSecret.value = false
+    const application = hub.applications.find(row => row.id === configurationId.value)
+    if (application) configure(application)
+  }
 })
 async function save() {
   await formRef.value?.validate()
@@ -119,7 +123,15 @@ async function saveLimit() {
 }
 
 const configurationOpen = ref(false), configurationId = ref<number>(), configurationDepartment = ref<number>()
-function configure(row: Application) { configurationId.value = row.id; configurationDepartment.value = undefined; configurationOpen.value = true }
+function configure(row: Application) {
+  if (hub.mongoStorage) {
+    router.push({ path: '/authorization', query: { tab: 'permissions', applicationId: String(row.id) } })
+    return
+  }
+  configurationId.value = row.id
+  configurationDepartment.value = undefined
+  configurationOpen.value = true
+}
 watch(() => [route.query.configure, route.query.departmentId, hub.applications.length], () => {
   const row = hub.applications.find(a => a.id === Number(route.query.configure))
   if (row) { configure(row); configurationDepartment.value = Number(route.query.departmentId) || undefined }
@@ -141,7 +153,7 @@ function exportRows() {
 
 <template>
   <div class="page">
-    <PageHead title="软件接入" description="选中软件，在配置抽屉中维护部门的角色与权限；配好一处后可复制到多个部门。">
+    <PageHead title="软件接入" :description="hub.mongoStorage ? '配置应用权限树、受控 API 和软件密钥。' : '选中软件，在配置抽屉中维护部门的角色与权限；配好一处后可复制到多个部门。'">
       <a-button @click="exportRows"><ExportOutlined />导出列表</a-button>
       <a-button :loading="loading" @click="reload"><ReloadOutlined />刷新</a-button>
       <GuardedButton fn="application.manage" type="primary" :allowed="hub.can('application.manage') && !!hub.me?.allApplications"
@@ -174,7 +186,7 @@ function exportRows() {
           <template v-else-if="column.key === 'createdAt'"><a-tooltip :title="fmt(record.createdAt)">{{ record.createdAt?.slice(0, 10) }}</a-tooltip></template>
           <template v-else-if="column.key === 'actions'">
             <a-space :size="4">
-              <a @click="configure(record)">部门与授权</a>
+              <a @click="configure(record)">{{ hub.mongoStorage ? '应用权限' : '部门与授权' }}</a>
               <a-divider type="vertical" />
               <a @click="manageKeys(record)">API Key</a>
               <a-divider type="vertical" />

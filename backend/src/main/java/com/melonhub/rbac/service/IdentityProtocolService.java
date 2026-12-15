@@ -4,16 +4,18 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.melonhub.rbac.dao.AuthorizationDao;
+import com.melonhub.rbac.dao.AuthorizationStore;
+import com.melonhub.rbac.dao.CourseAuditStore;
 import com.melonhub.rbac.dao.IdentityDao;
+import com.melonhub.rbac.dao.IdentityDirectoryStore;
+import com.melonhub.rbac.dao.IdentitySessionStore;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.entity.AuditEvent;
 import com.melonhub.rbac.exception.ApiException;
 import com.melonhub.rbac.identity.IdentityTokenService;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.service.port.ApiCatalogUseCase;
 import com.melonhub.rbac.service.port.AuthorizationUseCase;
-import com.melonhub.rbac.service.port.AuthUseCase;
+import com.melonhub.rbac.service.port.ApplicationKeyAuthenticator;
 import com.melonhub.rbac.service.port.IdentityUseCase;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,22 +44,29 @@ public class IdentityProtocolService {
     private static final java.util.Set<String> COURSE_AUTHORITIES = java.util.Set.of(
             "TC", "TE", "TD", "TCM", "CV", "CR", "CRS", "CE", "CD", "CC", "CTM", "TV", "TEC", "TEE", "TED", "AV", "UL");
     private final IdentityDao identities;
-    private final AuthorizationDao authorizations;
+    private final IdentitySessionStore sessions;
+    private final IdentityDirectoryStore directory;
+    private final CourseAuditStore courseAudits;
+    private final AuthorizationStore authorizations;
     private final AuthorizationUseCase authorization;
     private final ApiCatalogUseCase catalog;
     private final IdentityTokenService tokens;
-    private final AuthUseCase auth;
+    private final ApplicationKeyAuthenticator auth;
     private final IdentityUseCase legacy;
     private final PasswordEncoder passwords;
     private final boolean courseGlobalEnabled;
     private final ObjectMapper json;
 
-    public IdentityProtocolService(IdentityDao identities, AuthorizationDao authorizations,
+    public IdentityProtocolService(IdentityDao identities, IdentitySessionStore sessions, IdentityDirectoryStore directory,
+                                   CourseAuditStore courseAudits, AuthorizationStore authorizations,
                                    AuthorizationUseCase authorization, ApiCatalogUseCase catalog,
-                                   IdentityTokenService tokens, ObjectMapper json, AuthUseCase auth,
+                                   IdentityTokenService tokens, ObjectMapper json, ApplicationKeyAuthenticator auth,
                                    IdentityUseCase legacy, PasswordEncoder passwords,
                                    @Value("${melonhub.identity.course-global-enabled:false}") boolean courseGlobalEnabled) {
         this.identities = identities;
+        this.sessions = sessions;
+        this.directory = directory;
+        this.courseAudits = courseAudits;
         this.authorizations = authorizations;
         this.authorization = authorization;
         this.catalog = catalog;
@@ -77,7 +86,7 @@ public class IdentityProtocolService {
         if (body.systems().equals(List.of(COURSE)) && isLegacyCourse()) {
             return legacy.login(body.username(), body.password(), body.systems());
         }
-        var credential = identities.credential(body.username()).orElseThrow(ApiException::unauthorized);
+        var credential = sessions.credential(body.username()).orElseThrow(ApiException::unauthorized);
         if (body.password().getBytes(StandardCharsets.UTF_8).length > 72
                 || !passwords.matches(body.password(), credential.passwordHash())) throw ApiException.unauthorized();
         for (String application : body.systems()) {
@@ -88,7 +97,7 @@ public class IdentityProtocolService {
         String token = tokens.issue(credential.username(), body.systems(), now);
         String primary = body.systems().get(0);
         var claims = tokens.verify(token, primary);
-        if (!identities.createSession(Credentials.hash(token), credential, primary, claims.expiresAt())) {
+        if (!sessions.createSession(Credentials.hash(token), credential, primary, claims.expiresAt())) {
             throw ApiException.unauthorized();
         }
         return Map.of("accessToken", token, "tokenType", "Bearer", "expiresIn", claims.expiresAt().getEpochSecond() - now.getEpochSecond());
@@ -97,7 +106,7 @@ public class IdentityProtocolService {
     @Transactional
     public void logout(String header) {
         session(header);
-        identities.revokeSession(Credentials.hash(token(header)), Instant.now());
+        sessions.revokeSession(Credentials.hash(token(header)), Instant.now());
     }
 
     public Map<String, Object> currentUser(String header, String application) {
@@ -141,7 +150,7 @@ public class IdentityProtocolService {
         if (!catalog.decideAuthorityCode(target.user().id(), target.applicationId(), "UL").allowed()) {
             throw ApiException.forbidden("没有查询统一身份用户的权限");
         }
-        var user = identities.userByExternalId(userId).orElseThrow(() -> ApiException.missing("统一身份认证系统中没有找到该用户"));
+        var user = sessions.userByExternalId(userId).orElseThrow(() -> ApiException.missing("统一身份认证系统中没有找到该用户"));
         return Map.of("userId", user.externalId(), "no", user.externalId(), "name", user.name());
     }
 
@@ -162,7 +171,7 @@ public class IdentityProtocolService {
         var target = target(header, application);
         if (target.legacy()) return legacy.departments(header, keyword, parentId, page, pageSize);
         requireOrganizationRead(target);
-        var items = identities.departments(keyword, parentId, page, pageSize).stream().map(row -> {
+        var items = directory.departments(keyword, parentId, page, pageSize).stream().map(row -> {
             var item = new LinkedHashMap<String, Object>();
             item.put("id", row.id());
             item.put("code", row.code());
@@ -171,7 +180,7 @@ public class IdentityProtocolService {
             item.put("hasChildren", row.hasChildren());
             return item;
         }).toList();
-        return page(page, pageSize, identities.departmentCount(keyword, parentId), items);
+        return page(page, pageSize, directory.departmentCount(keyword, parentId), items);
     }
 
     /** 部门选择仅作为目录查询参数，目录读取不改变用户当前部门或应用权限。 */
@@ -180,15 +189,15 @@ public class IdentityProtocolService {
         var target = target(header, application);
         if (target.legacy()) return legacy.departmentUsers(header, departmentId, keyword, page, pageSize);
         requireOrganizationRead(target);
-        if (!identities.departmentExists(departmentId)) {
+        if (!directory.departmentExists(departmentId)) {
             throw new ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "IDENTITY_DEPARTMENT_NOT_FOUND",
                     "统一身份认证系统中没有找到该部门。");
         }
-        var items = identities.departmentUsers(departmentId, keyword, page, pageSize).stream()
+        var items = directory.departmentUsers(departmentId, keyword, page, pageSize).stream()
                 .map(row -> Map.of("userId", row.userId(), "no", row.no(), "name", row.name(),
                         "departmentId", row.departmentId(), "departmentName", row.departmentName()))
                 .toList();
-        return page(page, pageSize, identities.departmentUserCount(departmentId, keyword), items);
+        return page(page, pageSize, directory.departmentUserCount(departmentId, keyword), items);
     }
 
     private void requireOrganizationRead(Target target) {
@@ -207,7 +216,7 @@ public class IdentityProtocolService {
         }
         var departments = authorizations.auditDepartments(target.user().id(), target.applicationId());
         if (departments.isEmpty()) throw ApiException.forbidden("未配置课程日志读取范围");
-        var events = identities.courseAuditEvents(COURSE, departments, actor, actorId, keyword,
+        var events = courseAudits.courseAuditEvents(COURSE, departments, actor, actorId, keyword,
                 from == null ? null : from.toInstant(), to == null ? null : to.toInstant(), page, pageSize);
         var actorIds = events.items().stream().map(row -> (Long) row.get("actorId")).filter(Objects::nonNull)
                 .collect(java.util.stream.Collectors.toSet());
@@ -277,7 +286,7 @@ public class IdentityProtocolService {
             throw ApiException.bad("对象标识与对象类型不一致");
         }
         var effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
-        if (!effective.loginAllowed() && identities.roles(target.user().id(), target.applicationCode()).isEmpty()) {
+        if (!effective.loginAllowed() && (!target.legacy() || identities.roles(target.user().id(), target.applicationCode()).isEmpty())) {
             throw ApiException.forbidden("当前用户不能向目标应用写入审计日志");
         }
         String requestId;
@@ -289,22 +298,22 @@ public class IdentityProtocolService {
         String before = canonical(body.before());
         String after = canonical(body.after());
         Long departmentId = body.departmentId();
-        if (departmentId != null && !identities.userBelongsToDepartment(target.user().id(), departmentId)) {
+        if (departmentId != null && !directory.userBelongsToDepartment(target.user().id(), departmentId)) {
             throw ApiException.forbidden("审计日志部门不属于当前用户");
         }
-        if (departmentId == null) departmentId = identities.singleMembershipDepartment(target.user().id()).orElse(null);
-        AuditEvent event = identities.recordCourseAudit(target.user().id(), target.applicationId(), departmentId, requestId,
+        if (departmentId == null) departmentId = directory.singleMembershipDepartment(target.user().id()).orElse(null);
+        CourseAuditStore.Event event = courseAudits.recordCourseAudit(target.user().id(), target.applicationId(), departmentId, requestId,
                 body.type(), body.objectType(), body.objectId(), body.target(), before, after);
         if (event == null) throw ApiException.unauthorized();
         String expectedDetail = "objectType=" + body.objectType() + "; objectId=" + body.objectId()
                 + "; before=" + before + "; after=" + after;
-        if (!target.user().externalId().equals(event.getActor())
-                || !body.type().equals(event.getIdentityType())
-                || !body.objectType().equals(event.getIdentityObjectType())
-                || !body.objectId().equals(event.getIdentityObjectId())
-                || !body.target().equals(event.getTarget())
-                || (body.departmentId() != null && !body.departmentId().equals(event.getDepartmentId()))
-                || !expectedDetail.equals(event.getDetail())) {
+        if (!target.user().externalId().equals(event.actor())
+                || !body.type().equals(event.identityType())
+                || !body.objectType().equals(event.objectType())
+                || !body.objectId().equals(event.objectId())
+                || !body.target().equals(event.target())
+                || (body.departmentId() != null && !body.departmentId().equals(event.departmentId()))
+                || !expectedDetail.equals(event.detail())) {
             throw ApiException.conflict("requestId 已用于另一条审计日志");
         }
         var actor = new LinkedHashMap<String, Object>();
@@ -313,8 +322,8 @@ public class IdentityProtocolService {
         actor.put("roles", authorization.assignedRoleCodes(target.user().id(), target.applicationId()));
         actor.put("deleted", false);
         var response = new LinkedHashMap<String, Object>();
-        response.put("id", event.getId());
-        response.put("at", event.getCreatedAt().toString());
+        response.put("id", event.id());
+        response.put("at", event.createdAt().toString());
         response.put("actor", actor);
         response.put("type", body.type());
         response.put("target", body.target());
@@ -345,7 +354,7 @@ public class IdentityProtocolService {
     private Session session(String header) {
         String token = token(header);
         var claims = tokens.verifyAnyAudience(token);
-        var user = identities.sessionUser(Credentials.hash(token), claims.audience().get(0), Instant.now())
+        var user = sessions.sessionUser(Credentials.hash(token), claims.audience().get(0), Instant.now())
                 .filter(value -> value.externalId().equals(claims.subject())).orElseThrow(ApiException::unauthorized);
         return new Session(user, claims.audience());
     }

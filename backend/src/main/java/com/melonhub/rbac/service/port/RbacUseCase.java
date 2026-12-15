@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * 核心 RBAC 授权管理用例端口，由结构化实现和 DDD 实现共同履行。
  */
-public interface RbacUseCase {
+public interface RbacUseCase extends AuditWriter {
     ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
     static Map<String, Object> page(List<Map<String, Object>> items, long total, int number, int size) {
@@ -25,12 +25,6 @@ public interface RbacUseCase {
     }
 
     Map<String, Object> health();
-
-    default void audit(String actor, String action, String target, Long department, Long app) {
-        audit(actor, action, target, department, app, "");
-    }
-
-    void audit(String actor, String action, String target, Long department, Long app, String detail);
 
     void domain(long dept, long app);
 

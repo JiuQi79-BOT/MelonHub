@@ -16,6 +16,7 @@ export const useHub = defineStore('hub', () => {
   const departmentId = ref(Number(localStorage.getItem(DEPARTMENT)) || 0)
   const applicationId = ref(Number(localStorage.getItem(APPLICATION)) || 0)
   const health = ref<Health | null>(null)
+  const mongoStorage = computed(() => health.value?.storage === 'mongodb')
 
   const department = computed(() => departments.value.find(d => d.id === departmentId.value))
   const application = computed(() => applications.value.find(a => a.id === applicationId.value))
@@ -88,7 +89,7 @@ export const useHub = defineStore('hub', () => {
   }
 
   return {
-    me, departments, applications, departmentId, applicationId, health, department, application, hasDomain, domainKey, domainQuery,
+    me, departments, applications, departmentId, applicationId, health, mongoStorage, department, application, hasDomain, domainKey, domainQuery,
     can, denial, inDepartment, canManageUser, canConfigure, canAssign, canTransfer, departmentName, applicationName, departmentOptions, applicationOptions,
     setDomain, loadLists, refreshHealth, signIn, signOut,
   }

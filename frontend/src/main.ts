@@ -38,8 +38,14 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({ history: createWebHashHistory(), routes })
 const pinia = createPinia()
+const unifiedTabs: Record<string, string> = {
+  '/roles': 'roles', '/permissions': 'permissions', '/assignments': 'grants',
+  '/approvals': 'governance', '/reviews': 'governance', '/simulate': 'grants',
+}
 router.beforeEach(to => {
   const hub = useHub(pinia)
+  const tab = unifiedTabs[to.path]
+  if (hub.mongoStorage && tab) return { path: '/authorization', query: { tab } }
   if (to.meta.allDepartments && hub.me && !hub.me.allDepartments) return '/'
   if (to.meta.functions && hub.me && !to.meta.functions.some(fn => hub.can(fn))) return '/'
 })
