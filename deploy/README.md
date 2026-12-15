@@ -1,6 +1,6 @@
 # MelonHub Docker Swarm 部署
 
-验收环境运行在现有 Docker Swarm。MelonHub 前端入口为服务器的 `5174`，后端 HTTP 为 `18080`，Actuator 为 `18081`。Nginx 将 `/api/` 和 `/auth/` 转发到 `melonhub-backend:8080`，同时保留浏览器访问的主机和端口，供后端判断请求来源。后端经 `javaee-proxy` 连接现有 `lab_mysql` 的 `melonhub_rbac`。当前 `CACHE_ENABLED=false`，授权由 MySQL 校验。浏览器直接打开服务器入口。
+验收环境运行在现有 Docker Swarm。MelonHub 前端入口为服务器的 `5174`，后端 HTTP 为 `18080`，Actuator 为 `18081`。Nginx 将 `/api/` 和 `/auth/` 转发到 `melonhub-backend:8080`，同时保留浏览器访问的主机和端口，供后端判断请求来源。自 2026 年 12 月 15 日起，正式后端通过 `melonhub-mongo-private` 网络使用专用 MongoDB 的 `melonhub_formal` 库，Redis 缓存关闭。
 
 ## 构建镜像
 
@@ -54,6 +54,8 @@ MongoDB 版使用 [mongodb-infrastructure.yml](mongodb-infrastructure.yml) 管�
 4. 保存当前正式服务规格及前后端镜像。以停旧启新的方式部署 `stack-mongodb.yml`。通过正式 `5174` 核对 `/api/health` 返回 `storage=mongodb` 和 `database=UP`，复测登录、用户分页、权限配置和审计校验。通过课程 `18090` 复测教师、学生身份和受保护的业务请求。服务验收失败时回退到保存的前后端规格，保留已产生的 MongoDB 数据和事件供核对。
 
 切换状态和已完成验收见[员工导入记录](../doc/MongoDB员工数据导入.md)。
+
+正式配置在 `/root/melonhub-deploy`。Course1 内存紧张时，当前部署通过私有配置中的 `MELONHUB_JAVA_TOOL_OPTIONS` 为 MelonHub 后端设置 `-Xms48m -Xmx192m -XX:ActiveProcessorCount=2`。按服务依次更新，等待当前服务健康检查通过后再更新下一项。
 
 ## 发布验证
 
