@@ -23,7 +23,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Redis read-through cache for authorization decisions. MySQL stays the source of truth.
+ * Redis read-through cache for authorization decisions. The configured database stays the source of truth.
  *
  * <p>Entries live under random generation tokens of the user, application, application keys and isolation
  * domain, plus a global epoch. A write that changes authorization state replaces the generation and raises a
@@ -268,7 +268,7 @@ public class PermissionCache {
         openUntil = now + BREAKER_MILLIS;
         if (now - lastWarning > 30_000) {
             lastWarning = now;
-            log.warn("Redis cache unavailable, falling back to MySQL for {} ms: {}", BREAKER_MILLIS, e.getClass().getSimpleName());
+            log.warn("Redis cache unavailable, falling back to the database for {} ms: {}", BREAKER_MILLIS, e.getClass().getSimpleName());
         }
     }
 

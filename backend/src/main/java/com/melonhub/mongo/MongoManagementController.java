@@ -4,11 +4,13 @@ import static com.melonhub.rbac.security.AdminFunction.*;
 
 import com.melonhub.rbac.dao.MongoCourseAuditStore;
 import com.melonhub.rbac.dao.MongoManagementStore;
+import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalRequestInput;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.exception.ApiException;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.ApplicationCaller;
+import com.melonhub.rbac.security.GlobalRateLimiter;
 import com.melonhub.rbac.security.RequiresFunction;
 import com.melonhub.rbac.service.port.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.WebhookUseCase;
@@ -39,10 +41,12 @@ public class MongoManagementController {
     private final ApplicationAvailability availability;
     private final MongoCourseAuditStore audit;
     private final WebhookUseCase webhooks;
+    private final PermissionCache cache;
+    private final GlobalRateLimiter rateLimiter;
 
     public MongoManagementController(MongoManagementStore management, MongoTemplate mongo, PasswordEncoder passwords,
                                      AuthorizationUseCase authorization, ApplicationAvailability availability, MongoCourseAuditStore audit,
-                                     WebhookUseCase webhooks) {
+                                     WebhookUseCase webhooks, PermissionCache cache, GlobalRateLimiter rateLimiter) {
         this.management = management;
         this.mongo = mongo;
         this.passwords = passwords;
@@ -50,20 +54,23 @@ public class MongoManagementController {
         this.availability = availability;
         this.audit = audit;
         this.webhooks = webhooks;
+        this.cache = cache;
+        this.rateLimiter = rateLimiter;
     }
 
     @GetMapping("/api/health")
     public ResponseEntity<Map<String, Object>> health() {
+        String cacheStatus = cache.health();
         try {
             mongo.executeCommand(new Document("ping", 1));
             if (availability.getReadinessState() != ReadinessState.ACCEPTING_TRAFFIC) {
                 return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                        .body(Map.of("status", "STARTING", "database", "UP", "storage", "mongodb", "cache", "DISABLED"));
+                        .body(Map.of("status", "STARTING", "database", "UP", "storage", "mongodb", "cache", cacheStatus));
             }
-            return ResponseEntity.ok(Map.of("status", "UP", "database", "UP", "storage", "mongodb", "cache", "DISABLED"));
+            return ResponseEntity.ok(Map.of("status", "UP", "database", "UP", "storage", "mongodb", "cache", cacheStatus));
         } catch (DataAccessException unavailable) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(Map.of("status", "DOWN", "database", "DOWN", "storage", "mongodb", "cache", "DISABLED"));
+                    .body(Map.of("status", "DOWN", "database", "DOWN", "storage", "mongodb", "cache", cacheStatus));
         }
     }
 
@@ -145,6 +152,15 @@ public class MongoManagementController {
         var principal = AdminAccess.of(request);
         management.setPassword(id, encode(input.password()), principal.actor(), principal.visibleDepartments());
         return ok();
+    }
+
+    @RequiresFunction(USER_CREDENTIALS)
+    @PostMapping("/api/admin/identity/credentials/batch")
+    Object setPasswords(@Valid @RequestBody Requests.IdentityPasswordBatch input, HttpServletRequest request) {
+        var principal = AdminAccess.allDepartments(request);
+        if (!principal.canUse(USER_MANAGE)) throw ApiException.forbidden("批量设置凭据还需要维护用户功能");
+        int updated = management.setIdentityPasswords(input.userIds(), encode(input.password()), principal.actor());
+        return Map.of("updated", updated);
     }
 
     @RequiresFunction(USER_STATUS)
@@ -292,7 +308,10 @@ public class MongoManagementController {
         var principal = AdminAccess.of(request);
         long start = System.nanoTime();
         mongo.executeCommand(new Document("ping", 1));
-        return management.systemStatus(principal.visibleDepartments(), principal.visibleApplications(), (System.nanoTime() - start) / 1_000_000);
+        var result = new java.util.LinkedHashMap<>(management.systemStatus(principal.visibleDepartments(), principal.visibleApplications(), (System.nanoTime() - start) / 1_000_000));
+        result.put("cache", cache.health());
+        result.put("rateLimit", rateLimiter.status());
+        return result;
     }
 
     @RequiresFunction(AUDIT_VIEW)

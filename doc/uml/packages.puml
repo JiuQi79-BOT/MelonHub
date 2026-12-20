@@ -24,6 +24,15 @@ package "service.ddd.domain" as D {
 }
 package "service.ddd.infrastructure" as I {}
 package "dao / cache / identity" as Shared {}
+package "mongo stores" as Mongo {
+  class MongoAuthorizationStore
+  class MongoIdentitySessionStore
+  class MongoIdentityDirectoryStore
+  class MongoManagementStore
+  class MongoApplicationKeyAuthenticator
+  class MongoCourseAuditStore
+  class MongoWebhookRepository
+}
 package "entity / repository（Spring Data）" as JPA {}
 package "dto / exception" as Boundary {}
 Entry ..> Port
@@ -36,6 +45,7 @@ A ..> Boundary
 I ..> D
 I ..> Shared
 Shared ..> JPA
+Mongo ..> Shared
 Model ..> Value
 note bottom of Port
 AuthUseCase、IdentityUseCase 等 10 个用例接口。

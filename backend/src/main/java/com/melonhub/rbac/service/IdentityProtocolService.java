@@ -277,12 +277,12 @@ public class IdentityProtocolService {
 
     @Transactional
     public Map<String, Object> writeAuditLog(String header, String applicationKey, Requests.IdentityAuditWrite body) {
-        var target = target(header, COURSE);
-        if (!"course-project-management".equals(target.applicationCode())
-                || auth.application(applicationKey).applicationId() != target.applicationId()) {
+        var target = target(header, null);
+        if (auth.application(applicationKey).applicationId() != target.applicationId()) {
             throw ApiException.forbidden("调用方与审计日志所属应用不一致");
         }
-        if (!body.objectId().startsWith("cpm-" + body.objectType() + "-")) {
+        String prefix = auditObjectPrefix(target.applicationCode());
+        if (!body.objectId().startsWith(prefix + body.objectType() + "-")) {
             throw ApiException.bad("对象标识与对象类型不一致");
         }
         var effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
@@ -344,6 +344,10 @@ public class IdentityProtocolService {
     private static boolean isUiPermission(Target target, com.melonhub.rbac.dto.AuthorizationContracts.Permission permission) {
         return COURSE.equals(target.applicationCode()) ? COURSE_UI_PERMISSIONS.contains(permission.code())
                 : permission.kind() != com.melonhub.rbac.dto.AuthorizationContracts.PermissionKind.LOGIN;
+    }
+
+    private static String auditObjectPrefix(String applicationCode) {
+        return COURSE.equals(applicationCode) ? "cpm-" : applicationCode + "-";
     }
 
     private static String token(String header) {

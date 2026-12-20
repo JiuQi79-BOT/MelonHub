@@ -52,6 +52,20 @@ public class GlobalRateLimiter {
         }
     }
 
+    public boolean enabled() { return enabled; }
+
+    public String status() {
+        if (!enabled) return "INSTANCE";
+        if (System.currentTimeMillis() < openUntil) return "GLOBAL_DEGRADED";
+        try {
+            String pong = redis.execute(connection -> connection.ping(), true);
+            return "PONG".equalsIgnoreCase(pong) ? "GLOBAL" : "GLOBAL_DEGRADED";
+        } catch (RuntimeException e) {
+            openUntil = System.currentTimeMillis() + BREAKER_MILLIS;
+            return "GLOBAL_DEGRADED";
+        }
+    }
+
     private RateLimiter fallback(String name, long limit, int windowSeconds) {
         double perSecond = limit / (double) windowSeconds;
         return fallbacks.computeIfAbsent(name + ':' + limit + ':' + windowSeconds, k -> new RateLimiter(perSecond, Math.max(1, limit)));

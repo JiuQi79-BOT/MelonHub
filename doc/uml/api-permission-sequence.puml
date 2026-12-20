@@ -12,24 +12,24 @@ skinparam sequenceParticipantBorderColor #59708C
 skinparam sequenceGroupBackgroundColor transparent
 skinparam sequenceMessageAlign left
 hide footbox
-title API 权限查询 · structured
+title API 权限查询 · MongoDB / structured
 
 hide footbox
 skinparam ParticipantPadding 12
 skinparam BoxPadding 8
 autonumber
 participant "obj: IdentityController" as C
-participant "service: StructuredIdentityService" as S
+participant "service: IdentityProtocolService" as S
 participant "tokenService: IdentityTokenService" as T
-participant "identityDao: IdentityDao" as R
+participant "store: MongoAuthorizationStore / IdentitySessionStore" as R
 activate C
-C -> S: checkApiPermission(authorization, operationId)
+C -> S: checkApiPermission(authorization, application, operationId)
 activate S
 note over S,R: 展开 authenticatedUser / authenticated；省略 Bearer 解析与哈希工具调用
-S -> T: claims = verify(token, COURSE_SYSTEM)
+S -> T: claims = verify(token, target application)
 activate T
 deactivate T
-S -> R: active = activeSession(hash, now)
+S -> R: active session and target audience
 activate R
 deactivate R
 alt 会话已失效
@@ -49,7 +49,7 @@ else 会话有效
    S --> C: ApiException (404 API_OPERATION_NOT_FOUND)
   else 操作已登记
    autonumber resume
-   S -> R: permissions = permissions(user.id(), COURSE_SYSTEM)
+   S -> R: effective permissions and API mapping for target application
    activate R
    deactivate R
    note right of S: allowed = permissions.contains(permission)

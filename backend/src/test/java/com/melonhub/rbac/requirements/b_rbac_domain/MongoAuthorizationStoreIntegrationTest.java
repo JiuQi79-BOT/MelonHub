@@ -17,6 +17,7 @@ import com.melonhub.rbac.dao.MongoAuthorizationStore;
 import com.melonhub.rbac.dao.MongoCourseAuditStore;
 import com.melonhub.rbac.dao.MongoIdentityDirectoryStore;
 import com.melonhub.rbac.dao.MongoIdentitySessionStore;
+import com.melonhub.rbac.dao.MongoManagementStore;
 import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceKind;
 import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
 import com.melonhub.rbac.entity.ApplicationApi;
@@ -34,6 +35,7 @@ import com.melonhub.rbac.service.AuthorizationService;
 import com.melonhub.rbac.service.ConsoleIdentityService;
 import com.melonhub.rbac.service.IdentityProtocolService;
 import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.WebhookUseCase;
 import com.mongodb.ConnectionString;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
@@ -52,6 +54,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.SimpleMongoClientDatabaseFactory;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import jakarta.validation.Validator;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
@@ -377,6 +380,39 @@ class MongoAuthorizationStoreIntegrationTest {
         });
         mvc.perform(read).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].actor.id").value(1)).andExpect(jsonPath("$.items[0].target").value("Fixture roster"));
+    }
+
+    @Test
+    void bulkIdentityPasswordResetUsesExternalIdsAndRevokesExistingSessions() {
+        var passwords = new BCryptPasswordEncoder(4);
+        var oldCredential = new com.melonhub.rbac.dao.IdentitySessionStore.CredentialRow(
+                1L, "operator", passwords.encode("Old-Identity-Password"));
+        String tokenHash = Credentials.hash("identity-session-for-bulk-reset");
+        transaction.executeWithoutResult(status -> {
+            sessions.upsertCredential(1L, "operator", oldCredential.passwordHash());
+            sessions.createSession(tokenHash, oldCredential, "course-project-management", Instant.now().plusSeconds(600));
+        });
+        mongo.insert(new Document("_id", 3L).append("externalId", "SG00003").append("name", "测试员工").append("enabled", true), "users");
+        var management = new MongoManagementStore(mongo, sessions, store, audits, mock(WebhookUseCase.class), mock(Validator.class));
+        String newPasswordHash = passwords.encode("New-Shared-Identity-Password");
+
+        transaction.executeWithoutResult(status -> assertThat(management.setIdentityPasswords(
+                List.of(1L, 3L), newPasswordHash, "operator")).isEqualTo(2));
+
+        assertThat(passwords.matches("New-Shared-Identity-Password",
+                sessions.credential("operator").orElseThrow().passwordHash())).isTrue();
+        assertThat(passwords.matches("New-Shared-Identity-Password",
+                sessions.credential("SG00003").orElseThrow().passwordHash())).isTrue();
+        assertThat(sessions.activeSession(tokenHash, Instant.now())).isFalse();
+        assertThat(mongo.count(org.springframework.data.mongodb.core.query.Query.query(
+                org.springframework.data.mongodb.core.query.Criteria.where("action").is("USER_IDENTITY_PASSWORDS_BULK_SET")), "auditEvents"))
+                .isEqualTo(1L);
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> management.setIdentityPasswords(
+                List.of(1L, 1L), passwords.encode("Another-Identity-Password"), "operator")))
+                .isInstanceOf(ApiException.class);
+        assertThat(mongo.count(org.springframework.data.mongodb.core.query.Query.query(
+                org.springframework.data.mongodb.core.query.Criteria.where("action").is("USER_IDENTITY_PASSWORDS_BULK_SET")), "auditEvents"))
+                .isEqualTo(1L);
     }
 
     private <T> T transactional(T service) {

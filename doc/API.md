@@ -46,6 +46,8 @@ API Key 对应的软件由服务端决定，调用方无法通过参数切换到
 
 ## 3. 业务 API
 
+`/api/v1/**` 是部门 × 软件兼容入口。响应带有 `Deprecation: true`、`Sunset: 2027-06-30T00:00:00Z` 和 successor `Link` 头，后续业务接入应迁移到统一身份和全局授权接口。该入口在 MySQL 兼容模式继续支持现有调用，MongoDB 模式保留同一 HTTP 契约。
+
 ### 3.1 接口清单
 
 | 方法 | 路径 | 请求与目的 |
@@ -205,7 +207,7 @@ POST /api/v1/access-requests
 {"status":"UP","database":"UP","cache":"UP","model":"RBAC1"}
 ```
 
-数据库可用时返回 200，数据库不可用时返回 503 且 `status` 为 `DOWN`。`cache` 为 `UP`、`RECOVERING`（Redis 刚恢复、正在完成缓存纪元推进）、`DOWN`（已回退到数据库实时校验）或 `DISABLED`；缓存降级不影响授权正确性，也不会让健康检查失败。
+数据库可用时返回 200，数据库不可用时返回 503 且 `status` 为 `DOWN`。`cache` 为 `UP`、`RECOVERING`（Redis 刚恢复、正在完成缓存纪元推进）、`DOWN`（已回退到数据库实时校验）或 `DISABLED`；缓存降级不影响授权正确性，也不会让健康检查失败。MongoDB 模式下 `CACHE_ENABLED` 默认开启，`GLOBAL_RATE_LIMIT` 默认开启，Redis 连接参数由 `REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` 和 `REDIS_DATABASE` 提供。
 
 ## 5. 管理 API
 
@@ -306,6 +308,7 @@ POST /api/v1/access-requests
 | GET | `/api/admin/users` | 分页查询；参数 `keyword`（姓名、外部标识或邮箱）、`departmentId`、`enabled`、`page`、`size`；每项含 `departmentIds` |
 | POST、PUT | `/api/admin/users[/{id}]` | `{"name":"张三","externalId":"zhangsan","email":"","departmentIds":[1,2]}`。新建时可另传 `identityPassword`，需要同时具备 `user.manage` 和 `user.credentials` |
 | PUT | `/api/admin/users/{id}/identity-password` | 请求体包含 `password`。需要 `user.credentials`，设置成功后撤销用户的统一身份会话 |
+| POST | `/api/admin/identity/credentials/batch` | `{"userIds":[1,2],"password":"..."}`；每批最多 500 个用户 ID。需要 `user.credentials`、`user.manage` 和全部部门范围。账号名设置为用户 `externalId`，凭据只保存 BCrypt 哈希，批次内旧会话立即撤销，审计只记录更新人数 |
 | POST | `/api/admin/users/import` | 批量导入，见下文；超级/平台管理员 |
 | GET | `/api/admin/users/export` | 按 `keyword`、`departmentId`、`enabled` 导出全部匹配用户，返回与列表相同的 `items/total/page/size` 结构，不限于当前页；任意管理员可读 |
 | PATCH | `/api/admin/users/{id}/status` | 需要 `user.status`，请求体为 `{"enabled":false}`。停用后上下文和统一身份会话失效 |

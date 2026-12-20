@@ -1,11 +1,19 @@
 spring:
   config:
     import: "optional:configtree:/run/secrets/"
+  data:
+    redis:
+      host: ${REDIS_HOST:melonhub-redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: 300ms
+      connect-timeout: 1s
 melonhub:
   cache:
-    enabled: false
+    enabled: ${CACHE_ENABLED:true}
   rate-limit:
-    global: false
+    global: ${GLOBAL_RATE_LIMIT:true}
 management:
   endpoint:
     health:
@@ -13,4 +21,4 @@ management:
         enabled: true
   health:
     redis:
-      enabled: false
+      enabled: ${CACHE_ENABLED:true}

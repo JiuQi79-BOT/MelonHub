@@ -107,7 +107,7 @@ export interface SystemCounts {
 }
 /** Every key is always present; the ones read from the database are null while it is unavailable. */
 export interface SystemStatus {
-  version: string; uptimeSeconds: number; javaVersion: string; cache: string; database: 'UP' | 'DOWN'; databaseLatencyMs: number
+  version: string; uptimeSeconds: number; javaVersion: string; cache: string; rateLimit?: string; database: 'UP' | 'DOWN'; databaseLatencyMs: number
   counts: SystemCounts | null
   pendingRequests: number | null; openReviews: number | null; webhookBacklog: number | null; expiringIn7Days: number | null
   audit: AuditSealState | null

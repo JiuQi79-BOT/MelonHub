@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.HandlerInterceptor;
 
 @Configuration(proxyBeanMethods = false)
 public class WebConfiguration implements WebMvcConfigurer {
@@ -31,6 +32,15 @@ public class WebConfiguration implements WebMvcConfigurer {
      */
     @Override public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(functions).addPathPatterns("/api/admin", "/api/admin/**");
+        registry.addInterceptor(new HandlerInterceptor() {
+            @Override public boolean preHandle(jakarta.servlet.http.HttpServletRequest request,
+                                                jakarta.servlet.http.HttpServletResponse response, Object handler) {
+                response.setHeader("Deprecation", "true");
+                response.setHeader("Sunset", "2027-06-30T00:00:00Z");
+                response.setHeader("Link", "</auth>; rel=\"successor-version\"");
+                return true;
+            }
+        }).addPathPatterns("/api/v1", "/api/v1/**");
     }
 
     /**
@@ -44,7 +54,7 @@ public class WebConfiguration implements WebMvcConfigurer {
                 .allowedOriginPatterns(origins)
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
-                .exposedHeaders("X-Request-Id", "Retry-After")
+                .exposedHeaders("X-Request-Id", "Retry-After", "Deprecation", "Sunset", "Link")
                 .maxAge(3600);
     }
 }

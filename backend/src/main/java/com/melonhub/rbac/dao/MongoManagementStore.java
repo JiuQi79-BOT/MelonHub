@@ -317,6 +317,25 @@ public class MongoManagementStore implements AuthorizationSubjects {
     }
 
     @Transactional
+    public int setIdentityPasswords(List<Long> userIds, String passwordHash, String actor) {
+        authorization.lockConfiguration();
+        var ids = new HashSet<>(userIds);
+        if (ids.size() != userIds.size()) throw ApiException.bad("用户 ID 不能重复");
+        List<Document> users = mongo.find(query(where("_id").in(ids)).with(Sort.by("_id")), Document.class, USERS);
+        if (users.size() != ids.size()) throw ApiException.missing("部分用户不存在");
+        List<Long> orderedIds = users.stream().map(MongoManagementStore::id).toList();
+        if (!lockUsers(orderedIds).containsAll(orderedIds)) throw ApiException.conflict("用户资料已更改，请重试");
+        for (Document user : users) {
+            long userId = id(user);
+            identities.upsertCredential(userId, user.getString("externalId"), passwordHash);
+            identities.revokeUserSessions(userId);
+        }
+        audit.audit(actor, "USER_IDENTITY_PASSWORDS_BULK_SET", "统一身份用户", null, null,
+                "更新账号数 " + users.size());
+        return users.size();
+    }
+
+    @Transactional
     public long saveDepartment(Long id, Requests.Department input, String actor) {
         authorization.lockConfiguration();
         long target = id == null ? next(DEPARTMENTS) : id;

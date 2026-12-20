@@ -1,6 +1,6 @@
 # MelonHub 后端 UML 与代码导读
 
-代码基线为当前 RBAC1 实现提交 `99dfa84`。后端启动时用 `melonhub.backend-strategy=structured|ddd` 选择实现，默认 `structured`。两种策略共享控制器、用例接口和数据库结构。本页选择同一组 API 对照两种设计，便于从图定位到代码。
+代码基线为当前实现提交 `9db1247`。后端按 `MELONHUB_STORAGE=mysql|mongodb` 选择存储。MySQL 模式再用 `melonhub.backend-strategy=structured|ddd` 选择实现，MongoDB 模式由 `MongoServerConfiguration` 装配统一身份、全局授权、API 目录和审计存储。本页同时标注两条路径。
 
 ## 1. 包依赖
 
@@ -114,7 +114,11 @@
 
 [DddRbacService.roleParents](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/DddRbacService.java) 通过 [RbacRepositoryPort](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/repository/RbacRepositoryPort.java) 访问继承关系。当前 DDD 代码把角色层级校验和事务编排放在应用服务，端口适配器委托 `RbacDao`；权限闭包在权限上下文仓储读取路径中展开。图中没有虚构独立的领域聚合。
 
-## 5. 重新生成
+## 5. MongoDB 存储层
+
+MongoDB 模式由 `MongoServerConfiguration` 装配 `MongoAuthorizationStore`、`MongoIdentitySessionStore`、`MongoIdentityDirectoryStore`、`MongoManagementStore`、`MongoApplicationKeyAuthenticator`、`MongoCourseAuditStore` 和 `MongoWebhookRepository`。这些 Store 以 `MongoTemplate` 读写集合，不经过 JPA 仓库。`MongoTransactionManager` 为配置锁、凭据会话、授权写入和审计封存提供副本集事务，`ReadConcern.SNAPSHOT` 让同一事务读取一致快照，`WriteConcern.MAJORITY` 保证提交得到多数副本确认。初始化方法创建编码唯一索引、用户和应用查询索引，以及会话 TTL 索引。Redis 只保存可重建的权限缓存、纪元和限流窗口，故障时由 `PermissionCache` 和 `GlobalRateLimiter` 回退实时判定。
+
+## 6. 重新生成
 
 十三份 `.puml` 是图源，每份同时输出 PNG 与 SVG。安装 Java 并准备 PlantUML JAR 后，在仓库根目录执行：
 

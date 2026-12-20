@@ -50,6 +50,10 @@ onMounted(load)
           <a-descriptions-item label="权限缓存">
             <a-badge :status="cacheStatus[data.cache]?.badge ?? 'default'" :text="cacheStatus[data.cache]?.text ?? data.cache" />
           </a-descriptions-item>
+          <a-descriptions-item label="全局限流">
+            <a-badge :status="data.rateLimit === 'GLOBAL' ? 'success' : data.rateLimit === 'GLOBAL_DEGRADED' ? 'warning' : 'default'"
+                     :text="data.rateLimit === 'GLOBAL' ? '全局模式' : data.rateLimit === 'GLOBAL_DEGRADED' ? '全局配置，Redis 降级' : data.rateLimit ?? '—'" />
+          </a-descriptions-item>
           <a-descriptions-item label="有效权限上下文">{{ data.counts?.activeContexts ?? '—' }}</a-descriptions-item>
         </a-descriptions>
       </a-card>

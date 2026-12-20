@@ -61,6 +61,8 @@ public final class Requests {
         public User profile() { return new User(name, externalId, email, departmentIds); }
     }
     public record IdentityPassword(@NotBlank @Size(min=8,max=72) String password) {}
+    public record IdentityPasswordBatch(@NotNull @Size(min=1,max=500) List<@NotNull @Positive Long> userIds,
+                                        @NotBlank @Size(min=8,max=72) String password) {}
     public record Role(@NotBlank @Size(max=100) String name, @NotBlank @Pattern(regexp=DOMAIN_CODE) String code, @Size(max=500) String description) {}
     public record Permission(@NotBlank @Size(max=100) String name, @NotBlank @Pattern(regexp=DOMAIN_CODE) String code,
                              @NotBlank @Size(max=100) String resource, @NotBlank @Size(max=64) String action) {}
@@ -150,9 +152,9 @@ public final class Requests {
                                 @NotNull @Size(min=1,max=20) List<@NotBlank @Size(max=128) String> systems) {}
 
     public record IdentityAuditWrite(@NotBlank @Pattern(regexp="[0-9a-fA-F-]{36}") String requestId,
-                                     @NotBlank @Pattern(regexp="score_changed|group_changed|milestone_changed|roster_changed") String type,
-                                     @NotBlank @Pattern(regexp="term|course|class|group|milestone|student|teacher|submission|oral_record") String objectType,
-                                     @NotBlank @Pattern(regexp="^cpm-(term|course|class|group|milestone|student|teacher|submission|oral_record)-[0-9]+$") String objectId,
+                                     @NotBlank @Pattern(regexp="[a-zA-Z][a-zA-Z0-9_.-]{0,63}") String type,
+                                     @NotBlank @Pattern(regexp="[a-zA-Z][a-zA-Z0-9_.-]{0,63}") String objectType,
+                                     @NotBlank @Pattern(regexp="[a-zA-Z0-9_.:-]{1,200}") String objectId,
                                      @NotBlank @Size(max=500) String target,
                                      @Positive Long departmentId,
                                      java.util.Map<String, Object> before, java.util.Map<String, Object> after) {}

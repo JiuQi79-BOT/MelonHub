@@ -1,8 +1,8 @@
 # MelonHub 统一权限平台 · 需求文档 v2.0
 
 > 术语含义一律以根目录 [CONTEXT.md](../CONTEXT.md) 为准。  
-> 编写原则：本文件中的 R1–R34 记录当前部署模型及其测试追踪。统一身份、跨应用全局角色和权限树的下一版目标见 [统一授权改造基线](统一身份与授权模型改造基线.md)。目标项尚未实现前，不用当前代码差异覆盖目标，也不把目标描述成现有能力。
-> 需求与现有测试代码按本文件编号 `R1–R34` 建立可定位的对照（见第 5 节）。
+> 编写原则：R1–R34 保留为历史索引。当前 MongoDB 运行模型的可执行原子需求使用 `R06.1` 这类子编号，MySQL 兼容路径在矩阵中单独标注。
+> 需求与现有测试代码按本文件编号建立可定位的对照（见第 5 节及 [需求追踪矩阵](需求追踪矩阵.md)）。
 
 ---
 
@@ -63,6 +63,47 @@
 ---
 
 ## 3. 功能需求与验收标准
+
+## 3A. 原子需求索引
+
+以下编号把原有粗粒度需求拆到可独立请求和断言的动作。参与者、前置条件、输入、正常结果、拒绝条件、数据变化、外部效果和测试入口见 [需求追踪矩阵](需求追踪矩阵.md)。
+
+| 编号 | 原子动作 | 入口 |
+| --- | --- | --- |
+| R01.1 | 新增部门 | `POST /api/admin/departments` |
+| R01.2 | 修改部门 | `PUT /api/admin/departments/{id}` |
+| R01.3 | 删除无依赖部门 | `DELETE /api/admin/departments/{id}` |
+| R01.4 | 删除有依赖部门并拒绝 | `DELETE /api/admin/departments/{id}` |
+| R02.1 | 新增用户及组织成员关系 | `POST /api/admin/users` |
+| R02.2 | 修改外部标识并撤销会话 | `PUT /api/admin/users/{id}` |
+| R02.3 | 批量导入用户 | `POST /api/admin/users/import` |
+| R03.1 | 新增应用 | `POST /api/admin/applications` |
+| R03.2 | 修改应用资料 | `PUT /api/admin/applications/{id}` |
+| R03.3 | 停用应用并失效密钥 | `PATCH /api/admin/applications/{id}/status` |
+| R03.4 | 删除有依赖应用并拒绝 | `DELETE /api/admin/applications/{id}` |
+| R04.1 | 新增、吊销和轮换 API Key | `/api/admin/applications/{id}/keys` |
+| R06.1 | 新增角色 | `POST /api/admin/authorization/roles` |
+| R06.2 | 修改角色资料 | `PUT /api/admin/authorization/roles/{id}` |
+| R06.3 | 删除未引用角色 | `DELETE /api/admin/authorization/roles/{id}` |
+| R06.4 | 启停角色 | `PATCH /api/admin/authorization/roles/{id}/status` |
+| R06.5 | 配置角色权限 | `PUT /api/admin/authorization/roles/{id}/permissions` |
+| R06.6 | 配置角色继承 | `PUT /api/admin/authorization/roles/{id}/parents` |
+| R07.1 | 替换单个用户角色 | `PUT /api/admin/authorization/users/{user}/roles` |
+| R07.2 | 批量追加角色 | `POST /api/admin/authorization/role-grants/batch` |
+| R07.3 | 设置逐角色有效期 | `PUT /api/admin/authorization/users/{user}/roles` |
+| R08.1 | 导出单部门清单 | `GET /api/admin/authorization/manifests` |
+| R08.2 | 导入权限清单 | `POST /api/admin/authorization/manifests/import` |
+| R08.3 | 复制部门配置 | `POST /api/admin/authorization/domains/copy` |
+| R09.1 | 签发权限上下文 | `POST /api/v1/contexts` |
+| R10.1 | 查询有效权限 | `GET /api/v1/contexts/effective` |
+| R10.2 | 批量校验权限 | `POST /api/v1/contexts/check` |
+| R12.1 | 提交角色申请 | `POST /api/v1/global-access-requests` |
+| R12.2 | 批准或驳回申请 | `/api/admin/authorization/governance` |
+| R13.1 | 发起权限复核 | `POST /api/admin/authorization/reviews` |
+| R13.2 | 关闭复核并按 grantId 回收 | `POST /api/admin/authorization/reviews/{id}/close` |
+| R21.1 | 统一身份按应用登录 | `POST /auth/login` |
+| R21.2 | 读取目标应用 `/auth/me` | `GET /auth/me` |
+| R21.3 | 查询应用 API 权限映射 | `GET /auth/api-permissions/{operationId}` |
 
 ### A. 组织、用户与接入软件
 
