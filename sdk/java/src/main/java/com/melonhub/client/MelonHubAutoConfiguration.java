@@ -11,9 +11,9 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.time.Duration;
 
-/** 配置 melonhub.client.api-key 后自动装配客户端、授权门面与权限拦截器。 */
+/** 配置 melonhub.client.application 后自动装配客户端、授权门面与权限拦截器。 */
 @AutoConfiguration
-@ConditionalOnProperty("melonhub.client.api-key")
+@ConditionalOnProperty("melonhub.client.application")
 @EnableConfigurationProperties(MelonHubClientProperties.class)
 public class MelonHubAutoConfiguration {
 
@@ -29,8 +29,8 @@ public class MelonHubAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public MelonHubAuthorizer melonHubAuthorizer(MelonHubClient client) {
-        return new MelonHubAuthorizer(client);
+    public MelonHubAuthorizer melonHubAuthorizer(MelonHubClient client, MelonHubClientProperties properties) {
+        return new MelonHubAuthorizer(client, properties.getApplication());
     }
 
     @Configuration(proxyBeanMethods=false)
@@ -38,9 +38,8 @@ public class MelonHubAutoConfiguration {
     static class MvcConfiguration {
         @Bean
         @ConditionalOnMissingBean
-        MelonHubPermissionInterceptor melonHubPermissionInterceptor(MelonHubAuthorizer authorizer,
-                                                                    MelonHubClientProperties properties) {
-            return new MelonHubPermissionInterceptor(authorizer, properties.getUserHeader(), properties.getDepartmentHeader());
+        MelonHubPermissionInterceptor melonHubPermissionInterceptor(MelonHubAuthorizer authorizer) {
+            return new MelonHubPermissionInterceptor(authorizer);
         }
 
         @Bean
