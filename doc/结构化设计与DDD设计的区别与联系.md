@@ -8,7 +8,7 @@
 
 结构化版本由 StructuredConstraintService.evaluate 收集规则，调用同一事务脚本中的过程，返回统一结果。
 
-[StructuredConstraintService.java 第 104 行](../backend/src/main/java/com/melonhub/rbac/service/structured/constraint/StructuredConstraintService.java#L104)
+[StructuredConstraintService.java 第 94 行](../backend/src/main/java/com/melonhub/rbac/service/structured/constraint/StructuredConstraintService.java#L94)
 
 ```java
         return new ConstraintResult(rules, checkConstraints(rules, projected));
@@ -16,7 +16,7 @@
 
 DDD 版本从应用层交出规则快照和计算变更后集合的函数。领域服务选择承担判断的聚合，用户、角色分别处理自己的不变量。
 
-[DddConstraintService.java 第 104 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/constraint/DddConstraintService.java#L104)
+[DddConstraintService.java 第 94 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/constraint/DddConstraintService.java#L94)
 
 ```java
         return new ConstraintResult(rules, new com.melonhub.rbac.service.ddd.domain.collaboration.Rbac2DomainService()
@@ -36,7 +36,7 @@ FullPower 的 User 自行通过依赖获取规则及校验器。调用方要理�
 
 单条共现判断只需要两个集合成员测试。复杂度集中在先合并增删、筛除无关范围、选择用户或角色。结构化实现扫描规则并逐项收集违规，DDD 让 Rbac2DomainService.check 选择聚合，FullPower 由携带仓储依赖的业务对象继续协作。
 
-[StructuredConstraintService.java 第 116 行](../backend/src/main/java/com/melonhub/rbac/service/structured/constraint/StructuredConstraintService.java#L116)
+[StructuredConstraintService.java 第 106 行](../backend/src/main/java/com/melonhub/rbac/service/structured/constraint/StructuredConstraintService.java#L106)
 
 ```java
             checker.validate(rule, projected.apply(rule)).ifPresent(violations::add);
@@ -50,7 +50,7 @@ FullPower 的 User 自行通过依赖获取规则及校验器。调用方要理�
                 : new RoleAggregate(rules, projected).checkConstraints(checkers);
 ```
 
-[ConstraintCatalogService.java 第 106 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/application/constraint/ConstraintCatalogService.java#L106)
+[ConstraintCatalogService.java 第 97 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/application/constraint/ConstraintCatalogService.java#L97)
 
 ```java
         return scope == ConstraintScope.USER_ROLE
@@ -133,7 +133,7 @@ FullPower 的 User 自行通过依赖获取规则及校验器。调用方要理�
 
 下面从 HTTP 契约同时验证“单独授予失败”和“整组授予成功”。同一测试类随启动配置跑三遍，能发现请求解析、权限、事务与持久化的差异。
 
-[GlobalAuthorizationIntegrationTest.java 第 743 行](../backend/src/test/java/com/melonhub/rbac/requirements/b_rbac_domain/GlobalAuthorizationIntegrationTest.java#L743)
+[GlobalAuthorizationIntegrationTest.java 第 744 行](../backend/src/test/java/com/melonhub/rbac/requirements/b_rbac_domain/GlobalAuthorizationIntegrationTest.java#L744)
 
 ```java
     void simultaneousCompanionsAndRemovalUseFinalSet() throws Exception {
@@ -186,9 +186,9 @@ import com.melonhub.rbac.service.fullpower.domain.repository.AuthorizationStore;
 
 | 策略 | 文件 | 物理行 | 查找变更的起点 |
 |---|---:|---:|---|
-| structured | 22 | 5389 | 事务脚本和过程 |
-| ddd | 79 | 10078 | 应用服务、聚合和适配器 |
-| fullpower | 101 | 11808 | 入口、目录、领域对象和仓储 |
+| structured | 21 | 3963 | 事务脚本和过程 |
+| ddd | 67 | 7114 | 应用服务、聚合和适配器 |
+| fullpower | 88 | 8515 | 入口、目录、领域对象和仓储 |
 
 以保存角色为例，FullPower 多出独立的转发入口和持有仓储的构造过程。结构化和 DDD 在应用服务内安排保存。没有实现第四套后端，无法给函数式设计提供可比行数。
 
@@ -278,7 +278,7 @@ public record UserAggregate(List<ConstraintDefinition> rules,
         return Map.of("created", created, "updated", updated, "unchanged", unchanged, "total", input.grants().size());
 ```
 
-[DddConstraintService.java 第 103 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/constraint/DddConstraintService.java#L103)
+[DddConstraintService.java 第 93 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/constraint/DddConstraintService.java#L93)
 
 ```java
         List<ConstraintDefinition> rules = repository.all().stream().filter(applies).toList();

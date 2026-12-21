@@ -4,7 +4,7 @@ skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
 skinparam classBackgroundColor #F5F8FC
 skinparam classBorderColor #59708C
-title MelonHub 统一身份与 RBAC2 领域模型
+title MelonHub · 全局 RBAC2、应用权限和组织数据范围
 left to right direction
 
 package "Identity and organization" {
@@ -12,6 +12,7 @@ package "Identity and organization" {
     +id
     +externalId
     +nameIndex
+    +securityVersion
     +signature
     +enabled
   }
@@ -87,7 +88,7 @@ package "Application permissions and API catalog" {
     MySQL tables
     application_permissions,
     application_api_permissions,
-    permissions, role_permissions
+    global_role_permissions
   end note
   note right of ApplicationApi
     MySQL tables
@@ -105,6 +106,7 @@ package "Global roles and authorization" {
     +id
     +code
     +permissionIds
+    +parentIds
     +enabled
   }
   class GlobalRoleGrant <<Entity>> {
@@ -131,10 +133,7 @@ package "Global roles and authorization" {
     MySQL tables
     global_roles, global_role_grants,
     global_role_inheritances, global_role_permissions,
-    role_permission_seals,
-    roles, role_inheritances, user_roles,
-    role_migration_archive, permission_migration_archive,
-    permission_merge_archive
+    role_permission_seals
   end note
   note right of RbacConstraint
     MySQL table
@@ -142,45 +141,19 @@ package "Global roles and authorization" {
   end note
 }
 
-package "Context and governance" {
-  class PermissionContext <<Aggregate Root>> {
-    +user
-    +applicationId
-    +contextVersion
-    +expiresAt
-  }
-  class ContextRole <<Entity>> {
-    +context
-    +role
-  }
-  class AccessRequest <<Aggregate Root>> {
-    +user
-    +status
-  }
-  class AccessReview <<Aggregate Root>> {
-    +status
-    +dueAt
-  }
-  class AccessReviewItem <<Entity>> {
-    +user
-    +role
+package "Global authorization governance" {
+  class GlobalRoleGovernance <<Aggregate Root>> {
+    +userId
+    +roleId
     +grantId
+    +applicationIds
+    +status
+    +openSlot
   }
-  User "1" -- "0..*" PermissionContext
-  Application "1" -- "0..*" PermissionContext
-  PermissionContext "1" -- "0..*" ContextRole
-  AccessReview "1" -- "0..*" AccessReviewItem
-  note right of PermissionContext
+  GlobalRoleGovernance ..> GlobalRoleGrant : grantId
+  GlobalRoleGovernance ..> Application : affected applications
+  note right of GlobalRoleGovernance
     MySQL tables
-    permission_contexts, context_roles
-  end note
-  note right of AccessRequest
-    MySQL table
-    access_requests
-  end note
-  note right of AccessReview
-    MySQL tables
-    access_reviews, access_review_items,
     global_role_governance, global_role_governance_applications
   end note
 }
@@ -273,7 +246,6 @@ note bottom of StructuredConstraintRepository
   用户与角色 · users、global_role_grants
   角色与权限 · global_roles、global_role_permissions
   封签和约束 · role_permission_seals、rbac_constraints
-  隔离域 · user_roles、role_permissions（逐行签名）
 end note
 class ConstraintContext <<record>>
 class ConstraintDefinition <<record>>
@@ -303,7 +275,6 @@ note bottom of DddConstraintRepository
   用户与角色 · users、global_role_grants
   角色与权限 · global_roles、global_role_permissions
   封签和约束 · role_permission_seals、rbac_constraints
-  隔离域 · user_roles、role_permissions（逐行签名）
 end note
 class Rbac2DomainService {
   +check()
@@ -344,7 +315,6 @@ note bottom of FullPowerConstraintRepository
   用户与角色 · users、global_role_grants
   角色与权限 · global_roles、global_role_permissions
   封签和约束 · role_permission_seals、rbac_constraints
-  隔离域 · user_roles、role_permissions（逐行签名）
 end note
 class ConstraintDependencies <<record>> {
   +repository

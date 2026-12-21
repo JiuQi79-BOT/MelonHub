@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MelonHub 统一身份与分级管理员 API
-  version: 1.1.0
+  version: 2.0.0
   description: 统一身份联调接口及分级管理员验收接口。完整控制台与业务接口见仓库 doc/API.md。
 servers:
   - url: http://127.0.0.1:8080
@@ -39,6 +39,8 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
   /auth/me:
     get:
+      parameters:
+        - { $ref: '#/components/parameters/TargetApplication' }
       operationId: getIdentity
       tags: [统一身份与权限]
       summary: 当前用户、角色与权限
@@ -51,7 +53,7 @@ paths:
       operationId: queryIdentityAuditLogs
       tags: [统一身份与权限]
       summary: 查询课程业务日志
-      description: 全局模式要求有效的 AV API 映射和单独配置的审计部门范围。只返回该范围内的课程业务事件，按时间从新到旧排序。旧模式按原部门授权查询。
+      description: 要求有效的 AV API 映射和单独配置的审计部门范围。只返回该范围内的课程业务事件，按时间从新到旧排序。
       parameters:
         - { name: actor, in: query, description: 操作人姓名或工号, schema: { type: string } }
         - { name: actorId, in: query, description: 已关联操作人的用户主键, schema: { type: integer, minimum: 1 } }
@@ -111,6 +113,7 @@ paths:
       summary: 校验前端权限
       description: 权限码使用课程前端的 MCO、MTR、MTE、MLG 菜单码及 MCOR、MCOE 等按钮码。响应只返回 allowed。
       parameters:
+        - { $ref: '#/components/parameters/TargetApplication' }
         - { name: permission, in: path, required: true, schema: { type: string, minLength: 1 } }
       responses:
         '200': { headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }, description: 校验结果, content: { application/json: { schema: { $ref: '#/components/schemas/Allowed' } } } }
@@ -123,6 +126,7 @@ paths:
       summary: 校验后端 API 权限码
       description: operationId 路径值是课程系统 AuthorityCodes 权限码，例如 CV、CR、CE。响应返回传入权限码与 allowed。
       parameters:
+        - { $ref: '#/components/parameters/TargetApplication' }
         - { name: operationId, in: path, required: true, description: AuthorityCodes 权限码, schema: { type: string, minLength: 1, maxLength: 100 } }
       responses:
         '200': { headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }, description: 校验结果, content: { application/json: { schema: { $ref: '#/components/schemas/ApiAllowed' } } } }
@@ -131,10 +135,12 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
   /auth/api-permissions:
     get:
+      parameters:
+        - { $ref: '#/components/parameters/TargetApplication' }
       operationId: listApiAuthorities
       tags: [统一身份与权限]
       summary: 获取当前用户全部后端 API 调用权限
-      description: 返回当前受众系统中授予该用户且映射到已启用 API 的 AuthorityCodes 权限码。此集合用于后端强校验，不是前端菜单权限。
+      description: 返回当前受众系统中授予该用户且映射到已启用 API 的 AuthorityCodes 权限码。此集合用于后端操作校验，前端菜单单独读取。
       responses:
         '200':
           description: AuthorityCodes 权限码列表
@@ -148,8 +154,9 @@ paths:
       operationId: listIdentityDepartments
       tags: [统一身份与权限]
       summary: 查询部门
-      description: 全局模式要求目标应用的 ORG_VIEW。默认页码为 1，每页 20 条。页码小于 1 时按 1 处理，每页条数限制在 1 到 100。
+      description: 要求目标应用的 ORG_VIEW。默认页码为 1，每页 20 条。页码小于 1 时按 1 处理，每页条数限制在 1 到 100。
       parameters:
+        - { $ref: '#/components/parameters/TargetApplication' }
         - { name: keyword, in: query, schema: { type: string } }
         - { name: parentId, in: query, schema: { type: integer, format: int64, minimum: 1 } }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -164,8 +171,9 @@ paths:
       operationId: listIdentityDepartmentUsers
       tags: [统一身份与权限]
       summary: 查询部门用户
-      description: 全局模式要求目标应用的 ORG_VIEW。部门参数仅筛选目录，读取不改变功能权限。默认页码为 1，每页 20 条。
+      description: 要求目标应用的 ORG_VIEW。部门参数仅筛选目录，读取不改变功能权限。默认页码为 1，每页 20 条。
       parameters:
+        - { $ref: '#/components/parameters/TargetApplication' }
         - { name: departmentId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
         - { name: keyword, in: query, schema: { type: string } }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -182,6 +190,7 @@ paths:
       tags: [统一身份与权限]
       summary: 查询统一身份用户
       parameters:
+        - { $ref: '#/components/parameters/TargetApplication' }
         - { name: userId, in: path, required: true, schema: { type: string } }
       responses:
         '200': { headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' } }, description: 用户资料, content: { application/json: { schema: { $ref: '#/components/schemas/IdentityUser' } } } }
@@ -412,6 +421,12 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
 components:
   parameters:
+    TargetApplication:
+      name: X-MelonHub-Application
+      in: header
+      description: 目标应用编码。单一受众可以省略，多个受众时必填，值必须为当前令牌的受众之一。
+      required: false
+      schema: { type: string }
     AdminAccountId:
       name: id
       in: path

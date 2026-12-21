@@ -1,52 +1,37 @@
 @startuml
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
-skinparam defaultFontSize 13
 skinparam classAttributeIconSize 0
-skinparam backgroundColor white
-skinparam ArrowColor #41546B
-skinparam classBackgroundColor #F5F8FC
-skinparam classBorderColor #59708C
-skinparam sequenceParticipantBackgroundColor #EEF3F9
-skinparam sequenceParticipantBorderColor #59708C
-skinparam sequenceGroupBackgroundColor transparent
-skinparam sequenceMessageAlign left
-title API 权限查询 · structured 类图（相关成员）
-left to right direction
-class "IdentityController" as C {
- - identityService: IdentityUseCase
- --
- + apiPermission(authorization, operationId): Map
+skinparam classBackgroundColor #F1F6FC
+skinparam classBorderColor #407094
+skinparam ArrowColor #407094
+title 统一身份 API 权限查询 · structured
+class IdentityController {
+  apiPermission()
 }
-interface "IdentityUseCase" as U <<interface>> {
- + checkApiPermission(authorization, operationId): Map
+interface IdentityProtocolUseCase {
+  checkApiPermission()
 }
-class "StructuredIdentityService" as S {
- - identityDao: IdentityDao
- - tokenService: IdentityTokenService
- - {static} API_PERMISSION_CODES: Map
- --
- + checkApiPermission(authorization, operationId): Map
- - authenticatedUser(authorization): UserRow
- - authenticated(authorization): Claims
+class StructuredIdentityProtocolService {
+  checkApiPermission()
+  target()
 }
-class "IdentityDao" as R {
- --
- + activeSession(hash, now): boolean
- + userByExternalId(externalId): Optional
- + permissions(userId, system): List
+interface ApiCatalogUseCase {
+  decideAuthorityCode()
 }
-class "IdentityTokenService" as T {
- --
- + verify(token, audience): Claims
+class StructuredApiCatalogService {
+  decideAuthorityCode()
+  effectiveIds()
+  allows()
 }
-C -right-> U : identityService
-S .up.|> U
-C -[hidden]right- S
-S -right-> R : identityDao
-S -down-> T : tokenService
-legend bottom
-过程内部完成认证、操作映射、权限包含判断。
-事务由 checkApiPermission 的只读事务边界管理。
-endlegend
+interface AuthorizationUseCase {
+  effectivePermissions()
+}
+IdentityController --> IdentityProtocolUseCase
+IdentityProtocolUseCase <|.. StructuredIdentityProtocolService
+StructuredIdentityProtocolService --> IdentityTokenService
+StructuredIdentityProtocolService --> ApiCatalogUseCase
+ApiCatalogUseCase <|.. StructuredApiCatalogService
+StructuredApiCatalogService --> AuthorizationUseCase
+AuthorizationUseCase <|.. StructuredAuthorizationService
 @enduml

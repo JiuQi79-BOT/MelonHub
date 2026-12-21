@@ -69,7 +69,7 @@ Shared ..> JPA
 Logging ..> Port
 Model ..> Value
 note bottom of Port
-16 个同步用例接口，按业务子包组织。
+15 个同步用例接口，按业务子包组织。
 另有 FullPower 专用 ReactiveIdentityUseCase。
 实现关系在类图中展开；包之间画编译期依赖。
 end note

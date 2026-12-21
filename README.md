@@ -1,27 +1,22 @@
-# MelonHub 统一权限平台
+# MelonHub 统一身份与权限平台
 
-企业内部统一权限服务，为 20 多个业务软件提供角色、权限配置和在线授权判断。按 **部门 × 软件** 隔离，支持 RBAC2 的基数、互斥、共现约束以及角色层级。用户通过角色获得权限，角色可继承同域父角色的权限，禁止循环继承和跨域继承。
+MelonHub 以 **全局 RBAC2** 管理用户能执行的功能。用户在平台上只需授予一次全局角色，同一角色可以包含多个应用的权限。部门只管理组织关系和数据范围。调岗、加入新部门或退出最后一个部门都不改变角色和登录状态。
 
-后端使用 Spring Boot 3.5，业务数据使用 MySQL、Spring Data JPA 和 Flyway，Redis 可作为权限缓存。MongoDB 仅用于独立的运行日志存储。前端使用 Vue 3、TypeScript 和 Ant Design Vue 4，业务侧提供 Java SDK。
+![全局授权模型](doc/uml/domain-model.svg)
 
-验收使用服务器上的 Docker Swarm。浏览器访问服务器 `5174` 即可使用 MelonHub，服务器后端和数据库负责处理请求。当前部署版本、端口与核验方法见 [Docker Swarm 部署](deploy/README.md) 和 [验证记录](doc/验证记录.md)。
+## 当前版本 V41
 
-选择 `MELONHUB_BACKEND_STRATEGY=structured|ddd|fullpower` 启动其中一套后端。三套均使用 Spring Security BCrypt、AES-GCM 姓名与电话保护、HMAC-SHA256 签名、MongoDB 日志和 Redis 读缓存。FullPower 另用 WebFlux 和 R2DBC 提供五条高频身份接口。入口与后端的策略值需要一致。
+| 能力 | 实现 |
+|---|---|
+| 授权与约束 | 用户与角色、角色与权限均支持基数、互斥、有向共现。全局角色可继承，按应用解析权限树和 API 目录 |
+| 安全 | Spring Security BCrypt 校验口令，AES-GCM 保护姓名和电话，HMAC-SHA256 验证用户及两类授权关系 |
+| 数据与日志 | MySQL、Spring Data JPA 与 Flyway 管理业务数据，Spring Data MongoDB 保存月度运行日志。Spring Cache 与 Redis 加速热读 |
+| 三套后端 | `MELONHUB_BACKEND_STRATEGY=structured`、`ddd` 或 `fullpower`。三套通过 Spring MVC 提供相同业务契约。FullPower 另有 WebFlux 和 Spring Data R2DBC 身份入口 |
+| 控制台与接入 | Vue 3、TypeScript、Ant Design Vue，统一控制台登录。Java SDK 2 直接使用用户访问令牌和目标应用 |
 
-**从旧库升级**请先阅读[安全迁移与恢复](deploy/README.md)。在副本演练并做好停写备份，准备稳定的 AES、HMAC 密钥后再执行 V37 至 V40。旧程序无法直接读取新密文。
+**已有库升级** 请先看[部署与回退](deploy/README.md)。V41 将移除旧授权存储。迁移会在发现待退役数据或部门规则时停止，禁止清表绕过。用副本完成核对，停写和备份后再切换。旧应用包和 V41 数据库不能混用。
 
-## 主要能力
-
-- **在线授权**：业务后端用 API Key 为已认证用户创建权限上下文，每次操作前批量校验权限编码；Redis 缓存加速，授权变更即时失效，Redis 故障时自动回退 MySQL。
-- **授权治理**：角色分配可设有效期并自动到期；员工经业务系统申请角色，管理员在审批中心批准或驳回；定期权限复核，关闭时回收标记的授权；即将到期列表与权限反查。
-- **变更通知**：每个软件可登记 Webhook，授权变更以事务外盒方式异步推送，带 HMAC-SHA256 签名、退避重试和投递记录。
-- **批量与迁移**：按部门跨页选人、一次追加多个角色并个别调整；用户批量导入（部分成功、逐行报错）；普通列表 CSV 导出；按软件导出、导入权限清单；跨部门复制授权配置。
-- **高峰保护**：校验路径不加锁；按软件限流（默认每秒 1000 次，可按软件单独设置），经 Redis 跨实例共享额度，Redis 不可用时回退实例内限流；连接池与锁等待快速失败并返回 `Retry-After`。
-- **企业控制台**：15 个页面，涵盖组织与软件、授权管理、审批与复核、权限诊断、审计、系统状态、管理员账号和接入指南；明暗主题、全局搜索（Ctrl/⌘+K）、分页搜索与审计导出。
-- **分级管理与登录安全**：超级管理员、平台管理员、软件管理员（只管被授权的软件）、审计员；登录锁定、空闲超时、可选 TOTP 两步验证。
-- **密钥管理**：每个软件可有多个 API Key，支持有效期、单独吊销、不停机轮换和紧急轮换。
-- **审计**：记录变更详情与来源 IP，审计记录封存为 SHA-256 哈希链，可在控制台校验。
-- **可运维**：健康检查区分数据库与缓存状态，`127.0.0.1:8081` 提供 Prometheus 指标，过期数据、到期授权、Webhook 记录和审计自动清理。
+**接入变更** 管理端统一使用 `/api/admin/authorization`。业务端从 `/auth/login` 获取令牌，按应用读取身份及权限，取消按部门切换的授权流程。SDK 1.x 客户端需要接入 [SDK 2](sdk/java/README.md)。课程应用保留原身份、权限编码和接口目录。
 
 ## 文档
 
@@ -34,7 +29,7 @@
 - [架构说明](doc/ARCHITECTURE.md)：权限模型、缓存失效协议、授权治理、高峰保护、信任边界。
 - [验证记录](doc/验证记录.md)：测试、端到端、双实例、浏览器检查以及历史压测与故障演练结果。
 - [Java SDK 说明](sdk/java/README.md)：业务后端接入客户端、Spring Boot 注解与 Webhook 验签。
-- [统一身份联调说明](doc/统一身份联调.md)：课程管理系统 9 个统一身份接口、CORS、联调用户和权限初始化。
+- [统一身份联调说明](doc/统一身份联调.md)：课程登录、组织目录、审计范围及安全初始化。
 - [需求与验收对照](doc/需求与验收对照.md)
 - [统一身份与授权模型改造基线](doc/统一身份与授权模型改造基线.md)
 - [答辩整改逐项验收记录](doc/答辩整改验收记录.md)
@@ -67,7 +62,7 @@
 ## 数据库
 
 - 正式库 `melonhub_rbac`，独立测试库 `melonhub_rbac_test`，`utf8mb4` / `utf8mb4_unicode_ci`，连接强制 TLS。
-- 表结构由 Flyway 管理：V1 为基础 RBAC、上下文、管理员和审计；V2 增加管理员角色、多 API Key、审计详情与查询索引；V3 增加角色分配有效期、软件限额、角色申请、权限复核、Webhook 与投递队列、管理员两步验证和审计哈希链；V4、V5 补齐封存顺序与锚点、治理历史快照、分配标识和会话凭据版本；V6–V14 完成旧库兼容、管理员功能、管理员树、统一身份和管理员数字主键迁移；V15、V16 补齐角色权限与用户角色的隔离域复合外键；V17 增加同域角色继承关系。
+- 现行版本为 V41。V1–V40 是历史升级路径，V41 检查并移除旧表和当前部门字段，迁移控制台功能码。
 - 不重新初始化已有 MySQL，不执行实验初始化 SQL，不修改其他应用的数据；`SEED_DEMO=false`，空库通过控制台创建数据。
 - 启动保护在 Flyway 前核对所选主机、端口、固定库名和 TLS，错误配置直接停止，不自动切换环境；`local` 只允许回环地址。
 - 选择 `cloud` 时连接已有华为云 Swarm 中的 MySQL 9.2.0，字段见 `.env.example` 的 `CLOUD_DB_*`、`SWARM_*`；`./scripts/check-cloud-database.ps1` 只读检查云端。
@@ -76,12 +71,13 @@
 
 ```powershell
 ./scripts/test-backend.ps1
+npm --prefix frontend test
 npm --prefix frontend run build
 mvn -f sdk/java/pom.xml -B -ntp test
 Invoke-RestMethod http://127.0.0.1:8080/api/health
 ```
 
-2026-11-24 已验证前端单测、类型检查与构建。服务器 `5174` 的管理员登录、会话及菜单数据请求通过，三个菜单请求与后端日志逐项对应。自动化测试的范围与历史记录见 [验证记录](doc/验证记录.md)。
+当次三策略、SDK、前端、迁移和双系统验收证据见[验证记录](doc/验证记录.md)。
 
 测试脚本与 IDEA JUnit 只允许所选入口的 `melonhub_rbac_test`，错误目标直接失败；测试业务数据随事务回滚或在用例结束时清理。
 
@@ -90,12 +86,12 @@ Invoke-RestMethod http://127.0.0.1:8080/api/health
 | 路径 | 职责 |
 | --- | --- |
 | `backend/.../controller` | HTTP 路由：控制台、授权治理、管理员账号、登录与健康、业务 API |
-| `backend/.../service` | RBAC2 约束、角色层级、事务、上下文与校验、认证与两步验证、授权治理、Webhook、审计哈希链、定时清理 |
+| `backend/.../service` | RBAC2 约束、角色层级、事务、应用权限计算、认证与两步验证、授权治理、Webhook、审计哈希链、定时清理 |
 | `backend/.../dao`、`entity`、`repository` | JPA 实体、查询、持久化与数据库锁 |
 | `backend/.../cache` | Redis 权限缓存与失效协议 |
 | `backend/.../security` | 统一鉴权、全局与实例内限流、TOTP、管理员权限、凭据生成与哈希 |
 | `backend/.../dto`、`exception`、`config` | 请求校验、统一错误、数据库目标保护与 Redis 配置 |
-| `backend/src/main/resources/db/migration` | SQL 迁移至 V39，另有 Java V38 和 V40 回填。正式环境版本见 [验证记录](doc/验证记录.md)，隔离升级与还原见 [答辩整改验收记录](doc/答辩整改验收记录.md) |
+| `backend/src/main/resources/db/migration` | SQL 迁移与 Java V38、V40、V41 共同执行。正式环境版本见 [验证记录](doc/验证记录.md)，隔离升级与还原见 [答辩整改验收记录](doc/答辩整改验收记录.md) |
 | `frontend/src` | 控制台页面、共享组件、主题、状态与请求封装 |
 | `sdk/java` | Java 业务侧 SDK（独立 Maven 工程） |
 | `scripts` | 一键启停、Redis 容器管理、测试与云端检查 |
@@ -103,10 +99,10 @@ Invoke-RestMethod http://127.0.0.1:8080/api/health
 
 `.local`、`output`、`target`、`dist`、`node_modules` 为忽略的工具环境、验证产物或构建产物。
 
+
 ## 关键约定
 
-- 用户的当前部门是全局状态，跨软件、跨设备共享。切换部门后该用户旧部门的上下文立即失效，切回也不恢复旧 token。
-- 业务软件必须在每次受保护操作前校验，不能缓存允许结果；网络错误或未知权限一律按拒绝处理。
-- API Key 只保存在业务后端，不能下发到浏览器或客户端。
-- Webhook 只用于提醒业务侧清理缓存或会话，接收方必须先验签；授权结论始终以在线校验为准。
-- Redis 只是缓存和限流计数，可以随时清空；MySQL 是唯一数据源。
+- 平台角色编码全局唯一。应用的权限码、登录入口和 API 映射按应用独立维护。授权人员变更后要验证受影响的所有应用。
+- 应用密钥只存放在可信后端。业务系统在执行受保护操作前核查权限及具体资源的归属，不能因缓存故障、映射缺失或网络异常放行。
+- Webhook 先验签再去重。通知只用于刷新状态。缓存键按环境与版本区分，禁止对共享 Redis 整库清空。
+- 历史过程材料只供追溯。新增代码以 V41 的[权限边界](doc/ARCHITECTURE.md)和[现行接口](doc/API.md)为准。
