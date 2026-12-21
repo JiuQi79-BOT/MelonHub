@@ -12,7 +12,7 @@ import GuardedButton from '../components/GuardedButton.vue'
 const path = '/admin/authorization/constraints'
 const hub = useHub()
 const rows = ref<Rule[]>([]), busy = ref(false), open = ref(false)
-const empty = (): Rule => ({ id: 0, scope: 'USER_ROLE', type: 'CARDINALITY', params: { kind: 'GLOBAL', minimum: 0 }, enabled: true })
+const empty = (): Rule => ({ id: 0, scope: 'USER_ROLE', type: 'CARDINALITY', params: { minimum: 0 }, enabled: true })
 const form = ref(empty())
 const ids = computed(() => fields(form.value.scope, form.value.type))
 const entity = computed(() => form.value.scope === 'USER_ROLE' ? '角色' : '权限')
@@ -41,7 +41,7 @@ function edit(rule?: Rule) {
   form.value = rule ? { ...rule, params: { ...rule.params } } : empty()
   open.value = true
 }
-function resetParams() { form.value.params = { kind: form.value.params.kind || 'GLOBAL' } }
+function resetParams() { form.value.params = {  } }
 async function change(method: 'POST'|'PUT'|'DELETE', url: string, body?: unknown) {
   busy.value = true
   try {
@@ -67,22 +67,22 @@ function save() {
       <a-input-number v-model:value="id" placeholder="对象 ID" :min="1" />
       <a-button :loading="busy" @click="load(true)">查看适用规则</a-button>
       <a-button @click="load()"><ReloadOutlined />全部规则</a-button>
-      <GuardedButton fn="domain.configure" type="primary" @click="edit()"><PlusOutlined />新建约束</GuardedButton>
+      <GuardedButton fn="authorization.configure" type="primary" @click="edit()"><PlusOutlined />新建约束</GuardedButton>
     </a-space>
     <a-alert v-if="filtered" class="block-gap" show-icon :type="violations.length ? 'warning' : 'success'"
       :message="violations.length ? violations.map(v => '#' + v.constraintId + ' ' + v.message).join('，') : '当前已有关系满足全部适用约束'" />
     <a-table row-key="id" :columns="columns" :loading="busy" :data-source="rows" size="small" :scroll="{x:980}">
       <template #bodyCell="{column, record:r}">
-        <template v-if="column.key === 'scope'">{{ r.params.kind === 'DOMAIN' ? '隔离域' : '全局' }} · {{ r.scope === 'USER_ROLE' ? '用户与角色' : '角色与权限' }}</template>
+        <template v-if="column.key === 'scope'">全局 · {{ r.scope === 'USER_ROLE' ? '用户与角色' : '角色与权限' }}</template>
         <a-tag v-else-if="column.key === 'type'" color="blue">{{ titles[(r as Rule).type] ?? r.type }}</a-tag>
         <template v-else-if="column.key === 'rule'"><ConstraintSummary :rule="r as Rule" /></template>
         <template v-else-if="column.key === 'app'">{{ r.params.applicationId || '全部应用' }}</template>
         <a-badge v-else-if="column.key === 'state'" :status="r.enabled ? 'success' : 'default'" :text="r.enabled ? '启用' : '停用'"/>
         <a-space v-else-if="column.key === 'actions'">
-          <GuardedButton fn="domain.configure" size="small" @click="edit(r as Rule)">编辑</GuardedButton>
-          <GuardedButton fn="domain.configure" size="small" @click="change('PUT', path + '/' + r.id + '/enabled', {enabled:!r.enabled})">{{ r.enabled ? '停用' : '启用' }}</GuardedButton>
-          <a-popconfirm title="确认删除此约束？" :disabled="!hub.can('domain.configure')" @confirm="change('DELETE', path + '/' + r.id)">
-            <GuardedButton fn="domain.configure" danger size="small">删除</GuardedButton>
+          <GuardedButton fn="authorization.configure" size="small" @click="edit(r as Rule)">编辑</GuardedButton>
+          <GuardedButton fn="authorization.configure" size="small" @click="change('PUT', path + '/' + r.id + '/enabled', {enabled:!r.enabled})">{{ r.enabled ? '停用' : '启用' }}</GuardedButton>
+          <a-popconfirm title="确认删除此约束？" :disabled="!hub.can('authorization.configure')" @confirm="change('DELETE', path + '/' + r.id)">
+            <GuardedButton fn="authorization.configure" danger size="small">删除</GuardedButton>
           </a-popconfirm>
         </a-space>
       </template>
@@ -90,7 +90,6 @@ function save() {
   </a-card>
   <a-modal v-model:open="open" :title="form.id ? '编辑约束' : '新建约束'" :confirm-loading="busy" @ok="save">
     <a-form layout="vertical">
-      <a-form-item label="授权范围"><a-radio-group v-model:value="form.params.kind" :options="[{value:'GLOBAL',label:'全局角色'},{value:'DOMAIN',label:'部门与应用隔离域'}]" /></a-form-item>
       <a-form-item label="约束关系"><a-radio-group v-model:value="form.scope" @change="resetParams" :options="[{value:'USER_ROLE',label:'用户与角色'},{value:'ROLE_PERMISSION',label:'角色与权限'}]" /></a-form-item>
       <a-form-item label="规则"><a-radio-group v-model:value="form.type" @change="resetParams" :options="Object.entries(titles).map(([value,label]) => ({value,label}))" /></a-form-item>
       <a-form-item label="应用范围">

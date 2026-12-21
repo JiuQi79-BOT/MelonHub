@@ -10,7 +10,6 @@ import { fmt } from '../labels'
 import { useHub } from '../store'
 import type { Department } from '../types'
 import PageHead from '../components/PageHead.vue'
-import AuthorizationDrawer from '../components/AuthorizationDrawer.vue'
 import GuardedButton from '../components/GuardedButton.vue'
 import GuardedLink from '../components/GuardedLink.vue'
 
@@ -33,7 +32,6 @@ const columns: TableColumnsType<Department> = [
   { title: '部门名称', dataIndex: 'name', key: 'name', ellipsis: true },
   { title: '编码', dataIndex: 'code', key: 'code', ellipsis: true },
   { title: '成员数', dataIndex: 'memberCount', width: 100, align: 'right', sorter: (a, b) => a.memberCount - b.memberCount },
-  { title: '角色数', dataIndex: 'roleCount', width: 100, align: 'right', sorter: (a, b) => a.roleCount - b.roleCount },
   { title: '创建时间', dataIndex: 'createdAt', key: 'createdAt', width: 170 },
   { title: '操作', key: 'actions', width: 200 },
 ]
@@ -59,13 +57,13 @@ async function save() {
   if (ok) {
     open.value = false
     await reload()
-    if (createdId) { configurationId.value = createdId; configurationTab.value = 'members'; configurationOpen.value = true }
+    if (createdId) members(createdId)
   }
 }
 function remove(row: Department) {
   Modal.confirm({
     title: `删除部门“${row.name}”？`,
-    content: '只能删除没有成员、角色和权限的部门。删除后无法恢复。',
+    content: '删除前请先移出成员并解除相关管理范围。删除后无法恢复。',
     okText: '删除', okType: 'danger', cancelText: '取消',
     async onOk() {
       try { await send('DELETE', `/admin/departments/${row.id}`); message.success('部门已删除'); await reload() }
@@ -73,22 +71,16 @@ function remove(row: Department) {
     },
   })
 }
-const configurationOpen = ref(false), configurationId = ref<number>(), configurationTab = ref('assignments')
-function manage(row: Department) { configurationId.value = row.id; configurationTab.value = hub.mongoStorage ? 'members' : 'assignments'; configurationOpen.value = true }
-watch(() => [route.query.configure, hub.departments.length], () => {
-  const row = hub.departments.find(d => d.id === Number(route.query.configure))
-  if (row) manage(row)
-}, { immediate: true })
-watch(configurationOpen, value => { if (!value && route.query.configure) router.replace({ query: { ...route.query, configure: undefined } }) })
 function exportRows() {
-  downloadCsv('departments', ['ID', '部门名称', '编码', '成员数', '角色数', '创建时间'],
-    rows.value.map(d => [d.id, d.name, d.code, d.memberCount, d.roleCount, fmt(d.createdAt)]))
+  downloadCsv('departments', ['ID', '部门名称', '编码', '成员数', '创建时间'],
+    rows.value.map(d => [d.id, d.name, d.code, d.memberCount, fmt(d.createdAt)]))
 }
+function members(id: number) { router.push({ path: '/users', query: { departmentId: String(id) } }) }
 </script>
 
 <template>
   <div class="page">
-    <PageHead title="部门" :description="hub.mongoStorage ? '维护公司组织及部门成员。' : '选中部门，在配置抽屉中管理软件、角色和成员授权。'">
+    <PageHead title="部门" description="维护组织关系和成员。调整部门会改变数据范围，用户的全局角色保持不变。">
       <a-button @click="exportRows"><ExportOutlined />导出列表</a-button>
       <a-button :loading="loading" @click="reload"><ReloadOutlined />刷新</a-button>
       <GuardedButton fn="department.manage" type="primary" @click="edit()"><PlusOutlined />新建部门</GuardedButton>
@@ -100,12 +92,12 @@ function exportRows() {
       </div>
       <a-table :columns="columns" :data-source="rows" row-key="id" size="small" :loading="loading" :pagination="{ size: 'small', defaultPageSize: 20, showSizeChanger: true, showTotal: (t: number) => `共 ${t} 条` }">
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'name'"><a @click="manage(record)">{{ record.name }}</a></template>
+          <template v-if="column.key === 'name'"><a @click="members(record.id)">{{ record.name }}</a></template>
           <template v-else-if="column.key === 'code'"><code>{{ record.code }}</code></template>
           <template v-else-if="column.key === 'createdAt'">{{ fmt(record.createdAt) }}</template>
           <template v-else-if="column.key === 'actions'">
             <a-space :size="4" class="row-actions">
-              <a @click="manage(record)">{{ hub.mongoStorage ? '部门成员' : '软件与授权' }}</a>
+              <a @click="members(record.id)">部门成员</a>
               <a-divider type="vertical" />
               <GuardedLink fn="department.manage" @click="edit(record)">编辑</GuardedLink>
               <a-divider type="vertical" />
@@ -122,6 +114,5 @@ function exportRows() {
         <a-form-item label="编码" name="code" extra="全局唯一，业务系统可用它对照组织架构"><a-input v-model:value="form.code" :maxlength="64" placeholder="例如：rd-center" /></a-form-item>
       </a-form>
     </a-modal>
-    <AuthorizationDrawer v-model:open="configurationOpen" :department-id="configurationId" :initial-tab="configurationTab" />
   </div>
 </template>

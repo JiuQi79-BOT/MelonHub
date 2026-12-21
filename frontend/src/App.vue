@@ -3,9 +3,9 @@ import { computed, h, onBeforeUnmount, onMounted, ref, watch, type Component } f
 import { useRoute, useRouter } from 'vue-router'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import {
-  ApartmentOutlined, ApiOutlined, AppstoreOutlined, AuditOutlined, DashboardOutlined, DownOutlined, ExperimentOutlined,
-  LockOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MonitorOutlined, ReconciliationOutlined,
-  SafetyOutlined, ScheduleOutlined, TeamOutlined,
+  ApartmentOutlined, ApiOutlined, AppstoreOutlined, AuditOutlined, DashboardOutlined, DownOutlined,
+  LockOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, MonitorOutlined,
+  SafetyOutlined, TeamOutlined,
 } from '@ant-design/icons-vue'
 import { get, send, session } from './api'
 import { useHub } from './store'
@@ -14,7 +14,6 @@ import { cacheStatus } from './labels'
 import { isPhone, labelTables } from './responsive'
 import type { AdminFunctionCode, Principal } from './types'
 import LoginView from './components/LoginView.vue'
-import DomainPicker from './components/DomainPicker.vue'
 import PasswordModal from './components/PasswordModal.vue'
 import MfaModal from './components/MfaModal.vue'
 import GlobalSearch from './components/GlobalSearch.vue'
@@ -28,23 +27,18 @@ let healthTimer: ReturnType<typeof setInterval> | undefined
 const compactEmpty = new Set(['Select', 'TreeSelect', 'Cascader', 'Transfer', 'AutoComplete', 'Mentions'])
 const renderEmpty = (name?: string) => h(EmptyState, { compact: !!name && compactEmpty.has(name) })
 const icon = (component: Component) => () => h(component)
-type MenuEntry = { key: string; icon: () => unknown; label: string; functions?: AdminFunctionCode[]; allDepartments?: boolean }
+type MenuEntry = { key: string; icon: () => unknown; label: string; functions?: AdminFunctionCode[]; allDepartments?: boolean; allApplications?: boolean }
 /** Entries whose page the signed-in role can open; groups left without entries are dropped. */
 const menu = computed(() => {
   const groups: { key: string; label: string; children: MenuEntry[] }[] = [
+    { key: 'grant', label: '授权治理', children: [
+      { key: '/authorization', icon: icon(SafetyOutlined), label: '全局授权', functions: ['authorization.view'], allDepartments: true },
+      { key: '/constraints', icon: icon(SafetyOutlined), label: '授权约束', functions: ['authorization.view'], allDepartments: true, allApplications: true },
+    ] },
     { key: 'org', label: '组织与软件', children: [
       { key: '/departments', icon: icon(ApartmentOutlined), label: '部门', functions: ['org.view'] },
       { key: '/users', icon: icon(TeamOutlined), label: '用户', functions: ['org.view'] },
       { key: '/applications', icon: icon(AppstoreOutlined), label: '软件接入', functions: ['org.view'] },
-    ] },
-    { key: 'grant', label: '授权治理', children: [
-      { key: '/authorization', icon: icon(SafetyOutlined), label: '统一授权', functions: ['domain.view'], allDepartments: true },
-      { key: '/constraints', icon: icon(SafetyOutlined), label: '授权约束', functions: ['domain.view'], allDepartments: true },
-      ...(hub.mongoStorage ? [] : [
-        { key: '/approvals', icon: icon(ScheduleOutlined), label: '审批中心', functions: ['governance.view'] as AdminFunctionCode[] },
-        { key: '/reviews', icon: icon(ReconciliationOutlined), label: '权限复核', functions: ['governance.view'] as AdminFunctionCode[] },
-        { key: '/simulate', icon: icon(ExperimentOutlined), label: '权限诊断', functions: ['domain.view'] as AdminFunctionCode[] },
-      ]),
     ] },
     { key: 'security', label: '安全与审计', children: [
       { key: '/audit', icon: icon(AuditOutlined), label: '审计日志', functions: ['audit.view'] },
@@ -52,7 +46,7 @@ const menu = computed(() => {
     ] },
     { key: 'dev', label: '开发接入', children: [{ key: '/integration', icon: icon(ApiOutlined), label: '接入指南' }] },
   ]
-  const allowed = (entry: MenuEntry) => (!entry.allDepartments || hub.me?.allDepartments)
+  const allowed = (entry: MenuEntry) => (!entry.allApplications || hub.me?.allApplications) && (!entry.allDepartments || hub.me?.allDepartments)
     && (!entry.functions || entry.functions.some(fn => hub.can(fn)))
   const items: Record<string, unknown>[] = [{ key: '/', icon: icon(DashboardOutlined), label: '概览' }]
   for (const group of groups) {
@@ -80,9 +74,9 @@ async function enter(principal: Principal) {
     const initialLoads = [hub.refreshHealth()]
     if (hub.can('org.view')) initialLoads.push(hub.loadLists())
     await Promise.allSettled(initialLoads)
-    if (hub.mongoStorage && ['/roles', '/permissions', '/assignments', '/approvals', '/reviews', '/simulate'].includes(route.path)) {
-      await router.replace({ path: '/authorization' })
-    }
+    if ((route.meta.allApplications && !principal.allApplications) ||
+        (route.meta.allDepartments && !principal.allDepartments) ||
+        (route.meta.functions && !route.meta.functions.some(fn => hub.can(fn)))) await router.replace('/')
   } finally {
     clearInterval(healthTimer)
     healthTimer = setInterval(() => { if (!document.hidden) hub.refreshHealth() }, 30_000)
@@ -161,7 +155,6 @@ onBeforeUnmount(() => { window.removeEventListener('session-expired', expire); c
           </a-breadcrumb>
           <div class="header-right">
             <GlobalSearch />
-            <DomainPicker v-if="route.meta.domain && !isPhone" />
             <a-tooltip :title="healthTip">
               <span class="health-pill" :class="healthBadge.status"><i />{{ healthBadge.text }}</span>
             </a-tooltip>
@@ -187,7 +180,6 @@ onBeforeUnmount(() => { window.removeEventListener('session-expired', expire); c
             </a-dropdown>
           </div>
         </a-layout-header>
-        <div v-if="isPhone && route.meta.domain" class="domain-bar"><DomainPicker /></div>
         <a-layout-content class="content">
           <router-view v-slot="{ Component }"><component :is="Component" :key="route.path" /></router-view>
         </a-layout-content>

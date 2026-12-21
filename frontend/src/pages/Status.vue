@@ -54,7 +54,7 @@ onMounted(load)
             <a-badge :status="data.rateLimit === 'GLOBAL' ? 'success' : data.rateLimit === 'GLOBAL_DEGRADED' ? 'warning' : 'default'"
                      :text="data.rateLimit === 'GLOBAL' ? '全局模式' : data.rateLimit === 'GLOBAL_DEGRADED' ? '全局配置，Redis 降级' : data.rateLimit ?? '—'" />
           </a-descriptions-item>
-          <a-descriptions-item label="有效权限上下文">{{ data.counts?.activeContexts ?? '—' }}</a-descriptions-item>
+          <a-descriptions-item label="有效登录会话">{{ data.counts?.activeSessions ?? '—' }}</a-descriptions-item>
         </a-descriptions>
       </a-card>
 

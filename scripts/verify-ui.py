@@ -1,0 +1,128 @@
+"""对构建后的控制台执行浏览器冒烟测试。只提供本机模拟接口，不需要生产凭据。"""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import threading
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+
+DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+ROOT = "/api/admin/authorization"
+ROLE = dict(id=3, name="课程教师", code="teacher", enabled=True, permissionIds=[8], parentIds=[])
+PERMISSION = dict(id=8, code="login", name="允许登录", kind="LOGIN", enabled=True, applicationId=2, parentId=None)
+USER = dict(id=4, name="示例员工", externalId="sample-04", email="", departmentIds=[1], enabled=True)
+DEPARTMENT = dict(id=1, name="教研室", code="teaching", memberCount=1)
+APP = dict(id=2, name="课程管理", enabled=True, code="course-project-management", permissionCount=1)
+RESPONSES = {
+    "/api/auth/console/me": dict(username="admin", displayName="演示管理员", roleName="平台管理",
+        role="SUPER_ADMIN", allApplications=True, allDepartments=True, departmentIds=[], applicationIds=[],
+        functions=["org.view", "system.view", "authorization.view", "authorization.assign",
+                   "authorization.configure", "authorization.import", "governance.view", "user.manage", "audit.view"]),
+    "/api/health": dict(status="UP", database="UP", cache="UP"),
+    "/api/admin/system/status": dict(
+        counts=dict(users=1, enabledUsers=1, roles=1, permissions=1, assignments=1,
+                    departments=1, applications=1, enabledApplications=1),
+        database="UP", cache="UP", rateLimit="GLOBAL", uptimeSeconds=100,
+        audit=dict(total=0, unsealed=0, lastSeq=0, anchorSeq=0)),
+    "/api/admin/audit": dict(items=[], total=0, page=1, size=50),
+    "/api/admin/audit/runtime": dict(items=[], available=True),
+    ROOT + "/applications/2/api-catalog": [],
+    "/api/admin/departments": [DEPARTMENT],
+    "/api/admin/applications": [APP],
+    "/api/admin/users": dict(items=[USER], total=1, page=1, size=20),
+    ROOT + "/roles": [ROLE],
+    ROOT + "/constraints": [],
+    ROOT + "/governance": dict(items=[], total=0),
+    ROOT + "/users/4/roles": [dict(roleId=3, grantId="test", grantedBy="demo", expiresAt=None)],
+    ROOT + "/applications/2/permissions": [PERMISSION],
+    ROOT + "/users/4/applications/2/permissions": dict(loginAllowed=True, direct=[PERMISSION], inherited=[]),
+}
+errors = []
+
+
+class Server(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if not path.startswith("/api/"):
+            return super().do_GET()
+        if path not in RESPONSES:
+            errors.append(path)
+            return self.send_error(404)
+        payload = json.dumps(RESPONSES[path]).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+
+def check(page, base):
+    page.set_default_timeout(6500)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script("sessionStorage.setItem('melonhub-token','browser-fixture')")
+    for width in [1440, 375, 768]:
+        page.set_viewport_size(dict(width=width, height=960))
+        for path, text in [
+            ("/", "权限概览"), ("/authorization", "课程教师"),
+            ("/authorization?tab=grants&userId=4", "组合分配"),
+            ("/authorization?tab=permissions&applicationId=2", "应用权限树"),
+            ("/authorization?tab=catalog&applicationId=2", "API 目录"),
+            ("/authorization?tab=governance", "全局申请与复核"),
+            ("/audit", "运行日志"), ("/status", "待审批申请"),
+            ("/constraints", "新建约束"), ("/users", "示例员工"),
+            ("/departments", "教研室"), ("/applications", "课程管理"), ("/integration", "常用接口"),
+        ]:
+            print("checking", width, path)
+            page.goto(base + "/#" + path)
+            page.get_by_text(text, exact=True).first.wait_for()
+            page.wait_for_load_state("networkidle")
+            assert not errors, errors
+            if path == "/authorization":
+                assert page.get_by_role("tab", selected=True).inner_text().strip() == "全局角色"
+            if "tab=" in path:
+                assert page.get_by_role("tab", selected=True).inner_text().strip() == (
+                    "用户角色" if "tab=grants" in path else text)
+            if path == "/audit":
+                page.get_by_text("运行日志", exact=True).first.click()
+                page.get_by_text("MongoDB 运行日志", exact=True).wait_for()
+                page.locator(".ant-modal-close").first.click()
+                page.locator(".ant-modal").first.wait_for(state="hidden")
+            if "tab=grants" in path:
+                page.get_by_text("组合分配", exact=True).first.click()
+                page.get_by_text("组合分配全局角色", exact=True).wait_for()
+                page.locator(".ant-modal-close").first.click()
+                page.locator(".ant-modal").first.wait_for(state="hidden")
+            if path == "/users":
+                page.get_by_text("授权详情", exact=True).first.click()
+                page.get_by_text("允许登录此应用", exact=True).wait_for()
+                page.locator(".ant-drawer-close").first.click()
+                page.locator(".ant-drawer-open").first.wait_for(state="hidden")
+            if path == "/departments":
+                page.get_by_text("部门成员", exact=True).first.click()
+                page.wait_for_url("**/#/users?departmentId=1")
+            body = page.locator("body").inner_text()
+            assert "隔离域" not in body and "切换部门" not in body and "权限上下文" not in body
+            size = page.evaluate("document.documentElement.scrollWidth")
+            assert size <= width + 1, (path, width, size)
+        print("verified", width)
+    assert not errors, errors
+
+
+if __name__ == "__main__":
+    assert (DIST / "index.html").is_file(), "请先构建前端"
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Server, directory=str(DIST))) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with sync_playwright() as runner:
+                browser = runner.chromium.launch(channel=os.getenv("MELONHUB_BROWSER_CHANNEL") or None)
+                try:
+                    check(browser.new_page(), "http://127.0.0.1:" + str(server.server_port))
+                finally:
+                    browser.close()
+        finally:
+            server.shutdown()

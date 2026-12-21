@@ -4,7 +4,6 @@ import { get, session } from './api'
 import { functionLabels } from './labels'
 import type { AdminFunctionCode, Application, Department, Health, Principal } from './types'
 
-const DEPARTMENT = 'melonhub-department', APPLICATION = 'melonhub-application'
 /** Functions that change what every department shares; only accounts over all departments can use them (see AdminFunction). */
 const PLATFORM_WIDE = new Set<AdminFunctionCode>(['department.manage', 'application.manage', 'application.credentials', 'role.manage'])
 export const PLATFORM_ADMIN_ONLY = new Set<AdminFunctionCode>(['user.manage', 'user.credentials'])
@@ -13,17 +12,7 @@ export const useHub = defineStore('hub', () => {
   const me = ref<Principal | null>(null)
   const departments = ref<Department[]>([])
   const applications = ref<Application[]>([])
-  const departmentId = ref(Number(localStorage.getItem(DEPARTMENT)) || 0)
-  const applicationId = ref(Number(localStorage.getItem(APPLICATION)) || 0)
   const health = ref<Health | null>(null)
-  const mongoStorage = computed(() => false)
-
-  const department = computed(() => departments.value.find(d => d.id === departmentId.value))
-  const application = computed(() => applications.value.find(a => a.id === applicationId.value))
-  const hasDomain = computed(() => !!department.value && !!application.value)
-  /** Changes whenever the isolation domain changes; domain pages reload on it and drop stale responses. */
-  const domainKey = computed(() => hasDomain.value ? `${departmentId.value}:${applicationId.value}` : '')
-  const domainQuery = computed(() => ({ departmentId: departmentId.value, applicationId: applicationId.value }))
 
   const functions = computed(() => new Set(me.value?.functions ?? []))
   const inApplication = (id?: number) => id === undefined || !!me.value?.allApplications || !!me.value?.applicationIds.includes(id)
@@ -45,31 +34,16 @@ export const useHub = defineStore('hub', () => {
   function canManageUser(departments: number[], fn: AdminFunctionCode = 'user.status') {
     return can(fn) && (!!me.value?.allDepartments || (departments.length > 0 && departments.every(d => inDepartment(d))))
   }
-  const canConfigure = computed(() => hasDomain.value && can('domain.configure', applicationId.value, departmentId.value))
-  const canAssign = computed(() => hasDomain.value && can('domain.assign', applicationId.value, departmentId.value))
-  const canTransfer = computed(() => hasDomain.value && can('domain.transfer', applicationId.value, departmentId.value))
 
   const departmentName = (id: number | null | undefined) => id ? departments.value.find(d => d.id === id)?.name ?? `部门 #${id}` : '—'
   const applicationName = (id: number | null | undefined) => id ? applications.value.find(a => a.id === id)?.name ?? `软件 #${id}` : '—'
   const departmentOptions = computed(() => departments.value.map(d => ({ value: d.id, label: d.name })))
   const applicationOptions = computed(() => applications.value.map(a => ({ value: a.id, label: a.enabled ? a.name : `${a.name}（已停用）` })))
 
-  function persist() {
-    localStorage.setItem(DEPARTMENT, String(departmentId.value))
-    localStorage.setItem(APPLICATION, String(applicationId.value))
-  }
-  function setDomain(dept?: number, app?: number) {
-    if (dept !== undefined) departmentId.value = dept
-    if (app !== undefined) applicationId.value = app
-    persist()
-  }
   async function loadLists() {
     const [d, a] = await Promise.all([get<Department[]>('/admin/departments'), get<Application[]>('/admin/applications')])
     departments.value = d
     applications.value = a
-    if (!d.some(x => x.id === departmentId.value)) departmentId.value = d[0]?.id ?? 0
-    if (!a.some(x => x.id === applicationId.value)) applicationId.value = a[0]?.id ?? 0
-    persist()
   }
   async function refreshHealth() {
     // /api/health answers 503 with a JSON body when the database is down, so read the body either way.
@@ -89,8 +63,8 @@ export const useHub = defineStore('hub', () => {
   }
 
   return {
-    me, departments, applications, departmentId, applicationId, health, mongoStorage, department, application, hasDomain, domainKey, domainQuery,
-    can, denial, inDepartment, canManageUser, canConfigure, canAssign, canTransfer, departmentName, applicationName, departmentOptions, applicationOptions,
-    setDomain, loadLists, refreshHealth, signIn, signOut,
+    me, departments, applications, health,
+    can, denial, inDepartment, canManageUser, departmentName, applicationName, departmentOptions, applicationOptions,
+    loadLists, refreshHealth, signIn, signOut,
   }
 })
