@@ -182,6 +182,7 @@ public class AuthorizationDao implements AuthorizationStore {
 
     public void save(Object entity, boolean created) {
         if (created) em.persist(entity);
+        else if (!em.contains(entity)) em.merge(entity);
         em.flush();
     }
 
@@ -191,7 +192,7 @@ public class AuthorizationDao implements AuthorizationStore {
     }
 
     public void delete(Object entity) {
-        em.remove(entity);
+        em.remove(em.contains(entity) ? entity : em.merge(entity));
         em.flush();
     }
 }

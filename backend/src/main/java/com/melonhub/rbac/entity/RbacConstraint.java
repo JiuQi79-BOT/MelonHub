@@ -17,6 +17,8 @@ import org.hibernate.type.SqlTypes;
 /** MySQL 中保存的 RBAC2 约束定义，参数使用 JSON 以支持后续类型扩展。 */
 @Entity
 @Table(name = "rbac_constraints")
+@lombok.AllArgsConstructor
+@lombok.Getter
 public class RbacConstraint {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

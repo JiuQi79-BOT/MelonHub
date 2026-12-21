@@ -10,6 +10,8 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "application_permissions")
+@lombok.AllArgsConstructor
+@lombok.Getter
 public class ApplicationPermission {
     public enum Kind { LOGIN, MENU, PAGE, BUTTON }
 

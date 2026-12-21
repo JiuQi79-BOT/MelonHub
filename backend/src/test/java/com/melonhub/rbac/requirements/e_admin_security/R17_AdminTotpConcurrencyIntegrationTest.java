@@ -7,7 +7,7 @@ import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.exception.ApiException;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.security.Totp;
-import com.melonhub.rbac.service.port.AuthUseCase;
+import com.melonhub.rbac.service.port.console.AuthUseCase;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;

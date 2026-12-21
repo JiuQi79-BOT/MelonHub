@@ -2,8 +2,8 @@ package com.melonhub.rbac.controller;
 
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.AdminAccess;
-import com.melonhub.rbac.service.port.AuthUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.console.AuthUseCase;
+import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.Map;

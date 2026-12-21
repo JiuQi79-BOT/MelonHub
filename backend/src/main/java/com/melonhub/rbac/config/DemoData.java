@@ -1,7 +1,7 @@
 package com.melonhub.rbac.config;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 
 import java.util.ArrayList;
 import java.util.List;

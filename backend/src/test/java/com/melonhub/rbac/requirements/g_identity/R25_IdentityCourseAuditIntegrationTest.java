@@ -8,10 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.service.port.IdentityUseCase;
+import com.melonhub.rbac.service.port.identity.IdentityUseCase;
 import com.melonhub.rbac.security.Credentials;
-import com.melonhub.rbac.service.port.RbacUseCase;
-import com.melonhub.rbac.service.port.AuditSealUseCase;
+import com.melonhub.rbac.service.port.rbac.RbacUseCase;
+import com.melonhub.rbac.service.port.audit.AuditSealUseCase;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;

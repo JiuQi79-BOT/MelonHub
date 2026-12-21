@@ -495,3 +495,7 @@ mvn -f backend/pom.xml test "-Dtest=*UnitTest"
 2. **课程 API `operationId` 映射边界**：`resetCourseToApplication`、`setClassTeachers`、`listUsers` 未加入当前映射；2026-11-24 已核对老师系统身份客户端和实际运行镜像中的 499 个应用类，未发现这些操作名或 `/auth/api-permissions` 调用。当前课程后端通过 `/auth/me` 获取权限集合。此处不是当前接入缺陷，本次不补映射；换版后重新核对。见 [课程权限接入核对](课程权限接入核对.md)。
 3. **统一身份登录防爆破与过期会话清理**：管理后台 `/api/auth/login` 已具备 IP 限流、5 次失败锁定与 `dummyHash` 防枚举；后续可将 `/auth/login` 同样接入 `GlobalRateLimiter` 与失败锁定，并在 `MaintenanceUseCase`（`StructuredMaintenanceService` / `DddMaintenanceService`）补充对过期/已撤销 `identity_sessions` 的分批清理。
 4. **模糊检索通配符转义统一**：`IdentityDao.courseAuditEvents()` 已使用 `Jpql.like()` + `escape '!'`，后续可将 `IdentityDao` 中更早的部门与成员搜索查询同步改为 `Jpql.like()`。
+
+### W01 · 三套用例
+
+端口按功能归档，三种策略通过条件装配。统一身份协议、组织导入、控制台身份、API 目录和全局授权都有独立实现。FullPower 的事务入口转发给目录服务，GlobalRole 持有仓储。以 BackendStrategyWiringUnitTest、ArchitectureBoundaryUnitTest、GlobalAuthorizationIntegrationTest 与 R31 核对。

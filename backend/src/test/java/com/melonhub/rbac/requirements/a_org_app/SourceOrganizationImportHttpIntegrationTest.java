@@ -9,7 +9,7 @@ import com.melonhub.rbac.dto.AuthorizationContracts.PermissionKind;
 import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.requirements.support.SecurityIntegrationSupport;
-import com.melonhub.rbac.service.port.AuthorizationUseCase;
+import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
 import java.nio.file.Path;
 import java.net.URI;
 import java.net.http.HttpClient;

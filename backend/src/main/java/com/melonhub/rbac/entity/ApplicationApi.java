@@ -15,6 +15,8 @@ import java.util.Set;
 
 @Entity
 @Table(name = "application_apis")
+@lombok.AllArgsConstructor
+@lombok.Getter
 public class ApplicationApi {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     private long applicationId;

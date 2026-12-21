@@ -11,6 +11,8 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "global_role_grants")
+@lombok.AllArgsConstructor
+@lombok.Getter
 public class GlobalRoleGrant {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     private long userId;

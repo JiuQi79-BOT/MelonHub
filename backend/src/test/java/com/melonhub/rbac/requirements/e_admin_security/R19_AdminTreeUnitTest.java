@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.melonhub.rbac.dao.AuthDao.AccountNode;
 import com.melonhub.rbac.service.ddd.domain.model.AdminHierarchy;
 import com.melonhub.rbac.service.ddd.domain.value.AdminScope;
-import com.melonhub.rbac.service.structured.StructuredAdminHierarchyProcedures;
+import com.melonhub.rbac.service.structured.admin.StructuredAdminHierarchyProcedures;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;

@@ -1,5 +1,11 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.service.port.identity.CourseAuditStore;
+
+import com.melonhub.rbac.service.port.identity.IdentityDirectoryStore;
+
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore;
+
 import com.melonhub.rbac.entity.IdentityCredential;
 import com.melonhub.rbac.entity.IdentitySession;
 import com.melonhub.rbac.entity.AuditEvent;

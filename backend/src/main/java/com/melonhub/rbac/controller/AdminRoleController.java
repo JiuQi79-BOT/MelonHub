@@ -6,7 +6,7 @@ import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.exception.ApiException;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.RequiresFunction;
-import com.melonhub.rbac.service.port.AdminRoleUseCase;
+import com.melonhub.rbac.service.port.admin.AdminRoleUseCase;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.Map;

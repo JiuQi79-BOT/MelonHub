@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.service.port.GovernanceUseCase;
+import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;

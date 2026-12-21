@@ -2,7 +2,6 @@ package com.melonhub.rbac.service.fullpower.infrastructure;
 
 import static com.melonhub.rbac.service.fullpower.infrastructure.JpaRbacRepositoryAdapter.toVisibility;
 import static com.melonhub.rbac.service.fullpower.infrastructure.JpaRbacRepositoryAdapter.ts;
-
 import com.melonhub.rbac.dao.GovernanceDao;
 import com.melonhub.rbac.service.fullpower.domain.model.AccessRequestAggregate;
 import com.melonhub.rbac.service.fullpower.domain.model.AccessReviewAggregate;

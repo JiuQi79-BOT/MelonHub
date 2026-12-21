@@ -16,10 +16,11 @@ public class FullPowerR2dbcConfiguration {
     @Bean
     DatabaseClient fullPowerDatabaseClient(
             @Value("${melonhub.fullpower.r2dbc-url:}") String url,
-            @Value("${melonhub.fullpower.r2dbc-username:}") String username,
-            @Value("${melonhub.fullpower.r2dbc-password:}") String password) {
+            @Value("${melonhub.fullpower.r2dbc-username:${spring.datasource.username:}}") String username,
+            @Value("${melonhub.fullpower.r2dbc-password:${spring.datasource.password:}}") String password,
+            @Value("${spring.datasource.url:}") String jdbcUrl) {
         if (url == null || url.isBlank()) {
-            throw new IllegalStateException("FullPower 需要配置 melonhub.fullpower.r2dbc-url");
+            url = jdbcUrl.split("\\?", 2)[0].replace("jdbc:mysql:", "r2dbc:mysql:") + "?sslMode=REQUIRED";
         }
         ConnectionFactoryOptions.Builder options = ConnectionFactoryOptions.parse(url).mutate();
         if (username != null && !username.isBlank()) options.option(ConnectionFactoryOptions.USER, username);

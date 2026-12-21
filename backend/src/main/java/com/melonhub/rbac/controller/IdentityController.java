@@ -2,7 +2,7 @@ package com.melonhub.rbac.controller;
 
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.exception.ApiException;
-import com.melonhub.rbac.service.IdentityProtocolService;
+import com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase;
 import jakarta.validation.Valid;
 import java.time.OffsetDateTime;
 import java.util.Map;
@@ -28,14 +28,14 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 public class IdentityController {
     private static final String APPLICATION = "X-MelonHub-Application";
 
-    private final IdentityProtocolService protocol;
+    private final IdentityProtocolUseCase protocol;
 
     /**
      * 创建统一身份控制器。
      *
      * @param protocol 统一身份协议服务
      */
-    public IdentityController(IdentityProtocolService protocol) {
+    public IdentityController(IdentityProtocolUseCase protocol) {
         this.protocol = protocol;
     }
 

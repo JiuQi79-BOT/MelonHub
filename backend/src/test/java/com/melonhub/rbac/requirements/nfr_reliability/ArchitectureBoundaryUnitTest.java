@@ -93,7 +93,9 @@ class ArchitectureBoundaryUnitTest {
             for (String imp : importsOf(file)) {
                 boolean allowed = imp.startsWith("java.")
                         || imp.startsWith("javax.crypto.")
-                        || imp.startsWith("com.melonhub.rbac.service.ddd.domain.");
+                        || imp.startsWith("com.melonhub.rbac.service.ddd.domain.")
+                        || imp.startsWith("com.melonhub.rbac.service.port.")
+                        || imp.startsWith("com.melonhub.rbac.dto.AuthorizationContracts.");
                 if (!allowed) {
                     violations.add(file.getFileName() + " -> " + imp);
                 }
@@ -151,7 +153,9 @@ class ArchitectureBoundaryUnitTest {
             for (String imp : importsOf(file)) {
                 boolean allowed = imp.startsWith("java.")
                         || imp.startsWith("javax.crypto.")
-                        || imp.startsWith("com.melonhub.rbac.service.fullpower.domain.");
+                        || imp.startsWith("com.melonhub.rbac.service.fullpower.domain.")
+                        || imp.startsWith("com.melonhub.rbac.service.port.")
+                        || imp.startsWith("com.melonhub.rbac.dto.AuthorizationContracts.");
                 if (!allowed) {
                     violations.add(file.getFileName() + " -> " + imp);
                 }
@@ -196,5 +200,20 @@ class ArchitectureBoundaryUnitTest {
             }
         }
         assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void featurePortsAndApplicationBoundaries() throws IOException {
+        try (Stream<Path> files = Files.list(MAIN_ROOT.resolve("service/port"))) {
+            assertThat(files.filter(p -> p.toString().endsWith(".java"))).isEmpty();
+        }
+        for (String strategy : List.of("ddd", "fullpower")) {
+            for (String layer : List.of("domain", "application")) {
+                for (Path file : javaFilesUnder("service/" + strategy + "/" + layer)) {
+                    assertThat(Files.readString(file)).as(file.toString()).doesNotContain(
+                            "jakarta.persistence.", "org.springframework.data.", "org.springframework.r2dbc.");
+                }
+            }
+        }
     }
 }

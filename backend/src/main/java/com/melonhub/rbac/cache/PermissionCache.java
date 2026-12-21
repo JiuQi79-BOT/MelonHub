@@ -37,15 +37,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * {@link #ENTRY_TTL_SECONDS}.
  */
 @Component
-public class PermissionCache {
-    public enum Status { HIT, MISS, NONE, BYPASS }
-    /** HIT: meta + payload; MISS: meta + storeKey (null while busy); NONE: unknown id; BYPASS: cache unusable. */
-    public record Lookup(Status status, String meta, String payload, String storeKey) {
-        static final Lookup BYPASS_LOOKUP = new Lookup(Status.BYPASS, null, null, null);
-        static final Lookup NONE_LOOKUP = new Lookup(Status.NONE, null, null, null);
-    }
+public class PermissionCache implements com.melonhub.rbac.service.port.common.AuthorizationCache {
 
-    public static final long ENTRY_TTL_SECONDS = 60;
     private static final long META_TTL_SECONDS = 86_400;
     private static final long BREAKER_MILLIS = 5_000;
     private static final Logger log = LoggerFactory.getLogger(PermissionCache.class);

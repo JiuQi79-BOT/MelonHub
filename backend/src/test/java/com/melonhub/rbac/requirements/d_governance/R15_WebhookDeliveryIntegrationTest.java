@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.requirements.support.GovernanceIntegrationSupport;
-import com.melonhub.rbac.service.port.WebhookUseCase;
+import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;

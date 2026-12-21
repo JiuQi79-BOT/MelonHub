@@ -14,47 +14,47 @@ import com.melonhub.rbac.dao.IdentityDao;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dao.WebhookDao;
 import com.melonhub.rbac.identity.IdentityTokenService;
-import com.melonhub.rbac.service.ddd.application.DddAdminRoleService;
-import com.melonhub.rbac.service.ddd.application.DddAuditSealService;
-import com.melonhub.rbac.service.ddd.application.DddAuthService;
-import com.melonhub.rbac.service.ddd.application.DddConsoleService;
-import com.melonhub.rbac.service.ddd.application.DddContextService;
-import com.melonhub.rbac.service.ddd.application.DddGovernanceService;
-import com.melonhub.rbac.service.ddd.application.DddIdentityService;
-import com.melonhub.rbac.service.ddd.application.DddMaintenanceService;
-import com.melonhub.rbac.service.ddd.application.DddRbacService;
-import com.melonhub.rbac.service.ddd.application.DddWebhookService;
+import com.melonhub.rbac.service.ddd.application.admin.DddAdminRoleService;
+import com.melonhub.rbac.service.ddd.application.audit.DddAuditSealService;
+import com.melonhub.rbac.service.ddd.application.console.DddAuthService;
+import com.melonhub.rbac.service.ddd.application.console.DddConsoleService;
+import com.melonhub.rbac.service.ddd.application.context.DddContextService;
+import com.melonhub.rbac.service.ddd.application.governance.DddGovernanceService;
+import com.melonhub.rbac.service.ddd.application.identity.DddIdentityService;
+import com.melonhub.rbac.service.ddd.application.maintenance.DddMaintenanceService;
+import com.melonhub.rbac.service.ddd.application.rbac.DddRbacService;
+import com.melonhub.rbac.service.ddd.application.webhook.DddWebhookService;
 import com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdapter;
-import com.melonhub.rbac.service.fullpower.application.FullPowerAdminRoleService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerAuditSealService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerAuthService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerConsoleService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerContextService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerGovernanceService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerIdentityService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerMaintenanceService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerRbacService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerWebhookService;
-import com.melonhub.rbac.service.port.AdminRoleUseCase;
-import com.melonhub.rbac.service.port.AuditSealUseCase;
-import com.melonhub.rbac.service.port.AuthUseCase;
-import com.melonhub.rbac.service.port.ConsoleUseCase;
-import com.melonhub.rbac.service.port.ContextUseCase;
-import com.melonhub.rbac.service.port.GovernanceUseCase;
-import com.melonhub.rbac.service.port.IdentityUseCase;
-import com.melonhub.rbac.service.port.MaintenanceUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
-import com.melonhub.rbac.service.port.WebhookUseCase;
-import com.melonhub.rbac.service.structured.StructuredAdminRoleService;
-import com.melonhub.rbac.service.structured.StructuredAuditSealService;
-import com.melonhub.rbac.service.structured.StructuredAuthService;
-import com.melonhub.rbac.service.structured.StructuredConsoleService;
-import com.melonhub.rbac.service.structured.StructuredContextService;
-import com.melonhub.rbac.service.structured.StructuredGovernanceService;
-import com.melonhub.rbac.service.structured.StructuredIdentityService;
-import com.melonhub.rbac.service.structured.StructuredMaintenanceService;
-import com.melonhub.rbac.service.structured.StructuredRbacService;
-import com.melonhub.rbac.service.structured.StructuredWebhookService;
+import com.melonhub.rbac.service.fullpower.application.admin.FullPowerAdminRoleService;
+import com.melonhub.rbac.service.fullpower.application.audit.FullPowerAuditSealService;
+import com.melonhub.rbac.service.fullpower.application.console.FullPowerAuthService;
+import com.melonhub.rbac.service.fullpower.application.console.FullPowerConsoleService;
+import com.melonhub.rbac.service.fullpower.application.context.FullPowerContextService;
+import com.melonhub.rbac.service.fullpower.application.governance.FullPowerGovernanceService;
+import com.melonhub.rbac.service.fullpower.application.identity.FullPowerIdentityService;
+import com.melonhub.rbac.service.fullpower.application.maintenance.FullPowerMaintenanceService;
+import com.melonhub.rbac.service.fullpower.application.rbac.FullPowerRbacService;
+import com.melonhub.rbac.service.fullpower.application.webhook.FullPowerWebhookService;
+import com.melonhub.rbac.service.port.admin.AdminRoleUseCase;
+import com.melonhub.rbac.service.port.audit.AuditSealUseCase;
+import com.melonhub.rbac.service.port.console.AuthUseCase;
+import com.melonhub.rbac.service.port.console.ConsoleUseCase;
+import com.melonhub.rbac.service.port.context.ContextUseCase;
+import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
+import com.melonhub.rbac.service.port.identity.IdentityUseCase;
+import com.melonhub.rbac.service.port.maintenance.MaintenanceUseCase;
+import com.melonhub.rbac.service.port.rbac.RbacUseCase;
+import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
+import com.melonhub.rbac.service.structured.admin.StructuredAdminRoleService;
+import com.melonhub.rbac.service.structured.audit.StructuredAuditSealService;
+import com.melonhub.rbac.service.structured.console.StructuredAuthService;
+import com.melonhub.rbac.service.structured.console.StructuredConsoleService;
+import com.melonhub.rbac.service.structured.context.StructuredContextService;
+import com.melonhub.rbac.service.structured.governance.StructuredGovernanceService;
+import com.melonhub.rbac.service.structured.identity.StructuredIdentityService;
+import com.melonhub.rbac.service.structured.maintenance.StructuredMaintenanceService;
+import com.melonhub.rbac.service.structured.rbac.StructuredRbacService;
+import com.melonhub.rbac.service.structured.webhook.StructuredWebhookService;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -81,6 +81,8 @@ class BackendStrategyWiringUnitTest {
             "com.melonhub.rbac.service.fullpower.infrastructure"
     })
     static class StubInfrastructureConfig {
+        @Bean com.melonhub.rbac.dao.AuthorizationDao authorizationDao() { return mock(com.melonhub.rbac.dao.AuthorizationDao.class); }
+        @Bean com.melonhub.rbac.dao.OrganizationDao organizationDao() { return mock(com.melonhub.rbac.dao.OrganizationDao.class); }
         @Bean RbacDao rbacDao() { return mock(RbacDao.class); }
         @Bean ContextDao contextDao() { return mock(ContextDao.class); }
         @Bean AuthDao authDao() { return mock(AuthDao.class); }

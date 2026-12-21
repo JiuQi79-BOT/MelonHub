@@ -1,0 +1,677 @@
+package com.melonhub.rbac.service.fullpower.application.authorization;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.melonhub.rbac.service.port.common.AuthorizationCache;
+import com.melonhub.rbac.service.fullpower.domain.repository.AuthorizationStore;
+import com.melonhub.rbac.service.port.authorization.AuthorizationSubjects;
+import com.melonhub.rbac.service.port.identity.IdentityDirectoryStore;
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore;
+import com.melonhub.rbac.dto.AuthorizationContracts.EffectivePermissions;
+import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeInput;
+import com.melonhub.rbac.dto.AuthorizationContracts.Grant;
+import com.melonhub.rbac.dto.AuthorizationContracts.GrantInput;
+import com.melonhub.rbac.dto.AuthorizationContracts.GrantImportInput;
+import com.melonhub.rbac.dto.AuthorizationContracts.GrantImportRow;
+import com.melonhub.rbac.dto.AuthorizationContracts.GlobalDecisionInput;
+import com.melonhub.rbac.dto.AuthorizationContracts.GlobalGovernanceView;
+import com.melonhub.rbac.dto.AuthorizationContracts.GlobalRequestInput;
+import com.melonhub.rbac.dto.AuthorizationContracts.GlobalReviewInput;
+import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceDecision;
+import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceKind;
+import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.dto.AuthorizationContracts.Permission;
+import com.melonhub.rbac.dto.AuthorizationContracts.PermissionInput;
+import com.melonhub.rbac.dto.AuthorizationContracts.PermissionKind;
+import com.melonhub.rbac.dto.AuthorizationContracts.Role;
+import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
+import com.melonhub.rbac.service.fullpower.domain.model.ApplicationPermission;
+import com.melonhub.rbac.service.fullpower.domain.model.ConsoleOperatorScope;
+import com.melonhub.rbac.service.fullpower.domain.model.GlobalRole;
+import com.melonhub.rbac.service.fullpower.domain.model.GlobalRoleGrant;
+import com.melonhub.rbac.service.fullpower.domain.model.GlobalRoleGovernance;
+import com.melonhub.rbac.service.fullpower.domain.model.RbacConstraint;
+import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.security.AdminFunction;
+import com.melonhub.rbac.security.AdminPrincipal;
+import com.melonhub.rbac.security.ApplicationCaller;
+import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;
+import com.melonhub.rbac.service.port.audit.AuditWriter;
+import com.melonhub.rbac.service.port.webhook.AuthorizationEventSink;
+import com.melonhub.rbac.service.port.constraint.ConstraintContext;
+import com.melonhub.rbac.service.port.constraint.ConstraintDefinition;
+import com.melonhub.rbac.service.port.constraint.ConstraintEngine;
+import com.melonhub.rbac.service.port.constraint.ConstraintScope;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** 全局角色、授予和审批。 Legacy isolation domains use their existing use cases. */
+@org.springframework.stereotype.Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "fullpower")
+
+public class AuthorizationCatalogService {
+    private static final Comparator<Permission> PERMISSION_ORDER = Comparator.comparingInt(Permission::sortOrder)
+            .thenComparingLong(Permission::id);
+
+    private final AuthorizationStore dao;
+    private final IdentityDirectoryStore directory;
+    private final IdentitySessionStore identities;
+    private final AuthorizationSubjects subjects;
+    private final AuditWriter rbac;
+    private final AuthorizationCache cache;
+    private final AuthorizationEventSink webhooks;
+    private final ObjectMapper json;
+    private final TransactionTemplate authorizationSnapshot;
+    private final ConstraintEngine constraintEngine = ConstraintEngine.withDefaults();
+
+    public AuthorizationCatalogService(AuthorizationStore dao, IdentityDirectoryStore directory, IdentitySessionStore identities,
+                                AuthorizationSubjects subjects, AuditWriter rbac,
+                                AuthorizationCache cache, AuthorizationEventSink webhooks,
+                                ObjectMapper json, PlatformTransactionManager transactions) {
+        this.dao = dao;
+        this.directory = directory;
+        this.identities = identities;
+        this.subjects = subjects;
+        this.rbac = rbac;
+        this.cache = cache;
+        this.webhooks = webhooks;
+        this.json = json;
+        this.authorizationSnapshot = new TransactionTemplate(transactions);
+        this.authorizationSnapshot.setReadOnly(true);
+        this.authorizationSnapshot.setIsolationLevel(TransactionTemplate.ISOLATION_REPEATABLE_READ);
+    }
+
+    public boolean isConsoleApplication(long applicationId) {
+        return dao.applicationId(ConsoleIdentityUseCase.APPLICATION_CODE).filter(id -> id == applicationId).isPresent();
+    }
+
+    public List<Permission> permissions(long applicationId) {
+        requireApplication(applicationId);
+        return dao.permissions(applicationId).stream().map(AuthorizationCatalogService::permission).toList();
+    }
+
+    public Permission savePermission(long applicationId, Long id, PermissionInput input, String actor) {
+        dao.lockConfiguration();
+        requireApplication(applicationId);
+        Map<Long, ApplicationPermission> tree = permissionTree(applicationId);
+        var node = id == null ? new ApplicationPermission(applicationId) : requirePermission(tree, id);
+        if (id != null && !node.kind().name().equals(input.kind().name())) {
+            throw ApiException.conflict("已有权限节点的类型不可变更");
+        }
+        validateParent(tree, id, input);
+        node.configure(input.parentId(), input.code(), input.name(), ApplicationPermission.Kind.valueOf(input.kind().name()),
+                input.route(), input.sortOrder(), input.enabled());
+        dao.save(node, id == null);
+        notifyApplications(Set.of(applicationId), "permission.updated");
+        rbac.audit(actor, id == null ? "APPLICATION_PERMISSION_CREATED" : "APPLICATION_PERMISSION_UPDATED", node.code(), null, applicationId);
+        return permission(node);
+    }
+
+    public void deletePermission(long applicationId, long id, String actor) {
+        dao.lockConfiguration();
+        var node = requirePermission(permissionTree(applicationId), id);
+        dao.delete(node);
+        notifyApplications(Set.of(applicationId), "permission.deleted");
+        rbac.audit(actor, "APPLICATION_PERMISSION_DELETED", node.code(), null, applicationId);
+    }
+
+    public List<Role> roles() {
+        return dao.roles().stream().map(AuthorizationCatalogService::role).toList();
+    }
+
+    public Role saveRole(Long id, RoleInput input, String actor) {
+        return saveRole(id, input, actor, null);
+    }
+
+    public Role saveRole(Long id, RoleInput input, String actor, AdminPrincipal admin) {
+        dao.lockConfiguration();
+        Map<Long, GlobalRole> graph = roleGraph();
+        Set<Long> parents = reachableRoles(input.parentIds(), graph, false);
+        if (id != null && parents.contains(id)) throw ApiException.conflict("角色继承不能形成循环");
+        var permissions = dao.permissions(input.permissionIds());
+        if (permissions.size() != input.permissionIds().size()) throw ApiException.bad("所选权限不存在");
+        GlobalRole role = id == null ? GlobalRole.create(dao) : requireRole(graph, id);
+        Set<Long> changedPermissions = new HashSet<>(permissionIds(parents, graph));
+        changedPermissions.addAll(input.permissionIds());
+        if (id != null) changedPermissions.addAll(permissionIds(reachableRoles(Set.of(id), graph, false), graph));
+        requireConsoleDelegation(admin, changedPermissions);
+        validateConstraints(ConstraintScope.ROLE_PERMISSION,
+                new ConstraintContext(0L, id == null ? 0L : id, Set.of(), input.permissionIds(),
+                        permissions.stream().map(ApplicationPermission::applicationId).findFirst().orElse(0L), "role.permissions"));
+        Set<Long> affected = id == null ? new HashSet<>() : applicationIds(Set.of(id), graph);
+        affected.addAll(permissions.stream().map(ApplicationPermission::applicationId).toList());
+        affected.addAll(applicationIds(parents, graph));
+        role.configure(input.code(), input.name(), input.description() == null ? "" : input.description(), input.enabled(),
+                input.parentIds(), input.permissionIds());
+        role.save();
+        notifyApplications(affected, "role.permissions.changed");
+        rbac.audit(actor, id == null ? "GLOBAL_ROLE_CREATED" : "GLOBAL_ROLE_UPDATED", role.code(), null, null);
+        return role(role);
+    }
+
+    public void deleteRole(long roleId, AdminPrincipal admin) {
+        dao.lockConfiguration();
+        Map<Long, GlobalRole> graph = roleGraph();
+        GlobalRole role = requireRole(graph, roleId);
+        Set<Long> affected = applicationIds(Set.of(roleId), graph);
+        requireConsoleDelegation(admin, permissionIds(reachableRoles(Set.of(roleId), graph, false), graph));
+        role.delete();
+        notifyApplications(affected, "role.deleted");
+        rbac.audit(admin.actor(), "GLOBAL_ROLE_DELETED", role.code(), null, null);
+    }
+
+    public List<Grant> grants(long userId) {
+        return dao.grants(userId).stream().map(AuthorizationCatalogService::grant).toList();
+    }
+
+    public Grant grant(long userId, long roleId, GrantInput input, String actor) {
+        return grant(userId, roleId, input, actor, null);
+    }
+
+    public Grant grant(long userId, long roleId, GrantInput input, String actor, AdminPrincipal admin) {
+        lockUserAndConfiguration(userId);
+        Map<Long, GlobalRole> graph = roleGraph();
+        GlobalRole role = requireRole(graph, roleId);
+        requireConsoleDelegation(admin, permissionIds(reachableRoles(Set.of(roleId), graph, false), graph));
+        return grant(userId, role, input, applicationIds(Set.of(roleId), graph), actor);
+    }
+
+    private Grant grant(long userId, GlobalRole role, GrantInput input, Set<Long> applications, String actor) {
+        if (!role.enabled()) throw ApiException.conflict("角色已停用");
+        if (input.expiresAt() != null && !input.expiresAt().isAfter(Instant.now())) {
+            throw ApiException.bad("到期时间应晚于当前时间");
+        }
+        var grant = dao.grant(userId, role.id()).orElseGet(() -> new GlobalRoleGrant(userId, role.id()));
+        boolean created = grant.id() == null;
+        Set<Long> currentRoles = new HashSet<>(dao.activeRoleIds(Set.of(userId)).getOrDefault(userId, Set.of()));
+        currentRoles.add(role.id());
+        validateConstraints(ConstraintScope.USER_ROLE,
+                new ConstraintContext(userId, role.id(), currentRoles, Set.of(), applications.stream().findFirst().orElse(0L), "grant"));
+        grant.grant(actor, input.expiresAt());
+        dao.save(grant, created);
+        notifyUserRolesChanged(userId, Set.of(role.id()), applications);
+        rbac.audit(actor, "GLOBAL_ROLE_GRANTED", role.code(), null, null, "用户 ID " + userId);
+        return grant(grant);
+    }
+
+    public void revoke(long userId, long roleId, AdminPrincipal admin) {
+        lockUserAndConfiguration(userId);
+        var grant = dao.grant(userId, roleId).orElseThrow(() -> ApiException.missing("角色分配不存在"));
+        Map<Long, GlobalRole> graph = roleGraph();
+        Set<Long> affected = applicationIds(Set.of(roleId), graph);
+        requireConsoleDelegation(admin, permissionIds(reachableRoles(Set.of(roleId), graph, false), graph));
+        revoke(userId, grant, requireRole(graph, roleId), affected, admin.actor());
+    }
+
+    private void revoke(long userId, GlobalRoleGrant grant, GlobalRole role, Set<Long> applications, String actor) {
+        Set<Long> currentRoles = new HashSet<>(dao.activeRoleIds(Set.of(userId)).getOrDefault(userId, Set.of()));
+        currentRoles.remove(role.id());
+        validateConstraints(ConstraintScope.USER_ROLE,
+                new ConstraintContext(userId, role.id(), currentRoles, Set.of(), applications.stream().findFirst().orElse(0L), "revoke"));
+        dao.delete(grant);
+        notifyUserRolesChanged(userId, Set.of(role.id()), applications);
+        rbac.audit(actor, "GLOBAL_ROLE_REVOKED", role.code(), null, null, "用户 ID " + userId);
+    }
+
+    /** 将持久化约束转换为端口定义并在写入前统一校验。 */
+    private void validateConstraints(ConstraintScope scope, ConstraintContext context) {
+        List<ConstraintDefinition> definitions = dao.constraints(scope).stream()
+                .map(AuthorizationCatalogService::constraintDefinition).toList();
+        List<com.melonhub.rbac.service.port.constraint.ConstraintViolation> violations = constraintEngine
+                .validate(definitions, context).violations();
+        if (!violations.isEmpty()) {
+            String details = violations.stream().map(violation -> violation.code() + "#" + violation.constraintId())
+                    .collect(Collectors.joining(", "));
+            throw ApiException.conflict("RBAC2 约束不满足: " + details);
+        }
+    }
+
+    private static ConstraintDefinition constraintDefinition(RbacConstraint constraint) {
+        return new ConstraintDefinition(constraint.id(), constraint.scope(), constraint.type(), constraint.params(),
+                constraint.enabled());
+    }
+
+    public void saveConsoleScope(long userId, ConsoleScopeInput input, String actor) {
+        lockUserAndConfiguration(userId);
+        var kind = ConsoleOperatorScope.Kind.valueOf(input.kind().name());
+        if (input.departmentIds() != null) {
+            var ids = input.departmentIds();
+            if (kind != ConsoleOperatorScope.Kind.DEPARTMENT || input.targetId() != null || ids.isEmpty()) {
+                throw ApiException.bad("多部门管理范围只可指定部门列表");
+            }
+            if (!directory.departmentsExist(ids)) throw ApiException.missing("部门不存在");
+            if (ids.size() == 1) dao.saveConsoleScope(userId, kind, ids.iterator().next(), null);
+            else dao.saveConsoleDepartments(userId, ids);
+            rbac.audit(actor, "UNIFIED_CONSOLE_SCOPE_CHANGED", "用户 ID " + userId, null, null,
+                    "DEPARTMENT " + ids.stream().sorted().toList());
+            return;
+        }
+        Long department = kind == ConsoleOperatorScope.Kind.DEPARTMENT ? input.targetId() : null;
+        Long application = kind == ConsoleOperatorScope.Kind.APPLICATION ? input.targetId() : null;
+        if ((kind == ConsoleOperatorScope.Kind.PLATFORM) != (input.targetId() == null)) {
+            throw ApiException.bad("范围类型与目标不匹配");
+        }
+        if (department != null && !directory.departmentExists(department)) throw ApiException.missing("部门不存在");
+        if (application != null) requireApplication(application);
+        dao.saveConsoleScope(userId, kind, department, application);
+        rbac.audit(actor, "UNIFIED_CONSOLE_SCOPE_CHANGED", "用户 ID " + userId, department, application, kind.name());
+    }
+
+    public ConsoleScopeInput consoleScope(long userId) {
+        return dao.consoleScope(userId).map(scope -> {
+            var kind = com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind.valueOf(scope.kind().name());
+            if (scope.departmentIds().size() > 1) return new ConsoleScopeInput(kind, null, scope.departmentIds());
+            return new ConsoleScopeInput(kind, scope.kind() == ConsoleOperatorScope.Kind.DEPARTMENT
+                    ? scope.departmentId() : scope.applicationId());
+        }).orElse(null);
+    }
+
+    public List<Long> auditDepartments(long userId, long applicationId) {
+        requireApplication(applicationId);
+        return dao.auditDepartments(userId, applicationId);
+    }
+
+    public void saveAuditDepartments(long userId, long applicationId, Set<Long> departments, String actor) {
+        if (subjects.lockUsers(Set.of(userId)).isEmpty()) throw ApiException.missing("用户不存在");
+        requireApplication(applicationId);
+        if (!directory.departmentsExist(departments)) throw ApiException.missing("存在未登记的部门");
+        dao.saveAuditDepartments(userId, applicationId, departments);
+        rbac.audit(actor, "APPLICATION_AUDIT_SCOPE_CHANGED", "用户 ID " + userId, null, applicationId,
+                "部门 ID " + departments.stream().sorted().toList());
+    }
+
+    public Map<String, Object> importGrants(GrantImportInput input, AdminPrincipal admin) {
+        String actor = admin.actor();
+        var externalIds = input.grants().stream().map(GrantImportRow::externalId).toList();
+        if (new HashSet<>(externalIds).size() != externalIds.size()) throw ApiException.bad("同一批次不能重复导入用户");
+        var users = directory.lockEnabledUsersByExternalIds(externalIds);
+        if (users.size() != externalIds.size()) throw ApiException.conflict("至少一个用户不存在或已停用");
+        dao.lockConfiguration();
+        Map<String, GlobalRole> roles = dao.roles().stream().collect(Collectors.toMap(GlobalRole::code, Function.identity()));
+        var graph = dao.roles().stream().collect(Collectors.toMap(GlobalRole::id, Function.identity()));
+        Set<Long> affectedRoles = new HashSet<>();
+        for (var row : input.grants()) {
+            GlobalRole role = roles.get(row.roleCode());
+            if (role == null || !role.enabled()) throw ApiException.conflict("导入角色不存在或已停用: " + row.roleCode());
+            if (row.expiresAt() != null && !row.expiresAt().isAfter(Instant.now())) throw ApiException.bad("到期时间应晚于当前时间");
+            affectedRoles.add(role.id());
+        }
+        requireConsoleDelegation(admin, permissionIds(reachableRoles(affectedRoles, graph, false), graph));
+        var userIds = users.stream().collect(Collectors.toMap(IdentitySessionStore.UserRow::externalId, IdentitySessionStore.UserRow::id));
+        var newGrants = new ArrayList<GlobalRoleGrant>();
+        var changedByUser = new HashMap<Long, Set<Long>>();
+        int created = 0;
+        int updated = 0;
+        int unchanged = 0;
+        for (var row : input.grants()) {
+            long userId = userIds.get(row.externalId());
+            GlobalRole role = roles.get(row.roleCode());
+            var grant = dao.grant(userId, role.id()).orElseGet(() -> new GlobalRoleGrant(userId, role.id()));
+            boolean isNew = grant.id() == null;
+            if (!isNew && Objects.equals(grant.expiresAt(), row.expiresAt())) {
+                unchanged++;
+                continue;
+            }
+            grant.grant(actor, row.expiresAt());
+            if (isNew) {
+                newGrants.add(grant);
+                created++;
+            } else {
+                dao.save(grant, false);
+                updated++;
+            }
+            changedByUser.computeIfAbsent(userId, ignored -> new LinkedHashSet<>()).add(role.id());
+        }
+        dao.saveNewBatch(newGrants);
+        for (var entry : changedByUser.entrySet()) {
+            notifyUserRolesChanged(entry.getKey(), entry.getValue(), applicationIds(entry.getValue(), graph));
+        }
+        if (!changedByUser.isEmpty()) rbac.audit(actor, "GLOBAL_ROLE_GRANTS_IMPORTED", "global role grants", null, null,
+                "新建 " + created + "，更新 " + updated + "，未变更 " + unchanged);
+        return Map.of("created", created, "updated", updated, "unchanged", unchanged, "total", input.grants().size());
+    }
+
+    public long requestGlobalRole(GlobalRequestInput input, ApplicationCaller caller) {
+        if (caller.applicationId() <= 0) throw ApiException.unauthorized();
+        long userId = directory.lockEnabledUsersByExternalIds(List.of(input.externalId())).stream()
+                .findFirst().orElseThrow(() -> ApiException.missing("用户不存在或已停用")).id();
+        dao.lockConfiguration();
+        var graph = roleGraph();
+        var role = requireRole(graph, input.roleId());
+        var applications = applicationIds(Set.of(role.id()), graph);
+        if (!role.enabled() || !applications.contains(caller.applicationId())) {
+            throw ApiException.missing("该应用没有这个可申请的全局角色");
+        }
+        var entry = new GlobalRoleGovernance(GovernanceKind.REQUEST, userId, role, applications,
+                caller.applicationId(), input.reason().strip(), input.durationDays(), null, caller.actor());
+        dao.save(entry, true);
+        rbac.audit(caller.actor(), "GLOBAL_ACCESS_REQUESTED", role.code(), null, caller.applicationId(), "申请 ID " + entry.id());
+        return entry.id();
+    }
+
+    public GlobalGovernanceView openGlobalReview(GlobalReviewInput input, AdminPrincipal admin) {
+        lockUserAndConfiguration(input.userId());
+        var graph = roleGraph();
+        var role = requireRole(graph, input.roleId());
+        var applications = applicationIds(Set.of(role.id()), graph);
+        requireGovernanceScope(admin, AdminFunction.REVIEW_MANAGE, applications);
+        var grant = dao.grant(input.userId(), input.roleId()).orElseThrow(() -> ApiException.missing("角色分配不存在"));
+        var entry = new GlobalRoleGovernance(GovernanceKind.REVIEW, input.userId(), role, applications,
+                null, input.reason().strip(), null, grant, admin.actor());
+        dao.save(entry, true);
+        rbac.audit(admin.actor(), "GLOBAL_REVIEW_OPENED", role.code(), null, null, "复核 ID " + entry.id());
+        return governanceView(entry);
+    }
+
+    public Map<String, Object> globalGovernanceCases(GovernanceStatus status, int page, int size, AdminPrincipal admin) {
+        requireGovernanceScope(admin, AdminFunction.GOVERNANCE_VIEW, Set.of());
+        var result = dao.governanceCases(status, admin.allApplications() ? null : admin.applicationIds(), page, size);
+        return Map.of("items", result.items().stream().map(AuthorizationCatalogService::governanceView).toList(),
+                "total", result.total(), "page", page, "size", size);
+    }
+
+    public GlobalGovernanceView decideGlobalGovernance(long id, GlobalDecisionInput input, AdminPrincipal admin) {
+        var original = dao.governanceCase(id, false).orElseThrow(() -> ApiException.missing("申请或复核不存在"));
+        long userId = original.userId();
+        boolean userExists = !subjects.lockUsers(Set.of(userId)).isEmpty();
+        dao.lockConfiguration();
+        var entry = governanceCase(id);
+        boolean request = entry.kind() == GovernanceKind.REQUEST;
+        boolean approvalDecision = input.decision() == GovernanceDecision.APPROVE || input.decision() == GovernanceDecision.REJECT;
+        if (request != approvalDecision) throw ApiException.bad("决定与申请或复核类型不匹配");
+        var function = request ? AdminFunction.REQUEST_APPROVE : AdminFunction.REVIEW_MANAGE;
+        requireGovernanceScope(admin, function, entry.applicationIds());
+        if (entry.status() != (request ? GovernanceStatus.PENDING : GovernanceStatus.OPEN)) {
+            throw ApiException.conflict("申请或复核已经处理");
+        }
+        if (!entry.applicationIds().equals(input.applicationIds())) throw ApiException.conflict("请确认完整的应用影响范围");
+        var graph = roleGraph();
+        var role = graph.get(entry.roleId());
+        Set<Long> currentApps = role == null ? Set.of() : applicationIds(Set.of(role.id()), graph);
+        requireGovernanceScope(admin, function, currentApps);
+        if ((input.decision() == GovernanceDecision.APPROVE || input.decision() == GovernanceDecision.REVOKE)
+                && role != null && !currentApps.equals(entry.applicationIds())) {
+            throw ApiException.conflict("角色涉及的应用已变化，请结束本次处理并重新提交");
+        }
+        if (role != null && (input.decision() == GovernanceDecision.APPROVE || input.decision() == GovernanceDecision.REVOKE)) {
+            requireConsoleDelegation(admin, permissionIds(reachableRoles(Set.of(role.id()), graph, false), graph));
+        }
+
+        GovernanceStatus outcome;
+        switch (input.decision()) {
+            case APPROVE -> {
+                if (!userExists || identities.userById(userId).isEmpty() || role == null) {
+                    throw ApiException.conflict("用户或角色已不可用");
+                }
+                if (dao.grant(userId, role.id()).filter(grant -> active(grant, Instant.now())).isPresent()) {
+                    throw ApiException.conflict("用户已获得该角色");
+                }
+                Instant expiresAt = entry.durationDays() == null ? null : Instant.now().plus(entry.durationDays(), ChronoUnit.DAYS);
+                var grant = grant(userId, role, new GrantInput(expiresAt), currentApps, admin.actor());
+                entry.recordApproval(grant.grantId(), grant.expiresAt());
+                outcome = GovernanceStatus.APPROVED;
+            }
+            case REJECT -> outcome = GovernanceStatus.REJECTED;
+            case KEEP -> outcome = GovernanceStatus.KEPT;
+            case REVOKE -> {
+                var grant = role == null ? null : dao.grant(userId, role.id()).orElse(null);
+                if (grant == null || !grant.grantId().equals(entry.grantId()) || !active(grant, Instant.now())) {
+                    outcome = GovernanceStatus.SKIPPED;
+                } else {
+                    revoke(userId, grant, role, currentApps, admin.actor());
+                    outcome = GovernanceStatus.REVOKED;
+                }
+            }
+            default -> throw ApiException.bad("不支持的决定");
+        }
+        entry.close(outcome, admin.actor(), input.comment());
+        dao.save(entry, false);
+        rbac.audit(admin.actor(), "GLOBAL_GOVERNANCE_" + outcome.name(), entry.roleCode(), null,
+                entry.sourceApplicationId(), "记录 ID " + entry.id());
+        return governanceView(entry);
+    }
+
+    private GlobalRoleGovernance governanceCase(long id) {
+        return dao.governanceCase(id, true).orElseThrow(() -> ApiException.missing("申请或复核不存在"));
+    }
+
+    private static boolean active(GlobalRoleGrant grant, Instant now) {
+        return grant.expiresAt() == null || grant.expiresAt().isAfter(now);
+    }
+
+    private static void requireGovernanceScope(AdminPrincipal admin, AdminFunction function, Set<Long> applications) {
+        if (!admin.canUse(function) || !admin.allDepartments()
+                || (!admin.allApplications() && !admin.applicationIds().containsAll(applications))) {
+            throw ApiException.forbidden("需要全部部门及角色涉及的全部应用的管理权限");
+        }
+    }
+
+    /** 控制台角色只能由有角色管理权限的操作人处理，且权限上限包括节点祖先。 */
+    private void requireConsoleDelegation(AdminPrincipal admin, Set<Long> ids) {
+        if (admin == null || ids.isEmpty()) return;
+        Long console = dao.applicationId(ConsoleIdentityUseCase.APPLICATION_CODE).orElse(null);
+        if (console == null) return;
+        List<Long> consoleIds = dao.permissions(ids).stream().filter(permission -> permission.applicationId() == console)
+                .map(ApplicationPermission::id).toList();
+        if (consoleIds.isEmpty()) return;
+        if (!admin.canUse(AdminFunction.ROLE_MANAGE) || !admin.canAccessApplication(console)) {
+            throw ApiException.forbidden("该角色包含平台管理权限");
+        }
+        var tree = permissionTree(console);
+        for (long id : consoleIds) {
+            ApplicationPermission node = tree.get(id);
+            while (node != null) {
+                AdminFunction function = AdminFunction.of(node.code());
+                if (function != null && !admin.has(function)) throw ApiException.forbidden("不能授予自己没有的平台权限");
+                node = tree.get(node.parentId());
+            }
+        }
+    }
+
+    private static GlobalGovernanceView governanceView(GlobalRoleGovernance entry) {
+        return new GlobalGovernanceView(entry.id(), entry.kind(), entry.status(), entry.userId(), entry.roleId(),
+                entry.roleCode(), entry.applicationIds(), entry.reason(), entry.durationDays(), entry.grantId(),
+                entry.expiresAt(), entry.openedBy(), entry.openedAt(), entry.decidedBy(), entry.decidedAt(), entry.decisionComment());
+    }
+
+    public List<String> assignedRoleCodes(long userId, long applicationId) {
+        return assignedRoleCodes(Set.of(userId), applicationId).getOrDefault(userId, List.of());
+    }
+
+    public Map<Long, List<String>> assignedRoleCodes(Set<Long> userIds, long applicationId) {
+        if (userIds.isEmpty() || !dao.applicationEnabled(applicationId)) return Map.of();
+        var active = dao.activeRoleIds(userIds);
+        if (active.isEmpty()) return Map.of();
+        Map<Long, GlobalRole> graph = roleGraph();
+        Set<Long> applicationPermissions = dao.permissions(applicationId).stream()
+                .map(ApplicationPermission::id).collect(Collectors.toSet());
+        return active.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+                row -> reachableRoles(row.getValue(), graph, true).stream()
+                        .map(graph::get)
+                        .filter(role -> role.permissionIds().stream().anyMatch(applicationPermissions::contains))
+                        .map(GlobalRole::code).sorted().toList()));
+    }
+
+    public EffectivePermissions effectivePermissions(long userId, long applicationId) {
+        // 继承调用方快照时不能把旧快照写到当前 Redis 代，也不能混用其他事务的读取结果。
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            return computePermissions(userId, applicationId).permissions();
+        }
+        var lookup = cache.globalPermissions(userId, applicationId);
+        if (lookup.status() == AuthorizationCache.Status.HIT) {
+            try {
+                var stored = json.readValue(lookup.payload(), PermissionSnapshot.class);
+                if (stored != null && stored.permissions() != null && !stored.expired()) return stored.permissions();
+            } catch (JsonProcessingException ignored) { /* 用数据库重建不兼容的缓存项。 */ }
+        }
+        var loaded = authorizationSnapshot.execute(status -> computePermissions(userId, applicationId));
+        if (lookup.storeKey() != null) {
+            long ttl = AuthorizationCache.ENTRY_TTL_SECONDS;
+            if (loaded.expiresAt() != null) ttl = Math.min(ttl, loaded.expiresAt().getEpochSecond() - Instant.now().getEpochSecond());
+            try {
+                cache.store(lookup.storeKey(), json.writeValueAsString(loaded), ttl);
+            } catch (JsonProcessingException ignored) { /* 数据库结果仍可返回。 */ }
+        }
+        return loaded.permissions();
+    }
+
+    private record PermissionSnapshot(EffectivePermissions permissions, Instant expiresAt) {
+        boolean expired() { return expiresAt != null && !expiresAt.isAfter(Instant.now()); }
+    }
+
+    private PermissionSnapshot computePermissions(long userId, long applicationId) {
+        var denied = new EffectivePermissions(userId, applicationId, false, List.of(), List.of());
+        if (!dao.applicationEnabled(applicationId)) return new PermissionSnapshot(denied, null);
+        var active = dao.activeGrants(userId, Instant.now());
+        if (active.isEmpty()) return new PermissionSnapshot(denied, null);
+        Map<Long, GlobalRole> graph = roleGraph();
+        Set<Long> roleIds = reachableRoles(active.stream().map(AuthorizationStore.ActiveGrant::roleId).toList(), graph, true);
+        Map<Long, ApplicationPermission> tree = permissionTree(applicationId);
+        Set<Long> direct = new LinkedHashSet<>();
+        Set<Long> inherited = new LinkedHashSet<>();
+        for (long granted : permissionIds(roleIds, graph)) {
+            var path = enabledPath(tree, granted);
+            if (path.isEmpty()) continue;
+            direct.add(granted);
+            inherited.addAll(path);
+        }
+        inherited.removeAll(direct);
+        boolean login = direct.stream().anyMatch(id -> tree.get(id).kind() == ApplicationPermission.Kind.LOGIN)
+                || inherited.stream().anyMatch(id -> tree.get(id).kind() == ApplicationPermission.Kind.LOGIN);
+        Instant expiry = active.stream().map(AuthorizationStore.ActiveGrant::expiresAt).filter(Objects::nonNull)
+                .min(Comparator.naturalOrder()).orElse(null);
+        return new PermissionSnapshot(new EffectivePermissions(userId, applicationId, login,
+                orderedPermissions(tree, direct), orderedPermissions(tree, inherited)), expiry);
+    }
+
+    private void requireApplication(long id) {
+        if (!subjects.applicationExists(id)) throw ApiException.missing("应用不存在");
+    }
+
+    private void lockUserAndConfiguration(long userId) {
+        if (subjects.lockUsers(Set.of(userId)).isEmpty()) throw ApiException.missing("用户不存在");
+        dao.lockConfiguration();
+    }
+
+    private void notifyApplications(Set<Long> applications, String event) {
+        for (long id : applications.stream().sorted().toList()) {
+            cache.touchApplication(id);
+            webhooks.emit(id, event, Map.of("applicationId", id));
+        }
+    }
+
+    private void notifyUserRolesChanged(long userId, Set<Long> roles, Set<Long> applications) {
+        cache.touchUser(userId);
+        if (applications.isEmpty()) return;
+        var user = subjects.user(userId).orElseThrow(() -> ApiException.missing("用户不存在"));
+        var roleIds = roles.stream().sorted().toList();
+        for (long applicationId : applications.stream().sorted().toList()) {
+            webhooks.emit(applicationId, "user.roles.changed", Map.of("applicationId", applicationId,
+                    "userId", userId, "externalId", user.get("externalId"), "roleIds", roleIds));
+        }
+    }
+
+    private Map<Long, ApplicationPermission> permissionTree(long applicationId) {
+        return dao.permissions(applicationId).stream().collect(Collectors.toMap(ApplicationPermission::id, Function.identity()));
+    }
+
+    private Map<Long, GlobalRole> roleGraph() {
+        return dao.roles().stream().collect(Collectors.toMap(GlobalRole::id, Function.identity()));
+    }
+
+    private static GlobalRole requireRole(Map<Long, GlobalRole> roles, long id) {
+        GlobalRole role = roles.get(id);
+        if (role == null) throw ApiException.missing("全局角色不存在");
+        return role;
+    }
+
+    private static ApplicationPermission requirePermission(Map<Long, ApplicationPermission> tree, long id) {
+        ApplicationPermission node = tree.get(id);
+        if (node == null) throw ApiException.missing("该应用下没有此权限节点");
+        return node;
+    }
+
+    private static void validateParent(Map<Long, ApplicationPermission> tree, Long id, PermissionInput input) {
+        if (input.kind() == PermissionKind.LOGIN) {
+            if (input.parentId() != null) throw ApiException.bad("登录权限必须位于根节点");
+            if (tree.values().stream().anyMatch(node -> node.kind() == ApplicationPermission.Kind.LOGIN && !node.id().equals(id))) {
+                throw ApiException.conflict("该应用已有登录权限");
+            }
+            return;
+        }
+        if (input.parentId() == null) throw ApiException.bad("请选择同一应用的上级权限");
+        ApplicationPermission parent = tree.get(input.parentId());
+        if (parent == null) throw ApiException.bad("请选择同一应用的上级权限");
+        if (parent.kind() == ApplicationPermission.Kind.BUTTON
+                || (input.kind() == PermissionKind.BUTTON && parent.kind() == ApplicationPermission.Kind.LOGIN)) {
+            throw ApiException.bad("上级权限的类型不适用");
+        }
+        for (ApplicationPermission ancestor = parent; ancestor != null; ancestor = tree.get(ancestor.parentId())) {
+            if (ancestor.id().equals(id)) throw ApiException.conflict("权限树不能形成循环");
+        }
+    }
+
+    private static Set<Long> reachableRoles(Collection<Long> roots, Map<Long, GlobalRole> roles, boolean onlyEnabled) {
+        var result = new LinkedHashSet<Long>();
+        var queue = new ArrayDeque<>(roots);
+        while (!queue.isEmpty()) {
+            long id = queue.removeFirst();
+            var role = requireRole(roles, id);
+            if ((!onlyEnabled || role.enabled()) && result.add(id)) queue.addAll(role.parentIds());
+        }
+        return result;
+    }
+
+    private static Set<Long> permissionIds(Set<Long> roleIds, Map<Long, GlobalRole> roles) {
+        return roleIds.stream().flatMap(id -> roles.get(id).permissionIds().stream()).collect(Collectors.toSet());
+    }
+
+    private Set<Long> applicationIds(Set<Long> roots, Map<Long, GlobalRole> graph) {
+        Set<Long> permissions = permissionIds(reachableRoles(roots, graph, false), graph);
+        return dao.permissions(permissions).stream().map(ApplicationPermission::applicationId).collect(Collectors.toCollection(HashSet::new));
+    }
+
+    private static List<Long> enabledPath(Map<Long, ApplicationPermission> tree, long leaf) {
+        var path = new ArrayList<Long>();
+        var visited = new HashSet<Long>();
+        for (var node = tree.get(leaf); node != null; node = tree.get(node.parentId())) {
+            if (!node.enabled() || !visited.add(node.id())) return List.of();
+            path.add(node.id());
+            if (node.kind() == ApplicationPermission.Kind.LOGIN) return path;
+        }
+        return List.of();
+    }
+
+    private static List<Permission> orderedPermissions(Map<Long, ApplicationPermission> tree, Set<Long> ids) {
+        return ids.stream().map(tree::get).map(AuthorizationCatalogService::permission).sorted(PERMISSION_ORDER).toList();
+    }
+
+    private static Permission permission(ApplicationPermission node) {
+        return new Permission(node.id(), node.applicationId(), node.parentId(), node.code(), node.name(),
+                PermissionKind.valueOf(node.kind().name()), node.route(), node.sortOrder(), node.enabled());
+    }
+
+    private static Role role(GlobalRole role) {
+        return new Role(role.id(), role.code(), role.name(), role.description(), role.enabled(), role.parentIds(), role.permissionIds());
+    }
+
+    private static Grant grant(GlobalRoleGrant grant) {
+        return new Grant(grant.roleId(), grant.grantId(), grant.grantedBy(), grant.expiresAt());
+    }
+}

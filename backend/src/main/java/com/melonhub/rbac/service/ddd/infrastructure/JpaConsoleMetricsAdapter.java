@@ -2,7 +2,6 @@ package com.melonhub.rbac.service.ddd.infrastructure;
 
 import static com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdapter.toVisibility;
 import static com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdapter.ts;
-
 import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.AuditDao;
 import com.melonhub.rbac.dao.GovernanceDao;

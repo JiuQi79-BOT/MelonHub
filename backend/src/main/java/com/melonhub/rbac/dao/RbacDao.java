@@ -1,5 +1,7 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.service.port.authorization.AuthorizationSubjects;
+
 import com.melonhub.rbac.entity.Application;
 import com.melonhub.rbac.entity.ApplicationKey;
 import com.melonhub.rbac.entity.AuditEvent;

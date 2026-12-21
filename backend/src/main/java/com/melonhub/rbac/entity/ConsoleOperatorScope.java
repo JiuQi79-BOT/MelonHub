@@ -10,6 +10,8 @@ import java.util.Set;
 
 @Entity
 @Table(name = "console_operator_scopes")
+@lombok.AllArgsConstructor
+@lombok.Getter
 public class ConsoleOperatorScope {
     public enum Kind { PLATFORM, DEPARTMENT, APPLICATION }
 

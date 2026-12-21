@@ -7,12 +7,12 @@ import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.RequiresFunction;
-import com.melonhub.rbac.service.port.AuditSealUseCase;
-import com.melonhub.rbac.service.port.ConsoleUseCase;
-import com.melonhub.rbac.service.port.GovernanceUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
-import com.melonhub.rbac.service.port.WebhookUseCase;
-import com.melonhub.rbac.service.OrganizationImportService;
+import com.melonhub.rbac.service.port.audit.AuditSealUseCase;
+import com.melonhub.rbac.service.port.console.ConsoleUseCase;
+import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
+import com.melonhub.rbac.service.port.rbac.RbacUseCase;
+import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
+import com.melonhub.rbac.service.port.governance.OrganizationImportUseCase;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.Map;
@@ -27,10 +27,10 @@ public class GovernanceController {
     private final WebhookUseCase webhooks;
     private final AuditSealUseCase auditSeal;
     private final RbacUseCase rbac;
-    private final OrganizationImportService organizationImport;
+    private final OrganizationImportUseCase organizationImport;
 
     public GovernanceController(GovernanceUseCase g, ConsoleUseCase console, WebhookUseCase webhooks,
-                                AuditSealUseCase auditSeal, RbacUseCase rbac, OrganizationImportService organizationImport) {
+                                AuditSealUseCase auditSeal, RbacUseCase rbac, OrganizationImportUseCase organizationImport) {
         this.g = g; this.console = console; this.webhooks = webhooks; this.auditSeal = auditSeal; this.rbac = rbac;
         this.organizationImport = organizationImport;
     }

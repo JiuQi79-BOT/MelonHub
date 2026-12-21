@@ -6,8 +6,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.melonhub.rbac.service.port.IdentityUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.identity.IdentityUseCase;
+import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import com.melonhub.rbac.service.port.audit.AuditLogEntry;
 import com.melonhub.rbac.service.port.audit.AuditLogPort;
 import com.melonhub.rbac.service.port.audit.AuditLogQuery;
