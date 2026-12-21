@@ -108,3 +108,7 @@ docker service logs --since 2m --timestamps -f melonhub_melonhub-backend
 ```
 
 在浏览器的网络面板获取菜单请求的 `X-Request-Id`，用同一编号对应后端日志。演示路径见 [双系统操作手册](../doc/双系统操作手册.md#4-菜单请求日志演示)。
+
+## 历史业务库迁移和核对
+
+正式环境已经切换到 MySQL。后续发布跳过历史导入。仅在恢复旧备份时，在隔离 V34–V36 副本上用 `scripts/export-mongodb-to-mysql.py backup.gz --import-missing private.sql --reconcile counts.sql` 生成受限文件。先核对表和主键归属，再通过 MySQL 客户端执行 private.sql（禁止 force，任一错误断开回滚），执行 counts.sql，逐表对比源行数、目标行数、相同行数。再执行一次核实没有新增、旧行未被改写。冲突必须人工复核，尤其是审计锚点与角色 ID。演练完成且有可恢复的备份后才可在停写窗口操作正式库。完成后运行签名回填，销毁临时 SQL，核对健康接口、控制台和课程身份。禁止将明文快照导入已加密的库。

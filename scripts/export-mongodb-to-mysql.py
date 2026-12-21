@@ -149,13 +149,47 @@ def reconcile_sql(tables):
     yield 'ROLLBACK;'
 
 
+def import_missing_sql(tables):
+    """仅用于密文迁移之前的离线副本。对已有主键不做 UPDATE，其他冲突立即失败。"""
+    yield "SET NAMES utf8mb4;"
+    yield "SET SESSION time_zone = '+00:00';"
+    yield "START TRANSACTION;"
+    for table, (columns, rows) in tables.items():
+        keys = PRIMARY_KEYS.get(table, ('id',))
+        if 'parent_id' in columns and 'id' in columns:
+            remaining = {r['id']: r for r in rows}
+            ordered = []
+            while remaining:
+                roots = [r for r in remaining.values() if r['parent_id'] not in remaining]
+                if not roots:
+                    raise ValueError('父子关系存在环。')
+                ordered.extend(remaining.pop(r['id']) for r in roots)
+            rows = ordered
+        names = ', '.join(columns)
+        yield f"SELECT '{table}' AS table_name, COUNT(*) AS before_count FROM {table};"
+        for row in rows:
+            values = ', '.join(literal(row[c], c) for c in columns)
+            match = ' AND '.join(f'{k} = {literal(row[k], k)}' for k in keys)
+            yield (f'INSERT INTO {table} ({names}) SELECT {values} FROM DUAL '
+                   f'WHERE NOT EXISTS (SELECT 1 FROM {table} WHERE {match});')
+        yield f"SELECT '{table}' AS table_name, COUNT(*) AS after_count FROM {table};"
+    yield 'COMMIT;'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('backup', type=Path)
     parser.add_argument('--reconcile', type=Path, help='新建私有 SQL 文件。对账结果仅含表名与计数。')
+    parser.add_argument('--import-missing', type=Path, help='新建私有 SQL 文件，仅向 V34–V36 副本补缺失主键。')
     args = parser.parse_args()
     try:
         tables = relational_rows(load(args.backup))
+        if args.import_missing:
+            import os
+            with os.fdopen(os.open(args.import_missing, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+                           'w', encoding='utf-8') as output:
+                for statement in import_missing_sql(tables):
+                    output.write(statement + '\n')
         if args.reconcile:
             with args.reconcile.open('x', encoding='utf-8') as output:
                 for statement in reconcile_sql(tables):

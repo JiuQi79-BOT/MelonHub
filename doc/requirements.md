@@ -499,3 +499,7 @@ mvn -f backend/pom.xml test "-Dtest=*UnitTest"
 ### W01 · 三套用例
 
 端口按功能归档，三种策略通过条件装配。统一身份协议、组织导入、控制台身份、API 目录和全局授权都有独立实现。FullPower 的事务入口转发给目录服务，GlobalRole 持有仓储。以 BackendStrategyWiringUnitTest、ArchitectureBoundaryUnitTest、GlobalAuthorizationIntegrationTest 与 R31 核对。
+
+### W02 · MySQL 业务库
+
+MySQL 是唯一业务存储。日志单用 MongoDB。保留只读对账，增加按主键补缺的历史恢复模式。R31 只补录健康接口在交接版本已有的 storage 字段。线上本次只读核验为 mysql、database UP、cache UP，未重复导入。

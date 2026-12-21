@@ -472,7 +472,8 @@
     "cache" : "string",
     "database" : "string",
     "model" : "string",
-    "status" : "string"
+    "status" : "string",
+    "storage" : "string"
   },
   "GET /api/v1/access-requests" : [ {
     "applicationId" : "integer",
