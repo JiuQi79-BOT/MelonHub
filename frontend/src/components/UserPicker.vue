@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { get, type PageResult } from '../api'
-import type { User } from '../types'
+import type { User, UserSummary } from '../types'
 
-const props = withDefaults(defineProps<{ departmentId?: number; multiple?: boolean; placeholder?: string; exclude?: number[] }>(), { multiple: false, placeholder: '输入姓名、外部标识或邮箱搜索' })
+const props = withDefaults(defineProps<{ initialUser?: UserSummary; departmentId?: number; multiple?: boolean; placeholder?: string; exclude?: number[] }>(), { multiple: false, placeholder: '输入姓名、外部标识或邮箱搜索' })
 const value = defineModel<number | number[] | undefined>('value')
 const emit = defineEmits<{ (e: 'pick', user: User | undefined): void; (e: 'picks', users: User[]): void }>()
 const results = shallowRef<User[]>([]), loading = ref(false)
 const known = new Map<number, User>()
 let sequence = 0, timer: ReturnType<typeof setTimeout> | undefined
 
-const label = (u: User) => `${u.name}（${u.externalId}）${u.enabled ? '' : ' · 已停用'}`
+const label = (u: UserSummary) => `${u.name}（${u.externalId}）${u.enabled ? '' : ' · 已停用'}`
 const options = computed(() => {
   const selected = (Array.isArray(value.value) ? value.value : value.value ? [value.value] : []).filter(id => !results.value.some(u => u.id === id))
-  const extra = selected.map(id => known.get(id)).filter((u): u is User => !!u)
-  return [...extra, ...results.value].filter(u => !props.exclude?.includes(u.id)).map(u => ({ value: u.id, label: label(u) }))
+  const extra = selected.filter(id => !props.exclude?.includes(id)).map(id => {
+    const user = known.get(id) ?? (props.initialUser?.id === id ? props.initialUser : undefined)
+    return user ? { value: id, label: label(user) } : { value: id, label: '用户 #' + id + '（请搜索核对）', disabled: true }
+  })
+  return [...extra, ...results.value.filter(u => !props.exclude?.includes(u.id)).map(u => ({ value: u.id, label: label(u) }))]
 })
 
 async function run(keyword: string) {

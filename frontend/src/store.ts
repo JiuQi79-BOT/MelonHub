@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { get, session } from './api'
 import { functionLabels } from './labels'
-import type { AdminFunctionCode, Application, Department, Health, Principal } from './types'
+import type { AdminFunctionCode, Application, Department, Health, Principal, UserSummary } from './types'
 
 /** Functions that change what every department shares; only accounts over all departments can use them (see AdminFunction). */
 const PLATFORM_WIDE = new Set<AdminFunctionCode>(['department.manage', 'application.manage', 'application.credentials', 'role.manage'])
@@ -54,8 +54,22 @@ export const useHub = defineStore('hub', () => {
       health.value = { status: 'DOWN', database: 'UNKNOWN', cache: 'UNKNOWN' }
     }
   }
-  function signIn(principal: Principal) { me.value = principal }
+  // Hand off just the display fields once, without putting personal data in the URL or browser storage.
+  let pendingGrant: UserSummary | undefined
+  function prepareGrant({ id, name, externalId, enabled }: UserSummary) {
+    pendingGrant = { id, name, externalId, enabled }
+  }
+  function takeGrantTarget(id: number) {
+    const target = pendingGrant
+    pendingGrant = undefined
+    return target?.id === id ? target : undefined
+  }
+  function signIn(principal: Principal) {
+    pendingGrant = undefined
+    me.value = principal
+  }
   function signOut() {
+    pendingGrant = undefined
     session.clear()
     me.value = null
     departments.value = []
@@ -65,6 +79,6 @@ export const useHub = defineStore('hub', () => {
   return {
     me, departments, applications, health,
     can, denial, inDepartment, canManageUser, departmentName, applicationName, departmentOptions, applicationOptions,
-    loadLists, refreshHealth, signIn, signOut,
+    loadLists, refreshHealth, prepareGrant, takeGrantTarget, signIn, signOut,
   }
 })

@@ -29,6 +29,7 @@ export interface User {
   id: number; name: string; externalId: string; email: string; enabled: boolean;
   securityVersion: number; createdAt: string; departmentIds: number[]
 }
+export type UserSummary = Pick<User, 'id' | 'name' | 'externalId' | 'enabled'>
 export interface AuditEvent {
   id: number; actor: string; action: string; target: string; detail: string; sourceIp: string; createdAt: string
   departmentId: number | null; departmentName: string | null; applicationId: number | null; applicationName: string | null

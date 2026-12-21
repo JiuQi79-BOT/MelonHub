@@ -167,6 +167,7 @@ function more(row: User, key: string) {
 
 const canGrant = computed(() => !!hub.me?.allApplications && !!hub.me.allDepartments && hub.can('authorization.assign'))
 function grantRoles(row: User) {
+  hub.prepareGrant(row)
   router.push({ path: '/authorization', query: { tab: 'grants', userId: String(row.id) } })
 }
 const accessOpen = ref(false), accessUser = ref<number>()

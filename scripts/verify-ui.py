@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 import threading
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import sync_playwright
 
 DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
@@ -13,6 +13,7 @@ ROOT = "/api/admin/authorization"
 ROLE = dict(id=3, name="课程教师", code="teacher", enabled=True, permissionIds=[8], parentIds=[])
 PERMISSION = dict(id=8, code="login", name="允许登录", kind="LOGIN", enabled=True, applicationId=2, parentId=None)
 USER = dict(id=4, name="示例员工", externalId="sample-04", email="", departmentIds=[1], enabled=True)
+LATER_USER = dict(USER, id=81, name="后页员工", externalId="sample-81")
 DEPARTMENT = dict(id=1, name="教研室", code="teaching", memberCount=1)
 APP = dict(id=2, name="课程管理", enabled=True, code="course-project-management", permissionCount=1)
 RESPONSES = {
@@ -35,6 +36,7 @@ RESPONSES = {
     ROOT + "/roles": [ROLE],
     ROOT + "/constraints": [],
     ROOT + "/governance": dict(items=[], total=0),
+    ROOT + "/users/81/roles": [],
     ROOT + "/users/4/roles": [dict(roleId=3, grantId="test", grantedBy="demo", expiresAt=None)],
     ROOT + "/applications/2/permissions": [PERMISSION],
     ROOT + "/users/4/applications/2/permissions": dict(loginAllowed=True, direct=[PERMISSION], inherited=[]),
@@ -53,7 +55,11 @@ class Server(SimpleHTTPRequestHandler):
         if path not in RESPONSES:
             errors.append(path)
             return self.send_error(404)
-        payload = json.dumps(RESPONSES[path]).encode()
+        data = RESPONSES[path]
+        # The user table can find an account outside the picker's first page.
+        if path == "/api/admin/users" and parse_qs(urlsplit(self.path).query).get("keyword") == [LATER_USER["externalId"]]:
+            data = dict(data, items=[LATER_USER])
+        payload = json.dumps(data).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
@@ -102,6 +108,24 @@ def check(page, base):
                 page.get_by_text("允许登录此应用", exact=True).wait_for()
                 page.locator(".ant-drawer-close").first.click()
                 page.locator(".ant-drawer-open").first.wait_for(state="hidden")
+                search = page.get_by_placeholder("姓名、外部标识或邮箱", exact=True)
+                search.fill(LATER_USER["externalId"])
+                search.press("Enter")
+                row = page.locator('tr[data-row-key="81"]:visible')
+                row.get_by_text("分配角色", exact=True).click()
+                page.wait_for_url("**/#/authorization?tab=grants&userId=81")
+                page.wait_for_load_state("networkidle")
+                picked = page.locator(".ant-tabs-tabpane-active .ant-select-selection-item").first
+                assert picked.inner_text() == "后页员工（sample-81）", picked.inner_text()
+                assert LATER_USER["externalId"] not in page.url
+                page.reload()
+                page.wait_for_load_state("networkidle")
+                assert picked.inner_text() == "用户 #81（请搜索核对）", picked.inner_text()
+                picker = page.locator(".ant-tabs-tabpane-active .ant-select").first
+                picker.click()
+                picker.locator("input").fill(LATER_USER["externalId"])
+                page.locator(".ant-select-item-option:visible").filter(has_text="sample-81").first.click()
+                assert picked.inner_text() == "后页员工（sample-81）", picked.inner_text()
             if path == "/departments":
                 page.get_by_text("部门成员", exact=True).first.click()
                 page.wait_for_url("**/#/users?departmentId=1")

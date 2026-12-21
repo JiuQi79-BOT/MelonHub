@@ -14,6 +14,7 @@ import UserPicker from '../components/UserPicker.vue'
 
 const hub = useHub()
 const route = useRoute()
+const initialUser = hub.takeGrantTarget(Number(route.query.userId))
 const app = ref<number>(), tab = ref(hub.me?.allApplications ? 'roles' : 'permissions')
 const permissions = ref<ApplicationPermission[]>([]), roles = ref<GlobalRole[]>([]), grants = ref<GlobalRoleGrant[]>([])
 const allPermissions = ref<ApplicationPermission[]>([])
@@ -350,7 +351,7 @@ const submitDecision = () => run(async () => {
     </a-tab-pane>
     <a-tab-pane v-if="globalScope" key="grants" tab="用户角色">
       <a-space wrap class="authorization-space">
-        <UserPicker v-model:value="userId" class="authorization-select" />
+        <UserPicker v-model:value="userId" :initial-user="initialUser" class="authorization-select" />
         <a-select v-model:value="grantRole" :options="eligibleRoles" class="authorization-select" placeholder="选择全局角色" />
         <a-date-picker v-model:value="expiresAt" show-time value-format="YYYY-MM-DDTHH:mm:ssZ" placeholder="到期时间（可空）" />
         <GuardedButton fn="authorization.assign" type="primary" :disabled="!scopedUser || !grantRole" :loading="busy" @click="assign">保存分配</GuardedButton>
