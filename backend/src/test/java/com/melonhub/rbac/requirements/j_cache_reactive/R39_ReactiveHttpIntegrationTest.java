@@ -67,13 +67,15 @@ class R39_ReactiveHttpIntegrationTest extends SecurityIntegrationSupport {
     }
 
     @Test void bothHttpStacksRespectSnapshotRevocationAndCachedRead(CapturedOutput logs) throws Exception {
-        operator = login(account(AdminPrincipal.SUPER_ADMIN, null));
+        String admin = account(AdminPrincipal.SUPER_ADMIN, null);
+        operator = login(admin);
         String name = "reactive-" + suffix;
         user = identity.provisionUser(new Requests.User("统一身份",name,"", List.of()),PASSWORD,"test");
         long root = permission(a1,null,"login",PermissionKind.LOGIN);
         long page = permission(a1,root,"orders",PermissionKind.PAGE);
         long role = role(Set.of(page),Set.of());
         send(put(grantPath(role)),Map.of()).andExpect(status().isOk());
+        db.update("UPDATE admin_accounts SET enabled=FALSE WHERE username=?", admin);
         TestTransaction.flagForCommit();
         TestTransaction.end();
 

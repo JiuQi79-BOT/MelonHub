@@ -523,3 +523,7 @@ EpochCacheManager 复用现有 Redis 代标记、事务写屏障和故障恢复�
 ### W07 · 统一身份高频接口
 
 仅 FullPower 启动 Reactor Netty 与独立 MySQL R2DBC 池。前端按策略转发 5 个原路径，其余路径由 MVC 处理。登录走 BCrypt 工作线程，读模型按会话、目标应用与代标记加密缓存。R39_ReactiveHttpIntegrationTest 同时读取 R31 快照，比对 HTTP 返回，检查热读 SQL 计数和注销即时失效。
+
+### W08 · 领域模型与代码追踪
+
+更新 domain-model 四页图源、packages 和后端 UML 导读。主图关联业务表、迁移元数据和审计集合，后续三页使用相同的 RBAC2 业务情景。

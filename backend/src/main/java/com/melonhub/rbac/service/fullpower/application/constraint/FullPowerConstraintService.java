@@ -1,5 +1,7 @@
 package com.melonhub.rbac.service.fullpower.application.constraint;
 
+import com.melonhub.rbac.service.fullpower.domain.collaboration.ConstraintDependencies;
+
 import com.melonhub.rbac.service.port.constraint.*;
 import com.melonhub.rbac.service.port.audit.AuditWriter;
 import com.melonhub.rbac.exception.ApiException;
@@ -9,14 +11,21 @@ import java.util.function.Function;
 
 /** 规则维护和快照选择与校验器解耦。 */
 @org.springframework.stereotype.Service
-@lombok.RequiredArgsConstructor
 @Transactional(readOnly = true)
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "fullpower")
 public class FullPowerConstraintService implements ConstraintUseCase {
-    private final com.melonhub.rbac.service.fullpower.domain.collaboration.ConstraintDependencies dependencies;
+    private final ConstraintDependencies dependencies;
     private final ConstraintRepository repository;
     private final List<ConstraintChecker> checkers;
     private final org.springframework.beans.factory.ObjectProvider<AuditWriter> audit;
+
+    public FullPowerConstraintService(ConstraintRepository repository, List<ConstraintChecker> checkers,
+            org.springframework.beans.factory.ObjectProvider<AuditWriter> audit) {
+        this.repository = repository;
+        this.checkers = List.copyOf(checkers);
+        this.dependencies = new ConstraintDependencies(repository, this.checkers);
+        this.audit = audit;
+    }
 
     @Override public List<ConstraintDefinition> list() { return repository.all(); }
 

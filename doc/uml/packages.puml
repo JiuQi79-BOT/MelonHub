@@ -42,6 +42,16 @@ A ..> D
 A ..> Boundary
 I ..> D
 I ..> Shared
+package "service.fullpower.domain.gateway" as Gateway {}
+package "security.integrity" as Protection {}
+package "config.ReactiveRoutes" as Netty {}
+package "Spring Data R2DBC" as R2 {}
+Netty ..> Port
+FApp ..> Gateway
+FInf ..> Gateway
+FInf ..> R2
+FInf ..> Protection
+Shared ..> Protection
 FApp ..> Port
 FApp ..> FDom
 FInf ..> FDom
@@ -50,7 +60,8 @@ Shared ..> JPA
 Logging ..> Port
 Model ..> Value
 note bottom of Port
-AuthUseCase、IdentityUseCase 等 10 个用例接口。
+16 个同步用例接口，按业务子包组织。
+另有 FullPower 专用 ReactiveIdentityUseCase。
 实现关系在类图中展开；包之间画编译期依赖。
 end note
 note bottom of D

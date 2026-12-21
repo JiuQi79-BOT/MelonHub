@@ -143,3 +143,9 @@ FullPower 的入口位于 `service.fullpower.application`，领域对象和仓�
 ```
 
 也可设置 `PLANTUML_JAR` 后直接运行脚本。图使用 Microsoft YaHei；导出后需打开 PNG 核对字体、连线、执行条与布局。生成器见 [render-uml.ps1](../scripts/render-uml.ps1)。
+
+## 按职责读图
+
+[领域与存储](uml/domain-model.svg) 从用户、组织和应用出发，按注释定位关系表和日志集合。图内无包前缀的字段以 entity 包持久化对象为准。ApplicationApi.permissionIds 对应集合表两列，日志视图位于 service.port.audit。迁移记录由 Flyway 维护。
+
+同一个 RBAC2 决策可沿三条路径阅读。[结构化](uml/domain-model_001.svg) 在服务中投影候选集合并调用插件。[DDD](uml/domain-model_002.svg) 把快照交给领域服务和两个聚合。[FullPower](uml/domain-model_003.svg) 在 User 和 Role 内使用构造时注入的仓储与校验器。这里的 User 是规则对象，与首图同名 JPA 实体分属两个包。[包图](uml/packages.svg) 另列出高频鉴权网关及适配器。
