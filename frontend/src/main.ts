@@ -22,6 +22,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/users', component: () => import('./pages/Users.vue'), meta: { title: '用户', group: '组织与软件', functions: ['org.view'] } },
   { path: '/applications', component: () => import('./pages/Applications.vue'), meta: { title: '软件接入', group: '组织与软件', functions: ['org.view'] } },
   { path: '/authorization', component: () => import('./pages/Authorization.vue'), meta: { title: '统一授权', group: '授权治理', functions: ['domain.view'], allDepartments: true } },
+  { path: '/constraints', component: () => import('./pages/Constraints.vue'), meta: { title: '授权约束', group: '授权治理', functions: ['domain.view'], allDepartments: true } },
   { path: '/roles', component: () => import('./pages/Roles.vue'), meta: { title: '角色', group: '授权管理', domain: true, functions: ['domain.view'] } },
   { path: '/permissions', component: () => import('./pages/Permissions.vue'), meta: { title: '权限', group: '授权管理', domain: true, functions: ['domain.view'] } },
   { path: '/assignments', component: () => import('./pages/Assignments.vue'), meta: { title: '用户授权', group: '授权管理', domain: true, functions: ['domain.view'] } },

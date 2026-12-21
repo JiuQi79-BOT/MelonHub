@@ -1,5 +1,7 @@
 package com.melonhub.rbac.service.fullpower.application.rbac;
 
+import com.melonhub.rbac.service.port.constraint.*;
+
 import static com.melonhub.rbac.service.port.rbac.RbacUseCase.ZONE;
 import com.melonhub.rbac.service.fullpower.application.common.FullPowerBoundary;
 import com.melonhub.rbac.dao.Visibility;
@@ -41,6 +43,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 @org.springframework.stereotype.Component
 @ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "fullpower")
 public class RbacCatalogService {
+    @org.springframework.beans.factory.annotation.Autowired private ConstraintUseCase rules;
+
     private static final int MAX_ACTIVE_KEYS = 10;
     private static final int MEMBER_ATTEMPTS = 3;
 
@@ -79,7 +83,7 @@ public class RbacCatalogService {
         result.put("database", database ? "UP" : "DOWN");
         result.put("storage", "mysql");
         result.put("cache", cache.health());
-        result.put("model", "RBAC1");
+        result.put("model", "RBAC2");
         return result;
     }
 
@@ -515,6 +519,7 @@ public class RbacCatalogService {
             }
             if (!repository.lockRole(role)) throw DomainException.missing("角色不存在");
             var before = new HashSet<>(repository.lockedRolePermissionIds(role));
+            checkPermissions(role, app, wanted);
             repository.replaceRolePermissions(role, dept, app, wanted);
             cache.touchDomain(dept, app);
             events.emit(app, "role.permissions.changed", Map.of("roleId", role, "departmentId", dept));
@@ -567,6 +572,8 @@ public class RbacCatalogService {
         if (repository.lockedMembersCount(wanted, dept) != wanted.size()) {
             throw DomainException.forbidden("用户不属于当前部门");
         }
+        for (long id : plan.added()) rules.domainRoles(id, dept, app, List.of(role), List.of());
+        for (long id : plan.removed()) rules.domainRoles(id, dept, app, List.of(), List.of(role));
         repository.removeRoleMembers(role, plan.removed());
         repository.addRoleMembers(role, dept, app, plan.added(), actor);
         var changed = new ArrayList<>(plan.added());
@@ -622,6 +629,7 @@ public class RbacCatalogService {
             var plan = aggregate.planBatchRoleAdditions(users, roles, currentByUser, body.expiresInDays(), now);
             for (var entry : plan.rolesToAddByUser().entrySet()) {
                 long user = entry.getKey();
+                rules.domainRoles(user, dept, app, entry.getValue(), List.of());
                 for (long role : entry.getValue()) {
                     repository.grantRole(user, dept, app, role, plan.sharedExpiry(), actor);
                 }
@@ -663,6 +671,7 @@ public class RbacCatalogService {
             var aggregate = new DomainAuthorizationAggregate(new IsolationDomain(dept, app));
             var plan = aggregate.planUserRoleReplacement(wanted, current, expiresInDays, overrides, Instant.now());
 
+            rules.validate(ConstraintScope.USER_ROLE, new ConstraintContext(user, 0, wanted, Set.of(), app, "domain"));
             repository.removeUserRoles(user, plan.removedRoleIds());
             for (var change : plan.grantsToApply()) {
                 repository.grantRole(user, dept, app, change.roleId(), change.expiresAt(), actor);
@@ -716,6 +725,7 @@ public class RbacCatalogService {
                     Long mapped = permissionMap.get(oldPermId);
                     if (mapped != null) mappedPermissions.add(mapped);
                 }
+                checkPermissions(createdRole, app, mappedPermissions);
                 repository.replaceRolePermissions(createdRole, target, app, mappedPermissions);
             }
             int permissionsCreated = plan.permissionsToCreate().size();
@@ -813,5 +823,10 @@ public class RbacCatalogService {
 
     private void audit(String actor, String action, String target, Long dept, Long app) {
         audit(actor, action, target, dept, app, "");
+    }
+
+    private void checkPermissions(long role, long app, java.util.Collection<Long> ids) {
+        rules.validate(ConstraintScope.ROLE_PERMISSION,
+                new ConstraintContext(0, role, java.util.Set.of(), java.util.Set.copyOf(ids), app, "domain"));
     }
 }

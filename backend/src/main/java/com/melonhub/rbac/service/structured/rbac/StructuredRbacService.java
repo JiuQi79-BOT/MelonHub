@@ -1,5 +1,7 @@
 package com.melonhub.rbac.service.structured.rbac;
 
+import com.melonhub.rbac.service.port.constraint.*;
+
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -40,6 +42,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "structured", matchIfMissing = true)
 public class StructuredRbacService implements RbacUseCase {
+    @org.springframework.beans.factory.annotation.Autowired private ConstraintUseCase rules;
+
     public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final int MAX_ACTIVE_KEYS = 10;
     private static final int MEMBER_ATTEMPTS = 3;
@@ -70,7 +74,7 @@ public class StructuredRbacService implements RbacUseCase {
         result.put("database", database ? "UP" : "DOWN");
         result.put("storage", "mysql");
         result.put("cache", cache.health());
-        result.put("model", "RBAC1");
+        result.put("model", "RBAC2");
         return result;
     }
 
@@ -436,6 +440,7 @@ public class StructuredRbacService implements RbacUseCase {
         if (dao.scopedCount("permissions", wanted, dept, app) != wanted.size()) throw ApiException.forbidden("关联记录不属于当前隔离域");
         if (!dao.lockRole(role)) throw ApiException.missing("角色不存在");
         var before = new HashSet<>(dao.lockedRolePermissionIds(role));
+        checkPermissions(role, app, wanted);
         dao.replaceRolePermissions(role, dept, app, wanted);
         cache.touchDomain(dept, app);
         webhooks.emit(app, "role.permissions.changed", Map.of("roleId", role, "departmentId", dept));
@@ -485,6 +490,8 @@ public class StructuredRbacService implements RbacUseCase {
         if (dao.lockedMembers(wanted, dept) != wanted.size()) throw ApiException.forbidden("用户不属于当前部门");
         var added = wanted.stream().filter(u -> !before.contains(u)).toList();
         var removed = before.stream().filter(u -> !wanted.contains(u)).toList();
+        for (long id : added) rules.domainRoles(id, dept, app, List.of(role), List.of());
+        for (long id : removed) rules.domainRoles(id, dept, app, List.of(), List.of(role));
         dao.removeRoleMembers(role, removed);
         dao.addRoleMembers(role, dept, app, added, actor);
         var changed = new ArrayList<>(added);
@@ -532,6 +539,7 @@ public class StructuredRbacService implements RbacUseCase {
         int changedUsers = 0, grants = 0;
         for (long user : users) {
             var current = dao.lockedAssignments(user, dept, app);
+            rules.domainRoles(user, dept, app, roles, List.of());
             var added = new ArrayList<Long>();
             for (long role : roles) {
                 Timestamp held = current.get(role);
@@ -579,6 +587,7 @@ public class StructuredRbacService implements RbacUseCase {
         Instant uniform = expiresInDays == null ? null : now.plus(expiresInDays, ChronoUnit.DAYS);
         var current = dao.lockedAssignments(user, dept, app);
         var removed = current.keySet().stream().filter(role -> !wanted.contains(role)).toList();
+        rules.validate(ConstraintScope.USER_ROLE, new ConstraintContext(user, 0, wanted, Set.of(), app, "domain"));
         dao.removeUserRoles(user, removed);
         int expiryChanges = 0;
         for (long role : wanted) {
@@ -643,6 +652,7 @@ public class StructuredRbacService implements RbacUseCase {
         for (var r : dao.roles(source, app)) {
             if (existingRoles.contains((String) r.get("code"))) { rolesSkipped++; continue; }
             long created = dao.createRole(target, app, (String) r.get("name"), (String) r.get("code"), text((String) r.get("description")), Boolean.TRUE.equals(r.get("enabled")));
+            checkPermissions(created, app, grants.getOrDefault(number(r.get("id")), List.of()));
             dao.replaceRolePermissions(created, target, app, new LinkedHashSet<>(grants.getOrDefault(number(r.get("id")), List.of())));
             rolesCreated++;
         }
@@ -757,4 +767,9 @@ public class StructuredRbacService implements RbacUseCase {
     @SuppressWarnings("unchecked") private static List<Map<String,Object>> rows(Object value) { return (List<Map<String,Object>>) value; }
     @SuppressWarnings("unchecked") private static List<String> strings(Object value) { return (List<String>) value; }
     @SuppressWarnings("unchecked") private static List<Long> longs(Object value) { return (List<Long>) value; }
+
+    private void checkPermissions(long role, long app, java.util.Collection<Long> ids) {
+        rules.validate(ConstraintScope.ROLE_PERMISSION,
+                new ConstraintContext(0, role, java.util.Set.of(), java.util.Set.copyOf(ids), app, "domain"));
+    }
 }

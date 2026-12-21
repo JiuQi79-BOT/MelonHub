@@ -30,7 +30,6 @@ import com.melonhub.rbac.service.fullpower.domain.model.ConsoleOperatorScope;
 import com.melonhub.rbac.service.fullpower.domain.model.GlobalRole;
 import com.melonhub.rbac.service.fullpower.domain.model.GlobalRoleGrant;
 import com.melonhub.rbac.service.fullpower.domain.model.GlobalRoleGovernance;
-import com.melonhub.rbac.service.fullpower.domain.model.RbacConstraint;
 import com.melonhub.rbac.exception.ApiException;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
@@ -39,8 +38,7 @@ import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;
 import com.melonhub.rbac.service.port.audit.AuditWriter;
 import com.melonhub.rbac.service.port.webhook.AuthorizationEventSink;
 import com.melonhub.rbac.service.port.constraint.ConstraintContext;
-import com.melonhub.rbac.service.port.constraint.ConstraintDefinition;
-import com.melonhub.rbac.service.port.constraint.ConstraintEngine;
+import com.melonhub.rbac.service.port.constraint.ConstraintUseCase;
 import com.melonhub.rbac.service.port.constraint.ConstraintScope;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -78,7 +76,7 @@ public class AuthorizationCatalogService {
     private final AuthorizationEventSink webhooks;
     private final ObjectMapper json;
     private final TransactionTemplate authorizationSnapshot;
-    private final ConstraintEngine constraintEngine = ConstraintEngine.withDefaults();
+    @org.springframework.beans.factory.annotation.Autowired private ConstraintUseCase rules;
 
     public AuthorizationCatalogService(AuthorizationStore dao, IdentityDirectoryStore directory, IdentitySessionStore identities,
                                 AuthorizationSubjects subjects, AuditWriter rbac,
@@ -202,7 +200,7 @@ public class AuthorizationCatalogService {
         Set<Long> currentRoles = new HashSet<>(dao.activeRoleIds(Set.of(userId)).getOrDefault(userId, Set.of()));
         currentRoles.add(role.id());
         validateConstraints(ConstraintScope.USER_ROLE,
-                new ConstraintContext(userId, role.id(), currentRoles, Set.of(), applications.stream().findFirst().orElse(0L), "grant"));
+                new ConstraintContext(userId, role.id(), currentRoles, Set.of(), 0L, "grant"));
         grant.grant(actor, input.expiresAt());
         dao.save(grant, created);
         notifyUserRolesChanged(userId, Set.of(role.id()), applications);
@@ -223,31 +221,17 @@ public class AuthorizationCatalogService {
         Set<Long> currentRoles = new HashSet<>(dao.activeRoleIds(Set.of(userId)).getOrDefault(userId, Set.of()));
         currentRoles.remove(role.id());
         validateConstraints(ConstraintScope.USER_ROLE,
-                new ConstraintContext(userId, role.id(), currentRoles, Set.of(), applications.stream().findFirst().orElse(0L), "revoke"));
+                new ConstraintContext(userId, role.id(), currentRoles, Set.of(), 0L, "revoke"));
         dao.delete(grant);
         notifyUserRolesChanged(userId, Set.of(role.id()), applications);
         rbac.audit(actor, "GLOBAL_ROLE_REVOKED", role.code(), null, null, "用户 ID " + userId);
     }
 
-    /** 将持久化约束转换为端口定义并在写入前统一校验。 */
     private void validateConstraints(ConstraintScope scope, ConstraintContext context) {
-        List<ConstraintDefinition> definitions = dao.constraints(scope).stream()
-                .map(AuthorizationCatalogService::constraintDefinition).toList();
-        List<com.melonhub.rbac.service.port.constraint.ConstraintViolation> violations = constraintEngine
-                .validate(definitions, context).violations();
-        if (!violations.isEmpty()) {
-            String details = violations.stream().map(violation -> violation.code() + "#" + violation.constraintId())
-                    .collect(Collectors.joining(", "));
-            throw ApiException.conflict("RBAC2 约束不满足: " + details);
-        }
+        rules.validate(scope, context);
     }
 
-    private static ConstraintDefinition constraintDefinition(RbacConstraint constraint) {
-        return new ConstraintDefinition(constraint.id(), constraint.scope(), constraint.type(), constraint.params(),
-                constraint.enabled());
-    }
-
-    public void saveConsoleScope(long userId, ConsoleScopeInput input, String actor) {
+        public void saveConsoleScope(long userId, ConsoleScopeInput input, String actor) {
         lockUserAndConfiguration(userId);
         var kind = ConsoleOperatorScope.Kind.valueOf(input.kind().name());
         if (input.departmentIds() != null) {
@@ -299,7 +283,9 @@ public class AuthorizationCatalogService {
     public Map<String, Object> importGrants(GrantImportInput input, AdminPrincipal admin) {
         String actor = admin.actor();
         var externalIds = input.grants().stream().map(GrantImportRow::externalId).toList();
-        if (new HashSet<>(externalIds).size() != externalIds.size()) throw ApiException.bad("同一批次不能重复导入用户");
+        if (input.grants().stream().map(row -> List.of(row.externalId(), row.roleCode())).distinct().count() != externalIds.size())
+            throw ApiException.bad("同一批次不能重复导入用户角色关系");
+        externalIds = externalIds.stream().distinct().toList();
         var users = directory.lockEnabledUsersByExternalIds(externalIds);
         if (users.size() != externalIds.size()) throw ApiException.conflict("至少一个用户不存在或已停用");
         dao.lockConfiguration();
@@ -314,6 +300,15 @@ public class AuthorizationCatalogService {
         }
         requireConsoleDelegation(admin, permissionIds(reachableRoles(affectedRoles, graph, false), graph));
         var userIds = users.stream().collect(Collectors.toMap(IdentitySessionStore.UserRow::externalId, IdentitySessionStore.UserRow::id));
+        Map<Long, Set<Long>> proposed = new HashMap<>();
+        Map<Long, Set<Long>> current = dao.activeRoleIds(new HashSet<>(userIds.values()));
+        for (GrantImportRow row : input.grants()) {
+            long uid = userIds.get(row.externalId());
+            proposed.computeIfAbsent(uid, key -> new HashSet<>(current.getOrDefault(key, Set.of())))
+                    .add(roles.get(row.roleCode()).id());
+        }
+        proposed.forEach((uid, ids) -> validateConstraints(ConstraintScope.USER_ROLE,
+                new ConstraintContext(uid, 0L, ids, Set.of(), 0L, "import")));
         var newGrants = new ArrayList<GlobalRoleGrant>();
         var changedByUser = new HashMap<Long, Set<Long>>();
         int created = 0;
@@ -673,5 +668,31 @@ public class AuthorizationCatalogService {
 
     private static Grant grant(GlobalRoleGrant grant) {
         return new Grant(grant.roleId(), grant.grantId(), grant.grantedBy(), grant.expiresAt());
+    }
+
+    public List<Grant> replaceGrants(long user, Set<Long> roleIds, AdminPrincipal admin) {
+        lockUserAndConfiguration(user);
+        Map<Long, GlobalRole> graph = roleGraph();
+        Map<Long, GlobalRoleGrant> current = dao.grants(user).stream().collect(Collectors.toMap(GlobalRoleGrant::roleId, Function.identity()));
+        Set<Long> changed = new HashSet<>(current.keySet());
+        changed.addAll(roleIds);
+        for (long id : roleIds) {
+            if (!requireRole(graph, id).enabled()) throw ApiException.conflict("角色已停用");
+        }
+        requireConsoleDelegation(admin, permissionIds(reachableRoles(changed, graph, false), graph));
+        validateConstraints(ConstraintScope.USER_ROLE, new ConstraintContext(user, 0, roleIds, Set.of(), 0, "replace"));
+        for (GlobalRoleGrant grant : current.values()) {
+            if (!roleIds.contains(grant.roleId())) dao.delete(grant);
+        }
+        for (long id : roleIds) {
+            GlobalRoleGrant grant = current.get(id);
+            if (grant != null && active(grant, Instant.now())) continue;
+            if (grant == null) grant = new GlobalRoleGrant(user, id);
+            grant.grant(admin.actor(), null);
+            dao.save(grant, grant.id() == null);
+        }
+        notifyUserRolesChanged(user, changed, applicationIds(changed, graph));
+        rbac.audit(admin.actor(), "GLOBAL_ROLES_REPLACED", "用户 ID " + user, null, null);
+        return grants(user);
     }
 }

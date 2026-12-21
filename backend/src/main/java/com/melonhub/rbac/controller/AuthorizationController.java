@@ -1,5 +1,8 @@
 package com.melonhub.rbac.controller;
 
+import com.melonhub.rbac.service.port.constraint.*;
+import com.melonhub.rbac.service.port.constraint.ConstraintUseCase.*;
+
 import static com.melonhub.rbac.security.AdminFunction.DOMAIN_ASSIGN;
 import static com.melonhub.rbac.security.AdminFunction.DOMAIN_CONFIGURE;
 import static com.melonhub.rbac.security.AdminFunction.DOMAIN_VIEW;
@@ -288,5 +291,67 @@ public class AuthorizationController {
         AdminPrincipal admin = AdminAccess.allDepartments(request);
         if (!admin.allApplications()) throw ApiException.forbidden("全局角色需要管理全部应用");
         return admin;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired private ConstraintUseCase constraints;
+
+    public record RuleInput(@jakarta.validation.constraints.NotNull ConstraintScope scope,
+                            @jakarta.validation.constraints.NotNull ConstraintType type,
+                            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max=20) Map<String, Object> params,
+                            @jakarta.validation.constraints.NotNull Boolean enabled) {
+        ConstraintCommand command() { return new ConstraintCommand(scope, type, params, enabled); }
+    }
+    public record SwitchInput(@jakarta.validation.constraints.NotNull Boolean enabled) {}
+
+    @RequiresFunction(DOMAIN_VIEW)
+    @GetMapping("/constraints")
+    List<ConstraintDefinition> constraints(HttpServletRequest request) {
+        requireGlobalScope(request);
+        return constraints.list();
+    }
+
+    @RequiresFunction(DOMAIN_CONFIGURE)
+    @PostMapping("/constraints")
+    @ResponseStatus(HttpStatus.CREATED)
+    ConstraintDefinition createConstraint(@Valid @RequestBody RuleInput input, HttpServletRequest request) {
+        return constraints.save(null, input.command(), requireGlobalScope(request).actor());
+    }
+
+    @RequiresFunction(DOMAIN_CONFIGURE)
+    @PutMapping("/constraints/{id}")
+    ConstraintDefinition updateConstraint(@PathVariable @Positive long id, @Valid @RequestBody RuleInput input,
+                                          HttpServletRequest request) {
+        return constraints.save(id, input.command(), requireGlobalScope(request).actor());
+    }
+
+    @RequiresFunction(DOMAIN_CONFIGURE)
+    @PutMapping("/constraints/{id}/enabled")
+    ConstraintDefinition enableConstraint(@PathVariable @Positive long id, @Valid @RequestBody SwitchInput input,
+                                          HttpServletRequest request) {
+        return constraints.enable(id, input.enabled(), requireGlobalScope(request).actor());
+    }
+
+    @RequiresFunction(DOMAIN_CONFIGURE)
+    @DeleteMapping("/constraints/{id}")
+    void deleteConstraint(@PathVariable @Positive long id, HttpServletRequest request) {
+        constraints.delete(id, requireGlobalScope(request).actor());
+    }
+
+    @RequiresFunction(DOMAIN_VIEW)
+    @GetMapping("/constraints/status")
+    ConstraintResult constraintStatus(@RequestParam(required=false) @Positive Long userId,
+                                      @RequestParam(required=false) @Positive Long roleId,
+                                      @RequestParam(required=false) @Positive Long applicationId, HttpServletRequest request) {
+        requireGlobalScope(request);
+        return constraints.status(userId, roleId, applicationId);
+    }
+
+    public record GrantSet(@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max=500)
+                           java.util.Set<@jakarta.validation.constraints.NotNull @Positive Long> roleIds) {}
+
+    @RequiresFunction(DOMAIN_ASSIGN)
+    @PutMapping("/users/{user}/roles")
+    List<Grant> replaceGrants(@PathVariable @Positive long user, @Valid @RequestBody GrantSet input, HttpServletRequest request) {
+        return authorization.replaceGrants(user, input.roleIds(), requireGlobalScope(request));
     }
 }

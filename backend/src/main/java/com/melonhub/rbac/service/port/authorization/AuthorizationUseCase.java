@@ -53,4 +53,7 @@ public interface AuthorizationUseCase {
     default AuthorizationResult execute(AuthorizationCommand command) {
         return new AuthorizationResult(grant(command.userId(), command.roleId(), command.input(), command.actor()));
     }
+
+    /** 按一次提交的最终集合校验，保留仍然存在的授权期限。 */
+    List<Grant> replaceGrants(long user, Set<Long> roleIds, AdminPrincipal admin);
 }

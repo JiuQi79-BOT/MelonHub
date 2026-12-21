@@ -27,7 +27,7 @@ public class LayerLoggingAspect {
     }
 
     @Around("within(com.melonhub.rbac.controller..*) || "
-            + "within(com.melonhub.rbac.service..*) || within(com.melonhub.rbac.dao..*) || "
+            + "(within(com.melonhub.rbac.service..*) && !within(com.melonhub.rbac.service..domain..*)) || within(com.melonhub.rbac.dao..*) || "
             + "within(com.melonhub.rbac.repository..*)")
     public Object record(ProceedingJoinPoint joinPoint) throws Throwable {
         long started = System.nanoTime();

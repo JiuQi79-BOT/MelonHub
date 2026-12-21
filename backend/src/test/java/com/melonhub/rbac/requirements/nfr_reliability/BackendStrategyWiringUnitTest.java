@@ -78,11 +78,22 @@ class BackendStrategyWiringUnitTest {
             "com.melonhub.rbac.service.ddd.application",
             "com.melonhub.rbac.service.ddd.infrastructure",
             "com.melonhub.rbac.service.fullpower.application",
+            "com.melonhub.rbac.service.fullpower.domain.collaboration",
             "com.melonhub.rbac.service.fullpower.infrastructure"
     })
     static class StubInfrastructureConfig {
         @Bean com.melonhub.rbac.dao.AuthorizationDao authorizationDao() { return mock(com.melonhub.rbac.dao.AuthorizationDao.class); }
         @Bean com.melonhub.rbac.dao.OrganizationDao organizationDao() { return mock(com.melonhub.rbac.dao.OrganizationDao.class); }
+        @Bean jakarta.persistence.EntityManager em() { return mock(jakarta.persistence.EntityManager.class); }
+        @Bean com.melonhub.rbac.security.integrity.RecordProtection protection() {
+            return mock(com.melonhub.rbac.security.integrity.RecordProtection.class);
+        }
+        @Bean com.melonhub.rbac.security.integrity.SignedRows signedRows() {
+            return mock(com.melonhub.rbac.security.integrity.SignedRows.class);
+        }
+        @Bean com.melonhub.rbac.dao.RolePermissionIntegrity linkIntegrity() {
+            return mock(com.melonhub.rbac.dao.RolePermissionIntegrity.class);
+        }
         @Bean RbacDao rbacDao() { return mock(RbacDao.class); }
         @Bean ContextDao contextDao() { return mock(ContextDao.class); }
         @Bean AuthDao authDao() { return mock(AuthDao.class); }

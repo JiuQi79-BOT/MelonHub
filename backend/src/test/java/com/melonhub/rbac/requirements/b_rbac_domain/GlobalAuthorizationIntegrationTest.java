@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.b_rbac_domain;
 
+import com.melonhub.rbac.service.port.constraint.*;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -724,5 +726,70 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         persistence.clear();
         send(get(effectivePath(a1)), null).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INTEGRITY_VIOLATION"));
+    }
+
+    private long constraint(String scope, String type, Map<String, Object> params) throws Exception {
+        byte[] body = send(post(AUTHORIZATION + "/constraints"), Map.of("scope", scope, "type", type,
+                "enabled", true, "params", params)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsByteArray();
+        return mapper.readTree(body).get("id").asLong();
+    }
+
+    @Test
+    void simultaneousCompanionsAndRemovalUseFinalSet() throws Exception {
+        long a = role(Set.of(loginOne), Set.of());
+        long b = role(Set.of(loginTwo), Set.of());
+        long rule = constraint("USER_ROLE", "CO_OCCURRENCE", Map.of("requiredRoleId", a, "companionRoleId", b));
+        send(put(grantPath(a)), Map.of()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONSTRAINT_CO_OCCURRENCE"))
+                .andExpect(jsonPath("$.violations[0].constraintId").value(rule));
+        send(put(AUTHORIZATION + "/users/" + user + "/roles"), Map.of("roleIds", List.of(a, b)))
+                .andExpect(status().isOk());
+        send(delete(grantPath(b)), null).andExpect(status().isConflict());
+        send(get(AUTHORIZATION + "/constraints/status").param("userId", Long.toString(user)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.violations").isEmpty());
+        send(put(AUTHORIZATION + "/constraints/" + rule + "/enabled"), Map.of("enabled", false)).andExpect(status().isOk());
+        send(delete(grantPath(b)), null).andExpect(status().isNoContent());
+        send(delete(AUTHORIZATION + "/constraints/" + rule), null).andExpect(status().isOk());
+    }
+
+    @Test
+    void rolePermissionConflictAndCompanionAreCheckedOnBothSides() throws Exception {
+        constraint("ROLE_PERMISSION", "MUTUAL_EXCLUSION", Map.of("leftPermissionId", loginOne, "rightPermissionId", loginTwo));
+        constraint("ROLE_PERMISSION", "CO_OCCURRENCE", Map.of("requiredPermissionId", buttonOne, "companionPermissionId", pageOne));
+        send(post(AUTHORIZATION + "/roles"), new RoleInput("both", "both", "", true, Set.of(), Set.of(loginOne, loginTwo, buttonOne)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.violations.length()").value(2));
+        role(Set.of(buttonOne, pageOne), Set.of());
+    }
+
+    @Test
+    void perApplicationLimitAndInvalidBounds() throws Exception {
+        long a = role(Set.of(loginOne), Set.of());
+        long b = role(Set.of(loginTwo), Set.of());
+        constraint("USER_ROLE", "CARDINALITY", Map.of("applicationId", a1, "maximum", 0));
+        send(put(grantPath(b)), Map.of()).andExpect(status().isOk());
+        send(put(grantPath(a)), Map.of()).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONSTRAINT_CARDINALITY"));
+        send(post(AUTHORIZATION + "/constraints"), Map.of("scope", "USER_ROLE", "type", "CARDINALITY",
+                "enabled", true, "params", Map.of("minimum", 2, "maximum", 1))).andExpect(status().isBadRequest());
+    }
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class Extension {
+        @org.springframework.context.annotation.Bean
+        ConstraintChecker timeWindow() {
+            return new ConstraintChecker() {
+                public boolean supports(ConstraintType type) { return type.value().equals("TIME_WINDOW"); }
+                public java.util.Optional<ConstraintViolation> validate(ConstraintDefinition d, ConstraintContext context) {
+                    return java.util.Optional.of(new ConstraintViolation(d.id(), "CONSTRAINT_TIME_WINDOW", "不在允许时间内"));
+                }
+            };
+        }
+    }
+
+    @Test
+    void registeredCheckerNeedsNoTableOrEngineChange() throws Exception {
+        long role = role(Set.of(loginOne), Set.of());
+        constraint("USER_ROLE", "TIME_WINDOW", Map.of());
+        send(put(grantPath(role)), Map.of()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONSTRAINT_TIME_WINDOW"));
     }
 }

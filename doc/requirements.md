@@ -507,3 +507,7 @@ MySQL 是唯一业务存储。日志单用 MongoDB。保留只读对账，增加
 ### W04 · 用户与授权安全
 
 采用 BCrypt、AES-GCM 和版本化 HMAC-SHA256。V37 扩容和集合封签，V38 分批回填。姓名改为带密钥的等值检索，工号、邮箱支持模糊查询。直接修改用户、授权期限和角色权限关联应返回 409 INTEGRITY_VIOLATION。覆盖入口为 GlobalAuthorizationIntegrationTest 和 R36_FieldSecurityUnitTest。
+
+### W03 · RBAC2
+
+全局关系按用户和角色的最终集合检查。隔离域规则在 params.kind 指定 DOMAIN。三个策略分别部署基数、互斥和有向共现插件，SPI 支持增加类型而不修改引擎。R35_Rbac2ConstraintUnitTest 和 GlobalAuthorizationIntegrationTest 覆盖两侧关系、整组授予、回收、停用、越界和测试插件。

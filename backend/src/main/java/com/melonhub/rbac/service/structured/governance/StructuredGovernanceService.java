@@ -1,5 +1,7 @@
 package com.melonhub.rbac.service.structured.governance;
 
+import com.melonhub.rbac.service.port.constraint.*;
+
 import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
@@ -39,6 +41,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "structured", matchIfMissing = true)
 public class StructuredGovernanceService implements GovernanceUseCase {
+    @org.springframework.beans.factory.annotation.Autowired private ConstraintUseCase rules;
+
     private final GovernanceDao gov;
     private final RbacDao dao;
     private final ContextDao contexts;
@@ -93,6 +97,7 @@ public class StructuredGovernanceService implements GovernanceUseCase {
         Instant expires = days == null ? null : Instant.now().truncatedTo(ChronoUnit.SECONDS).plus(days, ChronoUnit.DAYS);
         dao.lockUser(user).orElseThrow(() -> ApiException.missing("用户不存在"));
         if (!dao.lockedMember(user, dept)) throw ApiException.conflict("用户已不属于该部门，无法授权");
+        rules.domainRoles(user, dept, app, List.of(role), List.of());
         dao.grantRole(user, dept, app, role, expires == null ? null : Timestamp.from(expires), actor);
         if (gov.decide(id, "APPROVED", actor, text(body.comment()), expires == null ? null : Timestamp.from(expires)) == 0)
             throw ApiException.conflict("申请已被并发处理");
@@ -209,12 +214,16 @@ public class StructuredGovernanceService implements GovernanceUseCase {
         var users = new TreeSet<Long>();
         for (var item : revocations) if (item.get("userId") != null) users.add(number(item.get("userId")));
         dao.lockUsers(users);
+        rules.review(app, revocations.stream().filter(item -> item.get("userId") != null && item.get("roleId") != null)
+                .map(item -> new ConstraintUseCase.ReviewGrant(number(item.get("userId")), number(item.get("departmentId")),
+                        number(item.get("roleId")), (String) item.get("grantId"))).toList());
         var domains = new LinkedHashMap<Long, List<Long>>();
         var touched = new LinkedHashSet<Long>();
         int revoked = 0, skipped = 0;
         for (var item : revocations) {
             boolean applied = item.get("userId") != null && item.get("roleId") != null
                     && gov.revokeGrant(number(item.get("userId")), number(item.get("roleId")), (String) item.get("grantId")) > 0;
+
             gov.markApplied(number(item.get("id")), !applied);
             if (!applied) { skipped++; continue; }
             long user = number(item.get("userId"));
@@ -415,6 +424,7 @@ public class StructuredGovernanceService implements GovernanceUseCase {
                 }
                 boolean enabled = r.enabled() == null || r.enabled();
                 Long roleId = dao.scopedIdByCode("roles", dept, app, r.code()).orElse(null);
+                checkPermissions(roleId == null ? 0L : roleId, app, grants);
                 if (roleId == null) {
                     dao.replaceRolePermissions(dao.createRole(dept, app, r.name(), r.code(), text(r.description()), enabled), dept, app, grants);
                     rolesCreated++;
@@ -482,4 +492,9 @@ public class StructuredGovernanceService implements GovernanceUseCase {
     private static long number(Object value) { return ((Number) value).longValue(); }
     private static String text(String value) { return Objects.requireNonNullElse(value, "").strip(); }
     @SuppressWarnings("unchecked") private static List<Map<String,Object>> rows(Object value) { return (List<Map<String,Object>>) value; }
+
+    private void checkPermissions(long role, long app, java.util.Collection<Long> ids) {
+        rules.validate(ConstraintScope.ROLE_PERMISSION,
+                new ConstraintContext(0, role, java.util.Set.of(), java.util.Set.copyOf(ids), app, "domain"));
+    }
 }

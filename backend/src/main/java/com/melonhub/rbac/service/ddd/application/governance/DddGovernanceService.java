@@ -1,5 +1,7 @@
 package com.melonhub.rbac.service.ddd.application.governance;
 
+import com.melonhub.rbac.service.port.constraint.*;
+
 import com.melonhub.rbac.service.ddd.application.common.DddBoundary;
 import com.melonhub.rbac.dao.Visibility;
 import com.melonhub.rbac.dto.Requests;
@@ -43,6 +45,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "ddd")
 public class DddGovernanceService implements GovernanceUseCase {
+    @org.springframework.beans.factory.annotation.Autowired private ConstraintUseCase rules;
+
     private final GovernanceRepositoryPort governance;
     private final RbacRepositoryPort rbacRepo;
     private final PermissionContextRepositoryPort contexts;
@@ -110,6 +114,7 @@ public class DddGovernanceService implements GovernanceUseCase {
             if (!rbacRepo.isLockedMember(plan.userId(), plan.departmentId())) {
                 throw DomainException.conflict("用户已不属于该部门，无法授权");
             }
+            rules.domainRoles(plan.userId(), plan.departmentId(), plan.applicationId(), List.of(plan.roleId()), List.of());
             rbacRepo.grantRole(plan.userId(), plan.departmentId(), plan.applicationId(), plan.roleId(), plan.expiresAt(), actor);
             if (governance.decideRequest(id, "APPROVED", actor, plan.comment(), plan.expiresAt()) == 0) {
                 throw DomainException.conflict("申请已被并发处理");
@@ -244,12 +249,15 @@ public class DddGovernanceService implements GovernanceUseCase {
             var review = governance.findReview(reviewId).orElseThrow(() -> DomainException.missing("复核不存在"));
             var revocations = governance.pendingRevocations(reviewId);
             rbacRepo.lockUsers(AccessReviewAggregate.orderedUsersToLock(revocations));
+            rules.review(review.applicationId(), revocations.stream().filter(item -> item.canAttemptRevoke())
+                    .map(item -> new ConstraintUseCase.ReviewGrant(item.userId(), item.departmentId(), item.roleId(), item.grantId())).toList());
             var domains = new LinkedHashMap<Long, List<Long>>();
             var touched = new LinkedHashSet<Long>();
             int revoked = 0, skipped = 0;
             for (var item : revocations) {
                 boolean applied = item.canAttemptRevoke()
                         && governance.revokeMatchingGrant(item.userId(), item.roleId(), item.grantId()) > 0;
+
                 governance.markReviewItemApplied(item.itemId(), !applied);
                 if (!applied) {
                     skipped++;
@@ -453,6 +461,7 @@ public class DddGovernanceService implements GovernanceUseCase {
                     }
                     boolean enabled = r.enabled() == null || r.enabled();
                     Long roleId = rbacRepo.scopedIdByCode("roles", dept, app, r.code()).orElse(null);
+                    checkPermissions(roleId == null ? 0L : roleId, app, grants);
                     if (roleId == null) {
                         rbacRepo.replaceRolePermissions(
                                 rbacRepo.createRole(dept, app, r.name(), r.code(), text(r.description()), enabled),
@@ -545,4 +554,9 @@ public class DddGovernanceService implements GovernanceUseCase {
     private static String text(String value) { return Objects.requireNonNullElse(value, "").strip(); }
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> rows(Object value) { return (List<Map<String, Object>>) value; }
+
+    private void checkPermissions(long role, long app, java.util.Collection<Long> ids) {
+        rules.validate(ConstraintScope.ROLE_PERMISSION,
+                new ConstraintContext(0, role, java.util.Set.of(), java.util.Set.copyOf(ids), app, "domain"));
+    }
 }

@@ -131,4 +131,11 @@ public class ApiErrors {
         log.error("Unhandled request failure", e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body("INTERNAL_ERROR", "服务内部错误，请联系管理员并提供请求编号"));
     }
+
+    @ExceptionHandler(com.melonhub.rbac.service.port.constraint.ConstraintConflict.class)
+    ResponseEntity<Map<String, Object>> constraints(com.melonhub.rbac.service.port.constraint.ConstraintConflict error) {
+        Map<String, Object> result = new LinkedHashMap<>(body(error.violations().get(0).code(), error.getMessage()));
+        result.put("violations", error.violations());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(result);
+    }
 }

@@ -171,4 +171,8 @@ public class FullPowerAuthorizationService implements AuthorizationUseCase {
         return catalog.effectivePermissions(userId, applicationId);
     }
 
+    @Override @Transactional
+    public List<Grant> replaceGrants(long user, Set<Long> roleIds, AdminPrincipal admin) {
+        return catalog.replaceGrants(user, roleIds, admin);
+    }
 }

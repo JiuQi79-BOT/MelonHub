@@ -39,6 +39,7 @@ const menu = computed(() => {
     ] },
     { key: 'grant', label: '授权治理', children: [
       { key: '/authorization', icon: icon(SafetyOutlined), label: '统一授权', functions: ['domain.view'], allDepartments: true },
+      { key: '/constraints', icon: icon(SafetyOutlined), label: '授权约束', functions: ['domain.view'], allDepartments: true },
       ...(hub.mongoStorage ? [] : [
         { key: '/approvals', icon: icon(ScheduleOutlined), label: '审批中心', functions: ['governance.view'] as AdminFunctionCode[] },
         { key: '/reviews', icon: icon(ReconciliationOutlined), label: '权限复核', functions: ['governance.view'] as AdminFunctionCode[] },

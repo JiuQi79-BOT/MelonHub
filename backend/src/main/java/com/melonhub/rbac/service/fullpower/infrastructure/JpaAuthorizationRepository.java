@@ -364,7 +364,7 @@ public class JpaAuthorizationRepository implements AuthorizationStore {
         return new RbacConstraint(
                 row.getId(),
                 row.getScope(),
-                row.getType(),
+                row.type(),
                 row.getParams(),
                 row.isEnabled());
     }
@@ -373,7 +373,7 @@ public class JpaAuthorizationRepository implements AuthorizationStore {
         return new com.melonhub.rbac.entity.RbacConstraint(
                 row.getId(),
                 row.getScope(),
-                row.getType(),
+                row.type().value(),
                 row.getParams(),
                 row.isEnabled(), null);
     }
