@@ -1,92 +1,291 @@
-# MelonHub 结构化设计与 DDD 设计的区别与联系
+# 四种设计如何处理同一笔授权
 
-本文以当前 RBAC1 实现为准。图和源码入口见 [后端 UML 与代码导读](后端UML与代码导读.md)。项目在同一个 Spring Boot 工程中保留了 `structured`、`ddd` 和 `fullpower` 三种后端实现，便于比较三种设计方式在同一业务契约下的差异。
+控制台要为员工授予角色 A。A 要求同时持有 B。只提交 A 应返回 409 和规则编号，整组提交 A、B 可以通过，之后单独撤销 B 也要被拒绝。换成角色与权限，规则变成权限 A 依赖权限 B。两者都看变更后的集合，和请求中元素的排列顺序无关。
 
-## 1. 先理解两个概念
+本项目提供 structured、ddd 和 fullpower 三套可运行后端。函数式设计只参与比较。以下片段摘自同一版本的 Java 源文件，链接指向片段首行。校验链从全局授权的 grant、replaceGrants 进入 ConstraintUseCase，保存角色权限则从 saveRole 进入。跨应用规则还会选择所属应用的子集。
 
-### 结构化设计
+## 一、谁拥有数据和判断
 
-结构化设计按照业务用例和处理步骤组织代码。一个服务方法通常负责读取数据、校验前置条件、执行写入、处理事务和触发审计或缓存失效。规则会被拆成方法或过程，由调用顺序保证一次操作的完整性。
+结构化版本由 StructuredConstraintService.evaluate 收集规则，调用同一事务脚本中的过程，返回统一结果。
 
-这种设计适合流程清晰、规则主要表现为步骤的功能。它并不等于“没有对象”，服务、DAO、DTO 和接口仍然是对象和抽象；区别在于业务行为主要由服务过程协调，数据对象通常不承担完整的业务决策。
+[StructuredConstraintService.java 第 104 行](../backend/src/main/java/com/melonhub/rbac/service/structured/constraint/StructuredConstraintService.java#L104)
 
-### DDD 设计
+```java
+        return new ConstraintResult(rules, checkConstraints(rules, projected));
+```
 
-领域驱动设计以业务领域概念和不变量为中心。实体、值对象、聚合和领域服务持有与自身状态相关的行为，应用服务负责组织用例、事务和外部协作，仓储端口隔离持久化实现，基础设施适配器连接 JPA、Redis 和其他技术设施。
+DDD 版本从应用层交出规则快照和计算变更后集合的函数。领域服务选择承担判断的聚合，用户、角色分别处理自己的不变量。
 
-DDD 不是简单地把类放进 `domain` 包，也不是把每个数据库表都改名为实体。判断是否采用了 DDD，要看业务规则是否归属于能够解释这些规则的领域对象，以及领域层是否尽量不依赖具体数据库和 Web 框架。
+[DddConstraintService.java 第 104 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/constraint/DddConstraintService.java#L104)
 
-### 二者的关系
+```java
+        return new ConstraintResult(rules, new com.melonhub.rbac.service.ddd.domain.collaboration.Rbac2DomainService()
+                .check(scope, rules, projected, checkers));
+```
 
-二者都可以使用分层、接口、依赖倒置和面向对象技术，也都需要应用服务来完成一个完整用例。主要区别是业务规则的组织中心不同：结构化设计以流程为中心，DDD 以领域状态、行为和不变量为中心。DDD 仍然包含流程编排，结构化设计也可以有良好的封装，不能只看类的数量、包名或是否使用接口下结论。
+FullPower 的 User 自行通过依赖获取规则及校验器。调用方要理解读取何时发生。函数式方案可显式传入已加载的规则和最终集合，直接返回违规列表。
 
-## 2. 项目中的两套实现
+[User.java 第 16 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/domain/model/User.java#L16)
 
-MelonHub 在一个 Spring Boot 工程里提供三种可选实现。控制器依赖 `service.port` 的用例接口，启动时按 `melonhub.backend-strategy` 选择 `structured`、`ddd` 或 `fullpower`；它们使用同一 MySQL 业务库、HTTP 契约及共享设施。MongoDB 只接收独立运行日志。
+```java
+        List<ConstraintDefinition> rules = dependencies.repository().all().stream().filter(applies).toList();
+        List<ConstraintChecker> checkers = dependencies.checkers();
+```
 
-| 比较点 | 结构化实现 | DDD 实现 |
-| --- | --- | --- |
-| 分解依据 | 以业务用例的步骤组织过程，服务串联读取、校验和写入 | 将部分业务状态与规则封装到领域模型，由应用服务协调事务和外部交互 |
-| 管理员创建 | `StructuredAuthService` 调用静态 `StructuredAdminHierarchyProcedures`，节点与角色功能作为参数输入 | `DddAuthService` 构造持有节点和角色功能的 `AdminHierarchy`，调用 `validateCreate` |
-| 范围判断 | 过程遍历记录及集合 | `AdminScope` 封装部门/软件范围，提供包含关系判断 |
-| API 权限查询 | 服务查询操作映射、读取权限并判断集合包含 | 静态目录负责操作映射，账号模型判断权限，服务通过仓储端口读取数据 |
-| 持久化依赖 | 服务直接依赖 DAO | 应用服务依赖领域仓储端口，基础设施适配器委托共享 DAO |
-| 并发一致性 | 服务事务、统一锁序与 DAO 锁配合过程校验 | 同样需要服务事务与仓储锁；领域对象负责内存中的规则判断 |
-| 测试重点 | 输入数据与过程输出、事务和持久化效果 | 领域决策、应用编排、适配器与事务效果，以及同契约回归 |
-| FullPower | 领域对象通过仓储引用自行加载关联对象并完成协作，应用服务保留事务边界和结果转发 | 领域对象、Dependencies、Gateway 和 Repository 的协作是否独立于 JPA 与 Web |
+## 二、如何协调多个对象
 
-三套实现都由控制器依赖 `service.port` 用例接口，启动时通过 `melonhub.backend-strategy` 选择实现，因此 HTTP 路由、数据库表和对外响应保持一致。结构化实现的主要入口是 `Structured*Service`，DDD 实现的主要入口是 `Ddd*Service`、`domain` 下的模型和 `infrastructure` 下的适配器，FullPower 实现位于 `service.fullpower.application`、`domain` 和 `infrastructure`。
+单条共现判断只需要两个集合成员测试。复杂度集中在先合并增删、筛除无关范围、选择用户或角色。结构化实现扫描规则并逐项收集违规，DDD 让 Rbac2DomainService.check 选择聚合，FullPower 由携带仓储依赖的业务对象继续协作。
 
-项目采用的是面向部分复杂规则的 DDD 实践，不宣称已经完整实施战略 DDD，也不宣称所有 DDD 应用服务都很薄。`DddRbacService` 等仍然包含用例编排和部分校验，这是当前实现的实际边界。
+[StructuredConstraintService.java 第 116 行](../backend/src/main/java/com/melonhub/rbac/service/structured/constraint/StructuredConstraintService.java#L116)
 
-## 3. 用管理员层级说明差异
+```java
+            checker.validate(rule, projected.apply(rule)).ifPresent(violations::add);
+```
 
-创建或修改管理员时，结构化实现由 `StructuredAuthService` 读取账号、角色功能、部门和软件范围，再调用 `StructuredAdminHierarchyProcedures` 按步骤完成校验和写入。规则以过程参数和返回结果的形式传递。
+[Rbac2DomainService.java 第 12 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/collaboration/Rbac2DomainService.java#L12)
 
-DDD 实现由 `DddAuthService` 组装 `AdminHierarchy`，再调用 `validateCreate`、`validateUpdate` 和 `violations`。`AdminHierarchy` 持有节点、子节点索引和角色功能，负责检查父子关系、角色功能边界和管理范围。`AdminScope` 封装部门与软件集合，并提供范围包含判断。
+```java
+        return scope == ConstraintScope.USER_ROLE
+                ? new UserAggregate(rules, projected).checkConstraints(checkers)
+                : new RoleAggregate(rules, projected).checkConstraints(checkers);
+```
 
-这体现了同一业务规则的两种组织方式。前者便于沿着业务步骤阅读，后者让层级和范围不变量靠近掌握这些信息的对象。
+[ConstraintCatalogService.java 第 106 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/application/constraint/ConstraintCatalogService.java#L106)
 
-## 4. 项目中哪些对象属于领域模型
+```java
+        return scope == ConstraintScope.USER_ROLE
+                ? new com.melonhub.rbac.service.fullpower.domain.model.User(dependencies).checkConstraints(applies, projected)
+                : new com.melonhub.rbac.service.fullpower.domain.model.Role(dependencies).checkConstraints(applies, projected);
+```
 
-| 当前类型 | 可以据代码说明的性质 | 不应夸大的说法 |
-| --- | --- | --- |
-| [AdminScope](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/value/AdminScope.java) | 不可变 record，构造时复制集合；按内容比较，封装范围包含关系，是值对象的直接示例 | 不因有一组字段就把所有 DTO 称作值对象 |
-| [AdminHierarchy](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/model/AdminHierarchy.java) | 持有节点、子节点索引和角色功能，检查树结构与授权不变量；可解释为以管理员层级为范围的一致性模型 | 代码注释称“聚合根”，但完整树的读锁和事务在外围；它不是独立持久化实体，也不能单独保证并发一致性 |
-| [IdentityAccountAggregate](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/model/IdentityAccountAggregate.java) | 持有身份、角色和权限快照并提供判断方法 | 名字含 Aggregate 不等于具备完整聚合生命周期、持久化和所有权设计 |
-| [CoursePermissionCatalog](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/value/CoursePermissionCatalog.java) | 静态操作映射目录及查询方法 | 它没有实例值语义，不能称为值对象 |
-| [PasswordPolicy](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/value/PasswordPolicy.java) | 静态密码规则工具 | 规则工具不是密码值对象 |
-| [SystemStatusReport](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/model/SystemStatusReport.java) | 静态状态结果组装函数 | 不因位于 model 包就称为聚合根 |
+函数式设计将投影、校验和合并组合为一个计算。此处三套均使用同一个投影接口，落库和审计仍由各自的事务流程发起。
 
-因此，不能把 `model` 包的类全部称为聚合根，也不能把 `value` 包的类全部称为值对象。聚合表示业务一致性边界和对象所有权，不能按文件数量计算。
+## 三、谁发起读取和保存
 
-## 5. 面向对象责任分配
+结构化和 DDD 版在应用代码中显式保存全局角色。前者使用 DAO 包的存储接口，后者使用自身领域层的仓储接口。FullPower 的目录服务创建或找到角色，调用实例方法保存。
 
-**Information Expert（信息专家）**：`AdminHierarchy` 拥有父子节点和角色功能，负责 `validateCreate` / `validateUpdate` / `violations`；`AdminScope` 拥有部门和软件集合，负责 `coversDepartmentsOf` / `coversApplicationsOf`。判断交给掌握所需信息的对象，而不是让控制器复制规则。
+[StructuredAuthorizationService.java 第 182 行](../backend/src/main/java/com/melonhub/rbac/service/structured/authorization/StructuredAuthorizationService.java#L182)
 
-**High Cohesion（高内聚）**：层级与范围规则分别集中在上述两个模型。`DddAuthService` 负责用例流程，但仍包含前置校验和审计描述，不能说“所有规则都已从应用服务移出”。
+```java
+        dao.save(role, id == null);
+```
 
-**Low Coupling（低耦合）和 Indirection（中介）**：`DddAuthService` 使用 `AdminAccountRepositoryPort`，实际由 `JpaAdminAccountRepositoryAdapter` 委托 `AuthDao`。更换存储实现时，可以保留领域模型及端口契约；仍需保证锁语义和事务行为，接口本身不会自动保证替换正确。
+[DddAuthorizationService.java 第 182 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/authorization/DddAuthorizationService.java#L182)
 
-具体链路：`AccountController.create → AuthUseCase.createAccount → DddAuthService → AdminHierarchy.validateCreate → AdminAccountRepositoryPort`。禁止越界时，在写账号前抛出领域异常，由 `DddBoundary` 转为 HTTP 层使用的异常；事务回滚。
+```java
+        dao.save(role, id == null);
+```
 
-## 6. API 权限查询与双策略体现哪些原则？
+[AuthorizationCatalogService.java 第 153 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/application/authorization/AuthorizationCatalogService.java#L153)
 
-**Controller（控制器）**：`IdentityController.apiPermission` 接受系统事件、读取协议参数并委托 `IdentityUseCase`。它不直接查询数据库或复制权限判定逻辑。GRASP Controller 是责任分配概念，不能只凭类带 `@RestController` 注解就认定实现合理。
+```java
+        GlobalRole role = id == null ? GlobalRole.create(dao) : requireRole(graph, id);
+```
 
-**Polymorphism（多态）和 Protected Variations（受保护变化）**：`StructuredIdentityService` 与 `DddIdentityService` 实现同一 `IdentityUseCase`。HTTP 调用方保持同一契约，启动配置选择实现。变化被隔离在接口后，但新增功能时仍须维护两套实现并执行回归。
+[AuthorizationCatalogService.java 第 166 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/application/authorization/AuthorizationCatalogService.java#L166)
 
-**Information Expert（信息专家）**：DDD 查询中，`IdentityAccountAggregate.hasUiPermission` 持有当前权限集合，所以可负责权限包含判断。这个 API 的领域逻辑较简单，主要差异在责任位置和基础设施隔离；管理员层级 API 更适合展示复杂领域约束。
+```java
+        role.save();
+```
 
-**Pure Fabrication（纯虚构）**：仓储适配器不是业务世界中的实体，而是为了存储职责和降低耦合设计的软件对象。无需为了凑齐全部 GRASP 原则，为每个 API 强行附会所有原则。
+[GlobalRole.java 第 26 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/domain/model/GlobalRole.java#L26)
 
-## 7. 两套实现如何保持可比较
+```java
+    public void save() { repository.save(this, id == null); }
+```
 
-- [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java) 检查源码依赖边界；它不能证明领域建模质量或所有运行行为。
-- [BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java) 检查两种配置的用例端口装配。
-- [DddDomainAndDualStrategyParityUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/DddDomainAndDualStrategyParityUnitTest.java) 与 [R19_AdminTreeUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/e_admin_security/R19_AdminTreeUnitTest.java) 检查选定领域规则和同输入的决策。
-- PR #8 复审已执行后端 65 项单测，以及 `structured`、`ddd` 各 109 项 MySQL 集成测试。Redis 两个集成类排除，前端只有 1 项会话竞态自动测试；不能由此宣称全部需求或两种实现“100% 等价”。详见 [需求与测试矩阵](requirements.md#5-需求与测试代码对照矩阵) 和 [验证记录](验证记录.md)。
+函数式设计可将读取放在外层，以新状态和待提交的动作作为计算结果。要让多个写入保持一致，仍需事务执行器。
 
-比较两套实现时，不能只比较返回值，还要同时看事务、锁顺序、缓存失效、审计和异常映射。项目用同一组用例接口、数据库契约和回归场景约束两套实现；在已执行场景中结果一致，但这不等于证明所有未覆盖场景都完全等价。
+## 四、事务在哪里开始
 
-可以这样概括项目的设计选择：结构化实现提供一条以用例流程为中心的清晰基线，DDD 实现把复杂的管理员层级、授权范围、身份权限和审计规则进一步放入领域模型。两套实现共享契约和基础设施约束，便于验证规则变化，也保留了根据业务复杂度选择实现方式的空间。
+以下是同一 saveRole 入口。三个外层方法保留 Spring 事务边界。结构化和 DDD 服务进入带管理员参数的重载，FullPower 入口委托目录服务。在更新关联和签名时，约束失败必须阻止整笔写入。
+
+[StructuredAuthorizationService.java 第 155 行](../backend/src/main/java/com/melonhub/rbac/service/structured/authorization/StructuredAuthorizationService.java#L155)
+
+```java
+    @Transactional
+    public Role saveRole(Long id, RoleInput input, String actor) {
+        return saveRole(id, input, actor, null);
+    }
+```
+
+[DddAuthorizationService.java 第 155 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/authorization/DddAuthorizationService.java#L155)
+
+```java
+    @Transactional
+    public Role saveRole(Long id, RoleInput input, String actor) {
+        return saveRole(id, input, actor, null);
+    }
+```
+
+[FullPowerAuthorizationService.java 第 67 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/application/authorization/FullPowerAuthorizationService.java#L67)
+
+```java
+    @Transactional
+    public Role saveRole(Long id, RoleInput input, String actor) {
+        return catalog.saveRole(id, input, actor);
+    }
+```
+
+事务边界在外层还能避免依赖同对象内部调用触发代理。响应式的登录与会话写入另外使用 R2DBC 事务管理器，不能把 JDBC 线程绑定的事务直接带到 Reactor 中。函数式方案也要在执行副作用时显式决定事务范围。
+
+## 五、怎样测试
+
+下面从 HTTP 契约同时验证“单独授予失败”和“整组授予成功”。同一测试类随启动配置跑三遍，能发现请求解析、权限、事务与持久化的差异。
+
+[GlobalAuthorizationIntegrationTest.java 第 743 行](../backend/src/test/java/com/melonhub/rbac/requirements/b_rbac_domain/GlobalAuthorizationIntegrationTest.java#L743)
+
+```java
+    void simultaneousCompanionsAndRemovalUseFinalSet() throws Exception {
+        long a = role(Set.of(loginOne), Set.of());
+        long b = role(Set.of(loginTwo), Set.of());
+        long rule = constraint("USER_ROLE", "CO_OCCURRENCE", Map.of("requiredRoleId", a, "companionRoleId", b));
+        send(put(grantPath(a)), Map.of()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONSTRAINT_CO_OCCURRENCE"))
+                .andExpect(jsonPath("$.violations[0].constraintId").value(rule));
+        send(put(AUTHORIZATION + "/users/" + user + "/roles"), Map.of("roleIds", List.of(a, b)))
+                .andExpect(status().isOk());
+        send(delete(grantPath(b)), null).andExpect(status().isConflict());
+```
+
+结构化代码可以直接测试各个校验器。DDD 可以把规则快照交给聚合，不必连接数据库。FullPower 可以构造替身仓储并断言调用次数。纯函数则可验证交换提交顺序、重复应用同一规则等性质，数据库锁与回滚仍需集成测试。
+
+[ConstraintDependencies.java 第 7 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/domain/collaboration/ConstraintDependencies.java#L7)
+
+```java
+public record ConstraintDependencies(ConstraintRepository repository, List<ConstraintChecker> checkers) {}
+```
+
+## 六、换存储会影响哪里
+
+三种写法的差别可以从同名类型的导入路径看出。改变存储时先看接口返回什么，再看谁依赖它。
+
+[StructuredAuthorizationService.java 第 12 行](../backend/src/main/java/com/melonhub/rbac/service/structured/authorization/StructuredAuthorizationService.java#L12)
+
+```java
+import com.melonhub.rbac.dao.AuthorizationStore;
+```
+
+[DddAuthorizationService.java 第 12 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/authorization/DddAuthorizationService.java#L12)
+
+```java
+import com.melonhub.rbac.service.ddd.domain.repository.AuthorizationStore;
+```
+
+[AuthorizationCatalogService.java 第 12 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/application/authorization/AuthorizationCatalogService.java#L12)
+
+```java
+import com.melonhub.rbac.service.fullpower.domain.repository.AuthorizationStore;
+```
+
+结构化脚本对 DAO 的查询语义敏感。DDD 和 FullPower 可以分别替换仓储适配器，FullPower 还要留意循环中隐式发起的查询。三套仍共享 JPA 映射等基础设施。MySQL 的行锁、排序、到期时间和签名规范必须单独验证。纯函数没有查询依赖，外部解释器仍需证明能提供等价的输入。
+
+## 七、代码量与定位成本
+
+下表统计 service 下各策略目录的生产 Java 源码，按物理行计入注释和空行，不含共享目录、测试和生成文件。FullPower 数字包含独有的响应式设施，不能把差值全部归于建模方式。
+
+| 策略 | 文件 | 物理行 | 查找变更的起点 |
+|---|---:|---:|---|
+| structured | 22 | 5389 | 事务脚本和过程 |
+| ddd | 79 | 10078 | 应用服务、聚合和适配器 |
+| fullpower | 101 | 11808 | 入口、目录、领域对象和仓储 |
+
+以保存角色为例，FullPower 多出独立的转发入口和持有仓储的构造过程。结构化和 DDD 在应用服务内安排保存。没有实现第四套后端，无法给函数式设计提供可比行数。
+
+[FullPowerAuthorizationService.java 第 75 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/application/authorization/FullPowerAuthorizationService.java#L75)
+
+```java
+        return catalog.saveRole(id, input, actor, admin);
+```
+
+[GlobalRole.java 第 22 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/domain/model/GlobalRole.java#L22)
+
+```java
+    public static GlobalRole create(AuthorizationStore repository) {
+        return new GlobalRole(null, null, null, "", false, new HashSet<>(), new HashSet<>(), repository);
+    }
+```
+
+## 八、团队如何理解业务规则
+
+阅读共现校验时先找 required 和 companion 对应的 ID。只要 A 不存在，或 B 已存在，结果应为空。A 与 B 的方向不可互换。以下为结构化的 CoOccurrenceChecker.validate，另两套在各自的 constraint 目录有独立实现。
+
+[CoOccurrenceChecker.java 第 28 行](../backend/src/main/java/com/melonhub/rbac/service/structured/constraint/CoOccurrenceChecker.java#L28)
+
+```java
+        Set<Long> ids = rule.scope() == ConstraintScope.USER_ROLE ? context.roleIds() : context.permissionIds();
+        return ids.contains(id(rule, "required")) && !ids.contains(id(rule, "companion"))
+                ? Optional.of(new ConstraintViolation(rule.id(), "CONSTRAINT_CO_OCCURRENCE", "缺少必须同时持有的关联项"))
+                : Optional.empty();
+```
+
+[CoOccurrenceChecker.java 第 28 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/constraint/CoOccurrenceChecker.java#L28)
+
+```java
+        Set<Long> ids = rule.scope() == ConstraintScope.USER_ROLE ? context.roleIds() : context.permissionIds();
+        return ids.contains(id(rule, "required")) && !ids.contains(id(rule, "companion"))
+                ? Optional.of(new ConstraintViolation(rule.id(), "CONSTRAINT_CO_OCCURRENCE", "缺少必须同时持有的关联项"))
+                : Optional.empty();
+```
+
+[CoOccurrenceChecker.java 第 28 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/application/constraint/CoOccurrenceChecker.java#L28)
+
+```java
+        Set<Long> ids = rule.scope() == ConstraintScope.USER_ROLE ? context.roleIds() : context.permissionIds();
+        return ids.contains(id(rule, "required")) && !ids.contains(id(rule, "companion"))
+                ? Optional.of(new ConstraintViolation(rule.id(), "CONSTRAINT_CO_OCCURRENCE", "缺少必须同时持有的关联项"))
+                : Optional.empty();
+```
+
+结构化流程适合按调用顺序阅读。DDD 需要先弄清聚合边界。FullPower 还要掌握仓储注入和查询成本。函数组合适合表达集合条件，但团队需要理解闭包是否读取可变状态，以及惰性计算发生在哪个线程。
+
+## 九、与课程参考仓库的对应
+
+对照 [CourseProjectMgt 的 service 目录](https://gitee.com/mingqcn/course-project-mgt/tree/master/backend/src/main/java/cn/edu/xmu/projectmgt/service) 的 64ef8e8 版本。参考中的 TermCatalogService、Term、TermRepository 分别对应本项目的 AuthorizationCatalogService、GlobalRole、AuthorizationStore。结构化实现保留过程式事务脚本，DDD 通过应用服务调用领域聚合，两者与 FullPower 共享面向调用者的用例契约。
+
+[ConstraintUseCase.java 第 6 行](../backend/src/main/java/com/melonhub/rbac/service/port/constraint/ConstraintUseCase.java#L6)
+
+```java
+    record ConstraintCommand(ConstraintScope scope, ConstraintType type, Map<String, Object> params, boolean enabled) {}
+    record ConstraintResult(List<ConstraintDefinition> rules, List<ConstraintViolation> violations) {}
+```
+
+[UserAggregate.java 第 8 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/model/UserAggregate.java#L8)
+
+```java
+public record UserAggregate(List<ConstraintDefinition> rules,
+        Function<ConstraintDefinition, ConstraintContext> projected) {
+```
+
+[GlobalRole.java 第 20 行](../backend/src/main/java/com/melonhub/rbac/service/fullpower/domain/model/GlobalRole.java#L20)
+
+```java
+    private final AuthorizationStore repository;
+```
+
+约束依赖由配置组装成 record。历史用例保留部分共享 DTO、Map 返回值、范围类型及 exception 包中的错误协议。新增用例优先使用类型明确的参数和结果。这里的三种策略呈现了服务层和领域层的职责差异，存储底层仍有共用实现。
+
+## 函数式设计在现有代码中的用法
+
+- **不可变数据**。ConstraintUseCase 的两个 record 固定字段引用。集合还需防御性复制才能做到深层不可变。StructuredAuthorizationService.importGrants 通过 Map.of 返回不可增删的汇总。
+- **纯函数**。CoOccurrenceChecker.validate 对同一有效规则和同一集合给出同样的结果，无须读库。GlobalRole.create 只构造新对象，随后调用的 save 会写数据库，两个动作的可观察效果不同。
+- **组合**。DddConstraintService.evaluate 通过 filter 和 toList 筛出规则。FullPower 的 User.checkConstraints 也使用流，但流之前的仓储访问是外部读取。
+- **代数效应**。可以把读取、保存和记审计描述为操作，由处理器决定使用真实数据库还是内存模型。仓储接口能隔离部分效果。当前 Java 实现通过普通调用与 Spring 管理事务，没有代数效应运行时，也没有 functional 配置项。
+
+[StructuredAuthorizationService.java 第 380 行](../backend/src/main/java/com/melonhub/rbac/service/structured/authorization/StructuredAuthorizationService.java#L380)
+
+```java
+        return Map.of("created", created, "updated", updated, "unchanged", unchanged, "total", input.grants().size());
+```
+
+[DddConstraintService.java 第 103 行](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/constraint/DddConstraintService.java#L103)
+
+```java
+        List<ConstraintDefinition> rules = repository.all().stream().filter(applies).toList();
+```
+
+## 选型建议
+
+规则简单、以报表和增删改查为主时，结构化服务的路径最短。规则经常变化且涉及多个对象时，DDD 便于在聚合内维护不变量。关联读取由对象自身决定、团队愿意同时维护仓储契约和查询预算时，可以采用 FullPower。集合校验、输入规范化和转换适合在三套中采用纯函数。
+
+本项目保留三套实现供同一组 HTTP 契约横向验证。正式入口选用 FullPower，以便将登录和高频身份读取分流到 WebFlux 与 R2DBC。控制台、治理和批量管理继续使用 MVC 与 JPA。压测口径及故障边界见[验证记录](验证记录.md)。

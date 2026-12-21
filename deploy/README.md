@@ -51,7 +51,7 @@ docker stack deploy --resolve-image never -c stack.yml melonhub
 
 正式业务数据只连接 `CLOUD_DB_*` 指定的 MySQL schema。MongoDB 日志库使用独立的 `MELONHUB_LOG_MONGODB_URI`，数据库名为 `melonhub_log`，与业务库凭据和网络隔离。
 
-1. 以 V36 为起点时，先在独立副本确认 MySQL 已应用 V1–V36，通过 V37、V38 演练，并核对用户、角色、授权、应用和 API 目录数量。
+1. 以 V36 为起点时，先在独立副本确认 MySQL 已应用 V1–V36，通过 V37 至 V40 演练，并核对用户、角色、授权、应用和 API 目录数量。
 2. 通过 `MELONHUB_LOG_MONGODB_ENABLED=true` 和独立 Secret 配置日志 MongoDB。日志库不可用时，业务请求仍应成功，日志只降级到应用日志。
 3. 部署后核对 `/api/health` 返回 `storage=mysql`、`database=UP`，再用控制台和课程入口复验登录、授权、撤权和审计。
 4. Redis 只作为 MySQL 权限缓存与限流计数。停止 Redis 后权限判定必须继续走 MySQL，健康接口显示 `cache=DOWN`，恢复后自动回到缓存。
@@ -116,19 +116,25 @@ docker service logs --since 2m --timestamps -f melonhub_melonhub-backend
 
 正式环境已经切换到 MySQL。后续发布跳过历史导入。仅在恢复旧备份时，在隔离 V34–V36 副本上用 `scripts/export-mongodb-to-mysql.py backup.gz --import-missing private.sql --reconcile counts.sql` 生成受限文件。先核对表和主键归属，再通过 MySQL 客户端执行 private.sql（禁止 force，任一错误断开回滚），执行 counts.sql，逐表对比源行数、目标行数、相同行数。再执行一次核实没有新增、旧行未被改写。冲突必须人工复核，尤其是审计锚点与角色 ID。演练完成且有可恢复的备份后才可在停写窗口操作正式库。完成后运行签名回填，销毁临时 SQL，核对健康接口、控制台和课程身份。禁止将明文快照导入已加密的库。
 
-## V37、V38 安全迁移
+## V37 至 V40 安全迁移
 
-先停旧写入方并备份 MySQL，在同版本副本用单副本演练。V37 扩容，V38 由 Spring 注入 Flyway 的 Java 迁移分批加密签名。验证前后表计数、用户密文和角色签名，清空本应用旧缓存或切换前缀，再放流。旧程序无法读密文，回滚必须恢复对应备份与密钥。密钥由 configtree 读取，AES 和 HMAC 必须分开，禁止提交实际值。轮换时先配置新版本、新密钥与上一版三项配置，单副本启用 MELONHUB_ROTATE_KEYS，异步任务先验旧签名再轮换。核对全部签名版本和计数后关闭任务并卸载旧 Secret。多副本不可混跑不同当前版本。
+先停旧写入方并备份 MySQL，在同版本副本用单副本演练。V37 扩容，V38 由 Spring 注入 Flyway 的 Java 迁移分批加密签名。V39 为部门隔离域两种关系增加签名列，V40 按复合键回填并核对计数。已有隔离域数据的部署必须停止旧写入方，避免出现未签名记录。禁止通过重新执行初始回填来修复验签失败。验证前后表计数、用户密文和角色签名，清空本应用旧缓存或切换前缀，再放流。旧程序无法读密文，回滚必须恢复对应备份与密钥。密钥由 configtree 读取，AES 和 HMAC 必须分开，禁止提交实际值。轮换时先配置新版本、新密钥与上一版三项配置，单副本启用 MELONHUB_ROTATE_KEYS，异步任务先验旧签名再轮换。核对全部签名版本和计数后关闭任务并卸载旧 Secret。多副本不可混跑不同当前版本。
 
-## 现网 V38 发布与恢复
+## 现网 V40 发布与恢复
 
-- 管理节点的受限目录 `/root/melonhub-deploy/rbac2-release-20261221` 保存停写时的 `stopwrite.sql.gz`、`freeze-counts.json`、切换前规格和 `live-*.json`。按 Secret 引用独立保管密钥。库快照和服务规格都含敏感内容，禁止上传至 Git。
-- 本次复用工作节点上的后端镜像及原依赖，采用 JDK 17 编译的类文件，通过 `mh-r2-trial2-*` Config 分块挂载经演练的应用包，启动脚本在临时目录合并并核对 SHA-256。两个 Nginx 入口共用 `mh-r2-web-21` 和 `mh-r2-web-21-start`，校验包后解压并验证配置。运行中不能删除这些 Config。切回标准不可变镜像时，在副本验证等价后，须同时替换镜像、清除旧 EntryPoint、Args 覆盖和对应 Config 挂载。
+缓存前缀中 v38 表示当前缓存格式。V39、V40 仅为原本为空的隔离域关联表增加签名，正式服务保留现有缓存命名。若从有旧授权的环境升级，放流前需更换前缀，避免使用未经验签的旧缓存。
+
+- 管理节点的受限目录 `/root/melonhub-deploy/rbac2-release-20261221` 保存停写时的 `stopwrite.sql.gz`、`freeze-counts.json`、升级前的 V38 备份 `pre-v40.sql.gz`、切换前规格和 `live-*.json`。按 Secret 引用独立保管密钥。库快照和服务规格都含敏感内容，禁止上传至 Git。
+- 本次复用工作节点上的后端镜像及原依赖，采用 JDK 17 编译的类文件，通过 `mh-r2-trial4-*` Config 分块挂载经演练的应用包，启动脚本在临时目录合并并核对 SHA-256。两个 Nginx 入口共用 `mh-r2-web-21` 和 `mh-r2-web-21-start`，校验包后解压并验证配置。运行中不能删除这些 Config。切回标准不可变镜像时，在副本验证等价后，须同时替换镜像、清除旧 EntryPoint、Args 覆盖和对应 Config 挂载。
 - 前端 `/healthz` 只验证 Nginx，外部检查 `/api/health` 另看 database、cache 和 model。现网 Java 探针检查数据库，间隔 12 秒，连续 6 次失败才重启。新栈采用 Actuator liveness。三项应用服务退出都会延迟再试，不设置尝试次数上限。跨版本迁移先停写，健康失败暂停更新，禁止自动回到读不懂密文的程序。
-- V38 同库的入口故障先恢复上一次可用的代理规格，可以暂时将两组入口的 MELONHUB_BACKEND_STRATEGY 调到 structured 走 8080。Java 仍使用 FullPower。恢复后用真实会话检查三种身份，核对 ReactiveIdentityHandler、Redis 和 MySQL。
+- V40 同库的入口故障先恢复上一次可用的代理规格，可以暂时将两组入口的 MELONHUB_BACKEND_STRATEGY 调到 structured 走 8080。Java 仍使用 FullPower。恢复后用真实会话检查三种身份，核对 ReactiveIdentityHandler、Redis 和 MySQL。
 - 必须退回 V36 时，先隔离入口与全部写入，保存故障库和切换后新增记录，在独立库验证停写备份与原版本。评估增量补录和数据损失，再恢复匹配的库、密钥和服务规格，切换缓存前缀。禁止单独回滚二进制或覆盖未经保存的新数据。
 - 仍有单个 Java 副本、共享 MySQL、单节点 Redis 和节点资源瓶颈。入口冗余不覆盖这些故障。排障时按同一时间窗比对外网、入口、Java、数据库以及节点内存压力，避免在管理节点再启动副本数据库。
 
 ### 复查间歇中断
 
 从用户网络运行 `python scripts/probe-melonhub.py http://服务器地址:5174 --count 60`。同一时间在管理节点使用同一脚本检查 `http://127.0.0.1:5174`。输出仅含 UTC 时间、路径、状态和毫秒数。退出码 0 为全部正常，1 表示仅缓存降级或关闭，2 表示入口或业务未就绪。只有外网异常时优先核对网络路径，两端的 /healthz 都成功而 /api/health 失败时检查 Java 日志与数据库。记录单次故障时保留时间与请求编号，避免记录登录正文和令牌。
+
+### 长时间空闲后的登录
+
+空闲期间网络可能先于数据库关闭连接。FullPower 每次借用 R2DBC 连接先做远程校验，验证上限 1 秒，失败时仅额外尝试取一次连接。连接空闲上限 90 秒，后台每 30 秒检查，最长寿命 12 分钟。重新借用发生在执行 SQL 之前。禁止为消除 503 自动重放已提交的写事务。若再次出现问题，用请求编号比对两组入口与 MySQL 驱动日志，分别确认解析失败、借用失败或业务中断。

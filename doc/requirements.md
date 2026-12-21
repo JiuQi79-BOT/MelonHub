@@ -482,12 +482,14 @@ mvn -f backend/pom.xml test "-Dtest=*UnitTest"
 | R35 | 按角色和应用查询生效规则，停用后消失 | 两个主体同时传入、主体及应用都缺失、非法类型或相同关系端点 | statusChecksSubjectApplicationAndEnabledBoundaries、malformedBoundsAndPairsAreRejectedBeforePersistence |
 | R36 | V17 备份还原，旧记录升级、重跑及轮换 | 未知版本、信封损坏、删除已签名关联后再轮换 | appliesMigrationsToASeededV17SchemaWithoutChangingLegacyDecisions、rejectsInvalidVersionsAndMalformedEnvelopes、secondPageRotationPreservesValuesAndRefusesToResignTampering |
 | R35 | 增加校验器并注册新类型 | 时间窗外拒绝，未知规则不得默许 | registeredCheckerNeedsNoTableOrEngineChange |
+| R36 | 隔离域旧授权及权限正常返回 | 修改授予人、替换权限或移除签名时拒绝 | rejectsChangedDepartmentGrant、rejectsSubstitutedDepartmentPermission、bothHttpStacksRespectSnapshotRevocationAndCachedRead |
 | R36 | 合法登录和明文回显，相同明文产生不同密文 | 篡改用户字段、授予过期时间、移除角色权限关联 | contactRequiresLoginAndDetectsModifiedProfile、fieldCipherRoundTripsWithRandomIv、changedExpiryCannotHideInvalidSignature、removalOfSignedPermissionIsDetected |
 | R37 | 按请求和操作人过滤，跨月检索 | 日志库写失败、查询不可用、请求编号含空格 | queryAppliesFiltersAcrossMonthlyCollections、logStoreFailureDoesNotFailBusinessCall、returnsUnavailableWhenLogQueryFails、requestIdActorAndPaginationRespectBothBounds |
 | R38 | 冷读及热读决定一致 | Redis 故障、禁用、跨实例撤权，角色影响两个应用 | repeatedChecksAreServedFromRedisAndRevocationIsImmediate、updatingGlobalRoleInvalidatesBothApplicationGenerations、writesProceedAndLookupsFallBackToTheDatabaseWhileRedisIsDown、disabledCacheNeverTouchesRedis |
 | R39 | Vite 在 FullPower 中把五条身份路径转至 8082，含查询串 | 非 FullPower、退出、路径多一段或缺少权限代码均沿用 8080 | frontend/tests/identity-routing.test.mjs |
+| R39 | 网络已断开时替换过期连接，业务语句只交给新连接一次 | 再次取得失效连接后拒绝执行，重试次数有上限 | borrowChecksTheRemoteBeforeDispatchingTheFirstRequestAfterIdle、invalidSecondConnectionFailsWithoutExecutingAnyBusinessQuery |
 | R39 | 两栈使用同一会话查询，实际 TCP 请求核对 JSON 快照 | 空 JSON、错误受众、失效会话 | bothHttpStacksRespectSnapshotRevocationAndCachedRead、signedAudienceSelectsPermissionsAndApiBindingChangesBothContractResponses |
-| R40 | 三个配置逐一启动 | 多个策略同时出现或领域层引用持久化实现 | structuredStrategyWiresAllUseCasesExclusively、dddStrategyWiresAllUseCasesExclusively、fullPowerStrategyWiresAllUseCasesExclusively、backendImplementationsHaveNoCrossReferences、fullPowerDomainLayerIsPureJavaWithoutFrameworkDependencies |
+| R40 | 三个配置逐一启动 | 多个策略同时出现或领域层引用持久化实现 | domainContractsAndCommandsDoNotLeakStorageOrWebTypes、fullPowerUseCasesDelegateToCatalogs、structuredStrategyWiresAllUseCasesExclusively、dddStrategyWiresAllUseCasesExclusively、fullPowerStrategyWiresAllUseCasesExclusively、backendImplementationsHaveNoCrossReferences、fullPowerDomainLayerIsPureJavaWithoutFrameworkDependencies |
 
 ### 边界值表
 
@@ -495,6 +497,7 @@ mvn -f backend/pom.xml test "-Dtest=*UnitTest"
 |---|---|---|---|
 | R35 | 最大值 0 时空集。最小值和最大值同为 1 时持有一项 | 最大值 0 时增加一项，范围为 1 时删除唯一项或增加第二项均拒绝 | perApplicationLimitAndInvalidBounds、cardinalityLowerAndUpperBoundsCoverBothRelationships |
 | R35 | 0 和 2147483647 为有效基数 | -1、2147483648、非整数、最小值大于最大值均提示错误 | ConstraintSummary |
+| R36 | 隔离域空表与复合键第 250、251 条换钥通过 | 旧签名缺失、修改已签名授权的到期时间拒绝重签 | domainMigrationRotatesCompositeKeysAndRejectsMissingOrChangedSignatures |
 | R36 | 每页 250 条。第 250、251 条跨页签名、换钥后仍可读 | 旧版本 0 表示无旧钥。负数、旧版等于新版或当前 0 拒绝 | secondPageRotationPreservesValuesAndRefusesToResignTampering、rejectsInvalidVersionsAndMalformedEnvelopes |
 | R36 | 未登记电话对应空字符串。已登记电话按文本显示 | 更改一处已签名字段返回 409。标签中的姓名按文本转义 | contactRequiresLoginAndDetectsModifiedProfile、UserContact |
 | R37 | 请求编号 128 字符，操作人 1，单页 500，页码乘大小 10000，跨度 93 天 | 129 字符、操作人 0、单页 501、乘积 10500、时间相等或多一秒均拒绝 | requestIdActorAndPaginationRespectBothBounds、runtimeWindowAllowsExactlyNinetyThreeDays、RuntimeFilterStatus |
@@ -540,7 +543,7 @@ MySQL 是唯一业务存储。日志单用 MongoDB。保留只读对账，增加
 
 ### W04 · 用户与授权安全
 
-采用 BCrypt、AES-GCM 和版本化 HMAC-SHA256。V37 扩容和集合封签，V38 分批回填。姓名改为带密钥的等值检索，工号、邮箱支持模糊查询。直接修改用户、授权期限和角色权限关联应返回 409 INTEGRITY_VIOLATION。覆盖入口为 GlobalAuthorizationIntegrationTest 和 R36_FieldSecurityUnitTest。
+采用 BCrypt、AES-GCM 和版本化 HMAC-SHA256。V37 扩容和集合封签，V38 分批回填。V39、V40 对隔离域的 user_roles、role_permissions 增列并分批签名，HTTP 与响应式兼容查询均验签。姓名改为带密钥的等值检索，工号、邮箱支持模糊查询。直接修改用户、授权期限和角色权限关联应返回 409 INTEGRITY_VIOLATION。覆盖入口为 GlobalAuthorizationIntegrationTest 和 R36_FieldSecurityUnitTest。
 
 ### W03 · RBAC2
 
@@ -567,3 +570,11 @@ EpochCacheManager 复用现有 Redis 代标记、事务写屏障和故障恢复�
 R35–R40 的参与者、输入输出、拒绝条件、数据变化及可定位的测试见 requirements.md 第 5A 节。新增姓名电话单条查看、应用内现有关系检查、HTTP 时间和分页边界、两侧关系基数与互斥顺序、缓存命中 SQL 计数和前端组件测试。
 
 **R30 与 R39 的测试库隔离**　配置独立的运行时 R2DBC URL 时，测试初始化器仍从已核对的测试 JDBC 地址生成连接，且只能使用测试库凭据。错误主机、错误 schema 和未启用 TLS 的 JDBC 地址继续在启动前拒绝。由 R30_CloudTestDatabaseGuardUnitTest.fullPowerUsesOnlyGuardedTestCredentials 和原有参数化测试覆盖。
+
+### W10 · 四种设计比较
+
+在《结构化设计与DDD设计的区别与联系》中用同一授权及共现规则比较职责、协作、读写、事务、测试、存储替换、代码量、学习成本与课程工程。29 个代码片段链接回源文件。函数式设计只作比较。架构说明与 UML 导读同步说明 MVC 和 WebFlux 入口。
+
+### W01、W04、W09 · 最终复核
+
+16 个同步用例以相同契约装配，FullPower 的 17 个入口逐一核查目录服务。增加端口对 DTO、DAO 的依赖检查。隔离域两张历史关系表也使用 HMAC-SHA256。测试覆盖正常 HTTP 读取、修改用户角色授予人、替换角色权限、R2DBC 兼容查询以及第 251 条复合主键的换钥和拒绝重签。

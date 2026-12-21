@@ -4,31 +4,41 @@
 
 ```mermaid
 flowchart LR
-    A[管理控制台<br/>Vue 3 + Ant Design Vue 4] -->|同源 API 代理| B[Spring Boot 后端 :8080]
-    C[业务软件后端<br/>可用 Java SDK] -->|X-API-Key + 上下文 token| B
-    B --> G[ApiGuard 统一鉴权、全局限流、请求编号]
-    G --> D[Controller]
-    D --> E[Service 规则与事务]
-    E --> F[DAO · JPQL 与 Spring Data JPA]
-    F -->|TLS| M[(MySQL 项目专用库<br/>唯一数据源)]
-    E <-->|权限缓存与失效| R[(Redis 专用容器<br/>纯缓存、限流计数)]
-    G[LayerLoggingAspect<br/>controller / service / DAO] --> L[(MongoDB melonhub_log<br/>运行日志)]
-    B -->|签名 Webhook，异步重试| C
-    P[监控系统] -->|127.0.0.1:8081| B
+    A[控制台和外部调用方] --> N[外部 Nginx 5174]
+    C[课程后端] --> I[内网入口 8080]
+    N --> H{请求路径与策略}
+    I --> H
+    H -->|其余请求| M[Spring MVC 8080]
+    H -->|FullPower 五个身份接口| W[WebFlux 8082]
+    M --> G[ApiGuard 与同步用例]
+    G --> J[Spring Data JPA]
+    W --> U[ReactiveIdentityUseCase]
+    U --> Q[R2dbcIdentityRepository]
+    J --> B[(MySQL 业务库)]
+    Q --> B
+    G <--> R[(Redis)]
+    U <--> R
+    G --> L[请求编号与分层计时]
+    U --> L
+    L --> D[(MongoDB 运行日志)]
 ```
 
-验收环境的前端、后端和 MySQL 均在 Docker Swarm。前端 Nginx 在 `5174` 提供控制台和 API 代理，后端和监控映射至 `18080`、`18081`，当前禁用 Redis。本机开发时由 Vite 提供代理，后端和监控只绑定环回地址。部署与验证见 [Swarm 部署](../deploy/README.md)。
+正式环境有两个 MelonHub 入口。控制台和外部调用方使用 5174，课程后端沿用内网服务名和端口。两组 Nginx 的规则一致。直接访问 18080 可兼容 MVC，管理端口为 18081，8082 只在服务网络提供。新部署和存量服务命名差异见[部署说明](../deploy/README.md)。本机使用 Vite 代理时由配置选择转发目标。
 
-MySQL 保存全部业务数据，包括仍由原存储链路维护的审计事件与哈希封存。MongoDB 仅保存独立运行日志，不承载授权、身份、治理或哈希链数据。日志库连接使用单独 URI。Redis 只缓存可以随时从 MySQL 重新算出的授权结果，以及可以丢失的限流计数，不保存任何只存在于 Redis 的状态，没有持久化，清空或宕机都不会丢数据。MongoDB 日志写入失败时运行日志告警输出到控制台，业务请求继续完成。
+MySQL 保存身份、组织、授权、会话、操作审计与封存记录。MongoDB 仅承载独立的月度运行日志，写入失败时输出告警。Redis 存可重算的读取结果和限流计数。维护权限时先按业务规则及完整性要求校验，持久化和更新签名纳入事务，缓存由版本标记和提交通知推进。
 
-## 2. RBAC1 与隔离域
+## 2. RBAC2、角色层级与隔离域
+
+全局用户角色、全局角色权限和隔离域内的分配都以变更后的直接关联集为判断单位。CARDINALITY 的上下界都包含端点，MUTUAL_EXCLUSION 对两端对称，CO_OCCURRENCE 是单向要求。角色 A 需要 B 时可以同时赋予 A 和 B，保留 A 的情况下不得单独撤销 B。禁用规则不参与计算。状态查询支持用户、角色或应用。超限时返回 409、错误代码和违规规则，非法配置在写入前拒绝。
+
+增加规则类型时实现独立的 ConstraintChecker 并由策略装配。每个类型应有一个支持它的校验器。保存时检查参数，读到无法解释的生效规则时拒绝放行。三套实现的规则归属见第 10 节，测试入口见[需求矩阵](requirements.md)。
 
 隔离域是有序对 `(department_id, application_id)`。
 
 - 用户可以属于多个部门，在每个部门与软件组合中分配多个角色。
 - 角色和权限各自只属于一个隔离域，同名或同编码在不同隔离域独立。
 - 用户与角色、角色与权限均为多对多，不存在用户直接权限。
-- 角色继承关系保存在 `role_inheritances`，方向为“子角色继承父角色权限”。有效权限计算沿父角色链去重，禁止循环和跨隔离域关系。当前仍不引入 ABAC、职责分离、通配权限、优先级或业务规则。
+- 角色继承关系保存在 `role_inheritances`，方向为“子角色继承父角色权限”。有效权限计算沿父角色链去重，禁止循环和跨隔离域关系。互斥规则用于静态职责分离。没有把继承展开后的权限当作直接授予，也没有引入 ABAC 或通配权限。
 - 默认激活全部当前已分配角色，也可指定其子集，空子集不激活角色。
 - 有效权限是仍分配给该用户、未到期且启用的激活角色及其继承链角色所关联权限的并集。
 - 权限编码是不解析业务含义且区分大小写的标识；resource/action 仅为元数据。
@@ -61,6 +71,12 @@ MySQL 保存全部业务数据，包括仍由原存储链路维护的审计事�
 ## 4. 权限缓存（Redis）
 
 ### 4.1 缓存内容
+
+Spring Cache 的名称由 MelonHubCacheNames 集中定义。applications、apiKeys、permissionTree、rolePermissions、userPermissions 和 apiCatalog 覆盖六类同步读模型。策略内的读取代理声明缓存和键，EpochCacheManager 对接基于代标记的 Redis 存储。底层 PermissionCache 继续维护上下文和失效协议。
+
+FullPower 另由 ReactiveReads.view 缓存响应式授权快照。会话摘要、目标应用和兼容模式区分读取，快照加密，不能跨用户复用。命中快照和整条 HTTP 请求零 SQL 是两种不同断言，具体证据见[验证记录](验证记录.md)。登录、注销等写入不应按读请求缓存。
+
+以下为原上下文及密钥协议。
 
 | 键 | 内容 | 有效期 |
 | --- | --- | --- |
@@ -151,6 +167,8 @@ MySQL 保存全部业务数据，包括仍由原存储链路维护的审计事�
 
 ## 7. 凭据与信任边界
 
+统一身份密码使用 Spring Security BCrypt，默认工作因子 10。旧管理员账号链路使用 12。姓名与非空电话使用随机 IV 的 AES-GCM。姓名通过带密钥的规范化索引等值查询。密文和签名分别标注密钥版本。RecordProtection 校验 users、global_role_grants、global_role_permissions、约束及角色权限集合封签，后者用于识别少了一条关联。V37 扩列，Java V38 按每页 250 条回填。隔离域的 user_roles 和 role_permissions 在 V39 新增签名列，Java V40 按复合主键每页 250 条回填。用户、角色、部门、应用、期限、授予人、授予时间及授权编号参与隔离域授予签名。兼容查询和 R2DBC 也校验所用关联，单行验签不提供删除检测。已有签名必须先通过校验，换钥演练覆盖跨页和篡改拒绝。
+
 - 上下文 token、API Key 和管理员会话 token 都是高随机性原始值，库中只存 SHA-256 哈希；原文只在创建时返回一次。
 - Webhook 签名密钥和 TOTP 密钥需要参与 HMAC 计算，因此以原文保存在数据库中（列为二进制排序规则）；Webhook 密钥只在登记时返回一次，TOTP 密钥只在生成绑定时返回一次，之后接口不再回显；数据库备份和访问权限需按密钥级别保护。
 - 每个软件最多 10 个有效 API Key，可设置 1–3650 天有效期，可逐个吊销。计划内轮换用“新建 → 替换 → 确认旧密钥不再使用 → 吊销”，不停机；紧急轮换一次吊销全部旧密钥。
@@ -203,56 +221,19 @@ JDBC 使用 `serverTimezone=SERVER` 读取数据库实际会话时区，避免�
 
 ## 10. 工程分层与三策略后端（Structured / DDD / FullPower）
 
-后端采用**单模块三策略架构**（对标 `CourseProjectMgt`），共享同一套 HTTP 边界（`controller`、`security`、`dto`、`exception`）与 MySQL/Redis 基础设施，通过 `service/port/` 的统一用例端口解耦上层调用与下层实现，并经配置项 `melonhub.backend-strategy`（环境变量 `MELONHUB_BACKEND_STRATEGY`，可选 `structured`、`ddd` 或 `fullpower`，默认 `structured`）在 Spring 启动期排他装配整套后端。MongoDB 只位于独立日志基础设施，不参与业务授权判定：
+同一 Spring 应用按 melonhub.backend-strategy 排他选择 structured、ddd 或 fullpower。默认 structured，正式部署为 fullpower。调用方使用 service.port 的 16 个同步用例。FullPower 另提供 ReactiveIdentityUseCase。各策略目录没有互相转发，入口 DTO、安全上下文、错误映射和底层技术设施仍在模块内共享。
 
-```mermaid
-flowchart TB
-    Entry["controller / security / DemoData"] --> Port["service.port (10 个用例端口)"]
-    Struct["service.structured (10 个事务脚本服务 + 过程工具)"] -. implements .-> Port
-    DddApp["service.ddd.application (10 个应用服务)"] -. implements .-> Port
-    Struct --> Infra["dao / entity / repository / cache / identity"]
-    DddApp --> Domain["service.ddd.domain (零框架纯 Java: value 工具与值对象 / model 模型 / repository 端口)"]
-    DddInfra["service.ddd.infrastructure (10 个适配器)"] -. implements .-> Domain
-    DddInfra --> Infra
-```
+| 阅读问题 | Structured | DDD | FullPower |
+|---|---|---|---|
+| 角色授权的事务入口 | StructuredAuthorizationService | DddAuthorizationService | FullPowerAuthorizationService |
+| 谁组织候选集合 | 事务脚本 | 应用服务 | AuthorizationCatalogService |
+| 谁决定约束是否满足 | StructuredConstraintService 和检查器 | Rbac2DomainService 分配给 UserAggregate 或 RoleAggregate | User、Role 借助 ConstraintDependencies 读取规则并校验 |
+| 谁保存角色 | DAO | 应用服务通过领域仓储 | GlobalRole.save 使用注入的仓储 |
+| 同步读与审计 | 策略内声明缓存，经端口访问基础设施 | 独立适配器 | 独立适配器及响应式缓存 |
 
-- **结构化后端（`structured`）**：严格采用事务脚本（Transaction Script）与纯静态过程函数（`StructuredAdminHierarchyProcedures`），直接编排 DAO、事务、缓存失效、外盒发信与审计，**严禁导入任何 `service.ddd` 领域对象**。
-- **FullPower 后端（`fullpower`）**：应用服务只保留用例事务边界和端口转发，领域对象通过注入的仓储引用加载关联对象并完成业务协作，跨对象协作通过 Gateway 和 Dependencies 记录表达。
-- **DDD 后端（`ddd`）**：严格按六边形/DDD 分层：
-  - `service/ddd/domain/{value,model,repository}`：**不依赖 Spring/JPA 的 Java 领域层**（仅导入 `java.*`、`javax.crypto.*` 与自身包），封装 12 个规则模型、身份快照或结果组装类（`AdminHierarchy`、`AdminRoleAggregate`、`AdminCredentialAccount`、`UserMembershipAggregate`、`DomainAuthorizationAggregate`、`PermissionContextAggregate`、`AccessRequestAggregate`、`AccessReviewAggregate`、`WebhookEndpointAggregate`、`AuditHashChainAggregate`、`IdentityAccountAggregate`、`SystemStatusReport`）、9 个值对象、静态规则工具或领域异常（`GrantDuration`、`PasswordPolicy`、`AdminScope`、`IsolationDomain`、`AuditCanonicalizer`、`WebhookSignature`、`CoursePermissionCatalog`、`DomainVisibility`、`DomainException`）及 11 个纯领域仓储/网关端口。
-  - `service/ddd/application/`：10 个应用服务协调加锁、事务边界、领域模型决策与端口调用，**严禁直接导入 `*Dao`、`entity`、`repository`、`cache` 或 `service.structured`**。
-  - `service/ddd/infrastructure/`：10 个适配器将领域仓储/网关端口桥接到共享 JPA DAO、Redis `PermissionCache`、`IdentityTokenService`、BCrypt/TOTP 与 JDK `HttpClient`。
-- 类型应按实现区分：`AdminScope` 是值对象；`CoursePermissionCatalog`、`PasswordPolicy` 是静态规则工具；`SystemStatusReport` 组装结果。`AdminHierarchy` 在内存中校验树不变量，事务与数据库锁仍由应用服务和适配器负责。不按 model 包的类数宣称聚合根数量，详见 [结构化设计与 DDD 设计的区别与联系](结构化设计与DDD设计的区别与联系.md)。
-- 上述边界规则由 [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java) 在每次单测中自动源码扫描强制守护；三策略完整装配由 [BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java) 验证。
+**高频路径**　两组代理在 FullPower 时把 POST /auth/login、GET /auth/me、GET /auth/api-permissions、GET /auth/api-permissions/{operationId}、GET /auth/permissions/{permission} 分发至 Reactor Netty。ReactiveIdentityHandler 调用 FullPowerReactiveIdentityService，数据库适配器使用 Spring DatabaseClient 与独立的 R2DBC 池。BCrypt 工作离开事件循环。注销、管理与治理经 MVC，授权与会话失效要在两个入口同时可见。
 
-| 路径 | 职责 |
-| --- | --- |
-| `backend/src/main/java/com/melonhub/rbac/RbacApplication.java` | Spring Boot 启动入口，启用定时任务 |
-| `controller/` | 8 个控制器（`AuthController`、`AdminController`、`AdminRoleController`、`GovernanceController`、`AccountController`、`BusinessController`、`IdentityController`、`IdentityAdminController`），仅依赖 `service.port` |
-| `service/port/` | 10 个共享用例端口接口：`RbacUseCase`、`ContextUseCase`、`AuthUseCase`、`AdminRoleUseCase`、`GovernanceUseCase`、`WebhookUseCase`、`AuditSealUseCase`、`ConsoleUseCase`、`MaintenanceUseCase`、`IdentityUseCase` |
-| `service/structured/` | 纯结构化实现：10 个 `Structured*Service` + 纯静态过程校验集 `StructuredAdminHierarchyProcedures`（`melonhub.backend-strategy=structured`，默认） |
-| `service/ddd/domain/` | 不依赖框架的领域层：`value/`（值对象与领域异常）、`model/`（规则模型、快照与报告）、`repository/`（11 个纯 Java 仓储与网关端口） |
-| `service/ddd/application/` | 10 个 DDD 应用服务 `Ddd*Service` 与边界异常映射 `DddBoundary`（`melonhub.backend-strategy=ddd`） |
-| `service/ddd/infrastructure/` | 9 个 `Jpa*Adapter` 仓储适配器与 `SpringPlatformGatewaysAdapter` 平台网关适配器（`melonhub.backend-strategy=ddd`） |
-| `identity/` | `IdentityTokenService`：统一身份纯 JDK HS256 JWT 签发与常量时间验签工具 |
-| `dao/` | `RbacDao`、`ContextDao`、`AuthDao`、`AdminRoleDao`、`GovernanceDao`、`WebhookDao`、`AuditDao`、`IdentityDao`：JPA 查询（JPQL 与 Spring Data 仓库）、悲观锁与带条件的批量更新 |
-| `entity/`、`repository/` | JPA 实体（每张表一个，复合主键用 `@EmbeddedId`）与 Spring Data 仓库 |
-| `cache/` | `PermissionCache`：Redis 缓存、失效协议、熔断与恢复 |
-| `dto/` | `Requests` 与基于 `CloneFactory` 的 `ContextContracts` 请求/响应契约 |
-| `security/` | `ApiGuard` 统一鉴权、限流与脱敏请求日志入口，`AdminFunctionGuard`，`GlobalRateLimiter`，`ApplicationRateLimits`，`RateLimiter`，`Totp`，`AdminAccess`/`AdminPrincipal`/`AdminFunction`，凭据生成与哈希 |
-| `exception/` | `ApiException` 与 `ApiErrors`（统一处理 `ApiException`、`DomainException` 及数据库/参数异常） |
-| `config/` | `CloudDatabaseConfiguration`、`RedisConfiguration`、`IdentityConfiguration`、`DemoData` |
-| `backend/src/main/resources/db/migration/` | Flyway 迁移 `V1–V17` |
-| `sdk/java/` | Java 业务侧 SDK `melonhub-client`（独立 Maven 工程，见其 README） |
-| `frontend/src/pages/` | 15 个页面，含概览、组织与软件、授权治理、审计、系统状态、管理员账号与角色、接入指南。角色、权限、用户授权保留直达路由 |
-| `frontend/src/components/` | 授权域选择、全局搜索、主题切换、密钥与 Webhook 抽屉、复核抽屉、权限持有人抽屉、授权详情、角色成员、两步验证与改密弹窗、页头、空状态、只读提示等共享组件 |
-| `frontend/src/store.ts`、`api.ts`、`theme.ts`、`responsive.ts` | 登录身份、授权域与列表状态；请求封装和会话过期处理；明暗主题与 antd 主题令牌；手机断点（≤768px）与表格卡片布局所需的单元格标签 |
-| `scripts/` | 一键启停、Redis 容器管理、数据库检查和测试脚本 |
-| `doc/` | 中文使用说明、需求文档（`requirements.md`）、接口、架构与 UML 文档 |
-
-后端技术栈为 Spring Boot 3.5.7、Spring Data JPA（Hibernate）、Spring Data Redis（Lettuce）、Bean Validation、Flyway、MySQL Connector/J、Actuator 与 Micrometer Prometheus。前端为 Vue 3.5、TypeScript 5.9、Pinia 3、Vue Router 4、Vite 6 和 Ant Design Vue 4.2。
-
-Controller 不查询持久化层；结构化 Service 使用 DAO，DDD 应用服务使用领域仓储端口，查询实现集中在 DAO；应用代码不写原生 SQL，JPQL 参数全部绑定，动态实体名只从固定允许集合中选择。Hibernate 以 `validate` 模式启动，实体与 Flyway 建立的表结构不一致时拒绝启动。前端列表请求带递增序号（`composables.ts`），切换授权域、翻页或重复查询时丢弃过时响应，避免旧域数据覆盖新域。权限诊断页在用户、授权域、激活角色或待校验权限变化时清空结果并丢弃仍在途的诊断；角色成员抽屉在切换角色或关闭时清空编辑状态，成员列表加载成功前不能添加、移除或保存，保存只提交到加载时的角色与授权域。
+**设计选择**　四种设计的九个维度、授权和共现用例、真实源码及测试入口见[四种设计比较](结构化设计与DDD设计的区别与联系.md)。函数式设计只比较纯计算、组合与外部副作用的边界。已有 record、Stream 和集合工厂可以直接用于三套实现。领域及包关系见[后端 UML 与代码导读](后端UML与代码导读.md)。
 
 ## 11. 验证范围与限制
 
@@ -266,3 +247,9 @@ Controller 不查询持久化层；结构化 Service 使用 DAO，DDD 应用服�
 - Flyway 对 MySQL 8.3 与 9.2 均提示超出其已测试版本范围；本项目迁移和用例实际通过，不等于全部版本兼容性已证明。
 
 操作流程见 [项目使用说明书](使用说明书.md)，请求协议见 [接口说明](API.md)。
+
+### 用例与持久化边界
+
+FullPower 的同步入口和响应式入口将请求委托给同包的目录服务。约束与身份读取分别在 ConstraintCatalogService 和 ReactiveIdentityCatalogService 组织。跨聚合网关位于 fullpower.domain.gateway，ConstraintDependencies 由基础设施层配置创建。授权、权限、API、治理和组织对象持有构造时注入的仓储，实例方法发起保存。
+
+可见范围、分页结果、治理枚举及错误契约放在用例端口。兼容的同步 HTTP 输出保留原有 JSON 形状。响应式登录和查询各自使用命令记录及类型化结果，处理器负责协议映射。

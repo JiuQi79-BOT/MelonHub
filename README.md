@@ -8,7 +8,7 @@
 
 选择 `MELONHUB_BACKEND_STRATEGY=structured|ddd|fullpower` 启动其中一套后端。三套均使用 Spring Security BCrypt、AES-GCM 姓名与电话保护、HMAC-SHA256 签名、MongoDB 日志和 Redis 读缓存。FullPower 另用 WebFlux 和 R2DBC 提供五条高频身份接口。入口与后端的策略值需要一致。
 
-**从旧库升级**请先阅读[安全迁移与恢复](deploy/README.md)。在副本演练并做好停写备份，准备稳定的 AES、HMAC 密钥后再执行 V37 和 V38。旧程序无法直接读取新密文。
+**从旧库升级**请先阅读[安全迁移与恢复](deploy/README.md)。在副本演练并做好停写备份，准备稳定的 AES、HMAC 密钥后再执行 V37 至 V40。旧程序无法直接读取新密文。
 
 ## 主要能力
 
@@ -95,7 +95,7 @@ Invoke-RestMethod http://127.0.0.1:8080/api/health
 | `backend/.../cache` | Redis 权限缓存与失效协议 |
 | `backend/.../security` | 统一鉴权、全局与实例内限流、TOTP、管理员权限、凭据生成与哈希 |
 | `backend/.../dto`、`exception`、`config` | 请求校验、统一错误、数据库目标保护与 Redis 配置 |
-| `backend/src/main/resources/db/migration` | 工作区包含 Flyway V1–V34。正式环境版本见 [验证记录](doc/验证记录.md)，隔离升级与还原见 [答辩整改验收记录](doc/答辩整改验收记录.md) |
+| `backend/src/main/resources/db/migration` | SQL 迁移至 V39，另有 Java V38 和 V40 回填。正式环境版本见 [验证记录](doc/验证记录.md)，隔离升级与还原见 [答辩整改验收记录](doc/答辩整改验收记录.md) |
 | `frontend/src` | 控制台页面、共享组件、主题、状态与请求封装 |
 | `sdk/java` | Java 业务侧 SDK（独立 Maven 工程） |
 | `scripts` | 一键启停、Redis 容器管理、测试与云端检查 |
