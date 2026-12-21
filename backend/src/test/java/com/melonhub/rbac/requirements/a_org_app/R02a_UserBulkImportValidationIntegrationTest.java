@@ -43,7 +43,7 @@ class R02a_UserBulkImportValidationIntegrationTest extends SecurityIntegrationSu
     @DisplayName("R2a 批量导入逐行报告非法数据而不整批失败")
     @Test void bulkImportReportsInvalidRowsInsteadOfRejectingTheRequest() throws Exception {
         String token = login(account(AdminPrincipal.ADMIN, null));
-        var rows = java.util.Arrays.asList(
+        List<Map<String, ? extends Object>> rows = java.util.Arrays.asList(
                 Map.of("name", "导入一", "externalId", "imp-" + suffix, "departmentCodes", List.of("sec-" + suffix)),
                 Map.of("name", "", "externalId", "imp2-" + suffix, "departmentCodes", List.of("sec-" + suffix)),
                 Map.of("name", "缺部门", "externalId", "imp3-" + suffix),

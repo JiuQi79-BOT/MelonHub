@@ -1,9 +1,13 @@
 package com.melonhub.rbac.requirements.b_rbac_domain;
 
+import com.melonhub.rbac.dto.Requests.Manifest;
+import com.melonhub.rbac.dto.Requests.ManifestDepartment;
+import com.melonhub.rbac.dto.Requests.ManifestRole;
+
 import static org.assertj.core.api.Assertions.*;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.GovernanceIntegrationSupport;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -19,23 +23,23 @@ class R06_R08_GrantExpiryAndManifestIntegrationTest extends GovernanceIntegratio
 
     @DisplayName("R8 权限清单导出导入往返配置一致")
     @Test void manifestExportAndImportRoundTrip() {
-        var exported = g.exportManifest(a1, d1, null);
+        Map<String, Object> exported = g.exportManifest(a1, d1, null);
         assertThat((List<?>) exported.get("departments")).hasSize(1);
-        var manifest = mapper.convertValue(exported, Requests.Manifest.class);
+        Manifest manifest = mapper.convertValue(exported, Requests.Manifest.class);
         db.update("UPDATE roles SET name='改名',description='漂移' WHERE id=?", r1);
         db.update("DELETE FROM role_permissions WHERE role_id=?", r2);
-        var result = g.importManifest(a1, manifest, "admin", null);
+        Map<String, Object> result = g.importManifest(a1, manifest, "admin", null);
         assertThat(((Number) result.get("rolesUpdated")).intValue()).isEqualTo(2);
         assertThat(((Number) result.get("permissionsUpdated")).intValue()).isEqualTo(2);
-        var roles = r.roles(d1, a1);
-        var restored = roles.stream().filter(role -> role.get("id").equals(r1) || ((Number) role.get("id")).longValue() == r1).findFirst().orElseThrow();
+        List<Map<String, Object>> roles = r.roles(d1, a1);
+        Map<String, Object> restored = roles.stream().filter(role -> role.get("id").equals(r1) || ((Number) role.get("id")).longValue() == r1).findFirst().orElseThrow();
         assertThat(restored.get("name")).isEqualTo("Reader");
-        var writer = roles.stream().filter(role -> ((Number) role.get("id")).longValue() == r2).findFirst().orElseThrow();
+        Map<String, Object> writer = roles.stream().filter(role -> ((Number) role.get("id")).longValue() == r2).findFirst().orElseThrow();
         assertThat((List<?>) writer.get("permissionIds")).hasSize(1);
         // Importing into another department creates the configuration there.
-        var second = g.importManifest(a1, manifest, "admin", null);
-        var target = new Requests.ManifestDepartment(code2, manifest.departments().get(0).permissions(), manifest.departments().get(0).roles());
-        var copied = g.importManifest(a1, new Requests.Manifest(1, List.of(target)), "admin", null);
+        Map<String, Object> second = g.importManifest(a1, manifest, "admin", null);
+        ManifestDepartment target = new Requests.ManifestDepartment(code2, manifest.departments().get(0).permissions(), manifest.departments().get(0).roles());
+        Map<String, Object> copied = g.importManifest(a1, new Requests.Manifest(1, List.of(target)), "admin", null);
         assertThat(((Number) copied.get("permissionsCreated")).intValue()).isEqualTo(2);
         assertThat(((Number) copied.get("rolesCreated")).intValue()).isEqualTo(2);
         assertThat(r.roles(d2, a1)).hasSize(2);
@@ -46,15 +50,15 @@ class R06_R08_GrantExpiryAndManifestIntegrationTest extends GovernanceIntegratio
     @Test void manifestImportAnnouncesRolesItDisablesOrRegrants() {
         long hook = ((Number) webhooks.create(a1, new Requests.Webhook("清单通知", "http://127.0.0.1:1/hook", null, List.of("*"), true), ACTOR)
                 .get("id")).longValue();
-        var section = mapper.convertValue(g.exportManifest(a1, d1, null), Requests.Manifest.class).departments().get(0);
-        var roles = section.roles().stream().map(role -> switch (role.code()) {
+        ManifestDepartment section = mapper.convertValue(g.exportManifest(a1, d1, null), Requests.Manifest.class).departments().get(0);
+        List<ManifestRole> roles = section.roles().stream().map(role -> switch (role.code()) {
             case "reader" -> new Requests.ManifestRole(role.code(), role.name(), role.description(), false, role.permissions());
             case "writer" -> new Requests.ManifestRole(role.code(), role.name(), role.description(), true, List.of("item:read", "item:write"));
             default -> role;
         }).toList();
-        var manifest = new Requests.Manifest(1, List.of(new Requests.ManifestDepartment(section.code(), section.permissions(), roles)));
+        Manifest manifest = new Requests.Manifest(1, List.of(new Requests.ManifestDepartment(section.code(), section.permissions(), roles)));
         g.importManifest(a1, manifest, "admin", null);
-        var events = db.queryForList("SELECT payload FROM webhook_deliveries WHERE webhook_id=? ORDER BY id", String.class, hook);
+        List<String> events = db.queryForList("SELECT payload FROM webhook_deliveries WHERE webhook_id=? ORDER BY id", String.class, hook);
         assertThat(events).hasSize(2);
         assertThat(events).anySatisfy(payload -> assertThat(payload).contains("\"role.disabled\"").contains("\"roleId\":" + r1));
         assertThat(events).anySatisfy(payload -> assertThat(payload).contains("\"role.permissions.changed\"").contains("\"roleId\":" + r2));
@@ -74,15 +78,15 @@ class R06_R08_GrantExpiryAndManifestIntegrationTest extends GovernanceIntegratio
         assertThat(expiresAt(u1, r1)).isEqualTo(week);
         assertThat(grantId(u1, r1)).isEqualTo(grant);
         assertThat(expiresAt(u1, r2)).isNull();
-        var soon = OffsetDateTime.now(ZoneOffset.UTC).plusDays(3).withNano(0);
+        OffsetDateTime soon = OffsetDateTime.now(ZoneOffset.UTC).plusDays(3).withNano(0);
         r.userRoles(u1, d1, a1, List.of(r1, r2), null, List.of(new Requests.RoleExpiry(r2, soon), new Requests.RoleExpiry(r1, null)), ACTOR);
         assertThat(expiresAt(u1, r2)).isEqualTo(soon.toInstant());
         assertThat(expiresAt(u1, r1)).isNull();
-        var members = (List<Map<String, Object>>) r.domainAssignments(d1, a1, null, 1, 50).get("items");
-        var mine = members.stream().filter(m -> ((Number) m.get("id")).longValue() == u1).findFirst().orElseThrow();
+        List<Map<String, Object>> members = (List<Map<String, Object>>) r.domainAssignments(d1, a1, null, 1, 50).get("items");
+        Map<String, Object> mine = members.stream().filter(m -> ((Number) m.get("id")).longValue() == u1).findFirst().orElseThrow();
         assertThat(((Map<Long, Object>) mine.get("roleExpiries")).keySet()).containsExactly(r2);
         // The single-user listing carries the same expiry map, keyed by role id.
-        var own = r.assignments(u1, d1, a1);
+        Map<String, Object> own = r.assignments(u1, d1, a1);
         assertThat((List<Long>) own.get("roleIds")).containsExactly(r1, r2);
         assertThat(((Map<Long, Object>) own.get("roleExpiries")).keySet()).containsExactly(r2);
         assertThatThrownBy(() -> r.userRoles(u1, d1, a1, List.of(r1), null,
@@ -96,7 +100,7 @@ class R06_R08_GrantExpiryAndManifestIntegrationTest extends GovernanceIntegratio
         r.userRoles(u1, d1, a1, List.of(r1), 7, ACTOR);
         Instant originalExpiry = expiresAt(u1, r1);
         String originalGrant = grantId(u1, r1);
-        var result = r.addUserRoles(d1, a1, new Requests.BatchUserRoles(List.of(u1, u2), List.of(r1, r2), 30), ACTOR);
+        Map<String, Object> result = r.addUserRoles(d1, a1, new Requests.BatchUserRoles(List.of(u1, u2), List.of(r1, r2), 30), ACTOR);
         assertThat(result).containsEntry("changedUsers", 2).containsEntry("grantsAdded", 3);
         assertThat(expiresAt(u1, r1)).isEqualTo(originalExpiry);
         assertThat(grantId(u1, r1)).isEqualTo(originalGrant);
@@ -120,7 +124,7 @@ class R06_R08_GrantExpiryAndManifestIntegrationTest extends GovernanceIntegratio
 
     @DisplayName("R7 过期表单不能将已清理限时授权复活为永久")
     @Test void staleTimedFormCannotRecreateAPurgedGrantPermanently() {
-        var expired = OffsetDateTime.now().minusMinutes(1);
+        OffsetDateTime expired = OffsetDateTime.now().minusMinutes(1);
         db.update("DELETE FROM user_roles WHERE user_id=? AND role_id=?", u1, r1);
         assertThatThrownBy(() -> r.userRoles(u1, d1, a1, List.of(r1), null, List.of(new Requests.RoleExpiry(r1, expired)), ACTOR))
                 .isInstanceOf(ApiException.class).hasMessageContaining("到期时间");

@@ -7,7 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.melonhub.rbac.dao.IdentityDao;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.Credentials;
@@ -125,7 +125,7 @@ public class StructuredIdentityService implements IdentityUseCase {
         if (departments.isEmpty()) {
             throw ApiException.forbidden("你没有查看课程日志的权限。");
         }
-        RbacDao.Page events = identityDao.courseAuditEvents(COURSE_SYSTEM, departments, actor, actorId, target,
+        com.melonhub.rbac.service.port.identity.CourseAuditStore.AuditPage events = identityDao.courseAuditEvents(COURSE_SYSTEM, departments, actor, actorId, target,
                 from == null ? null : from.toInstant(), to == null ? null : to.toInstant(), page, pageSize);
         List<Long> actorIds = events.items().stream().map(row -> (Long) row.get("actorId"))
                 .filter(Objects::nonNull).distinct().toList();

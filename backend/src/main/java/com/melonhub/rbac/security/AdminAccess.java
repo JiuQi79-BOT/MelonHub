@@ -1,6 +1,6 @@
 package com.melonhub.rbac.security;
 
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Collection;
 
@@ -18,19 +18,19 @@ public final class AdminAccess {
         return principal;
     }
     public static AdminPrincipal application(HttpServletRequest request, long application) {
-        var principal = of(request);
+        AdminPrincipal principal = of(request);
         if (!principal.canAccessApplication(application)) throw ApiException.forbidden("当前账号未被授权管理该软件");
         return principal;
     }
     /** A department the operator may manage; null (a record whose department was deleted) needs all departments. */
     public static AdminPrincipal department(HttpServletRequest request, Long department) {
-        var principal = of(request);
+        AdminPrincipal principal = of(request);
         if (department == null ? !principal.allDepartments() : !principal.canAccessDepartment(department))
             throw ApiException.forbidden("当前账号未被授权管理该部门");
         return principal;
     }
     public static AdminPrincipal departments(HttpServletRequest request, Collection<Long> departments) {
-        var principal = of(request);
+        AdminPrincipal principal = of(request);
         if (!principal.allDepartments() && !principal.departmentIds().containsAll(departments))
             throw ApiException.forbidden("当前账号未被授权管理所选部门");
         return principal;
@@ -42,7 +42,7 @@ public final class AdminAccess {
     }
     /** Operations over every department at once, such as bulk import, need an account that manages all departments. */
     public static AdminPrincipal allDepartments(HttpServletRequest request) {
-        var principal = of(request);
+        AdminPrincipal principal = of(request);
         if (!principal.allDepartments()) throw ApiException.forbidden("该操作只对可管理全部部门的管理员开放");
         return principal;
     }

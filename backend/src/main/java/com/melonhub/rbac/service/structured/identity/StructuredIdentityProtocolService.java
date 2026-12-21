@@ -1,5 +1,14 @@
 package com.melonhub.rbac.service.structured.identity;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.melonhub.rbac.dto.ApiCatalogContracts.Decision;
+import com.melonhub.rbac.dto.AuthorizationContracts.EffectivePermissions;
+import com.melonhub.rbac.identity.IdentityTokenService.Claims;
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore.CredentialRow;
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore.UserRow;
+import java.util.Set;
+import java.util.TreeSet;
+
 import com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -10,7 +19,7 @@ import com.melonhub.rbac.service.port.identity.CourseAuditStore;
 import com.melonhub.rbac.service.port.identity.IdentityDirectoryStore;
 import com.melonhub.rbac.service.port.identity.IdentitySessionStore;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.identity.IdentityTokenService;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase;
@@ -87,7 +96,7 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
         if (body.systems().equals(List.of(COURSE)) && isLegacyCourse()) {
             return legacy.login(body.username(), body.password(), body.systems());
         }
-        var credential = sessions.credential(body.username()).orElseThrow(ApiException::unauthorized);
+        CredentialRow credential = sessions.credential(body.username()).orElseThrow(ApiException::unauthorized);
         if (body.password().getBytes(StandardCharsets.UTF_8).length > 72
                 || !passwords.matches(body.password(), credential.passwordHash())) throw ApiException.unauthorized();
         for (String application : body.systems()) {
@@ -97,7 +106,7 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
         Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         String token = tokens.issue(credential.username(), body.systems(), now);
         String primary = body.systems().get(0);
-        var claims = tokens.verify(token, primary);
+        Claims claims = tokens.verify(token, primary);
         if (!sessions.createSession(Credentials.hash(token), credential, primary, claims.expiresAt())) {
             throw ApiException.unauthorized();
         }
@@ -111,14 +120,14 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
     }
 
     public Map<String, Object> currentUser(String header, String application) {
-        var target = target(header, application);
+        Target target = target(header, application);
         if (target.legacy()) return legacy.currentUser(header);
-        var roles = authorization.assignedRoleCodes(target.user().id(), target.applicationId());
-        var allPermissions = new java.util.TreeSet<String>();
-        var effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
+        List<String> roles = authorization.assignedRoleCodes(target.user().id(), target.applicationId());
+        TreeSet<String> allPermissions = new java.util.TreeSet<String>();
+        EffectivePermissions effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
         effective.direct().stream().filter(permission -> isUiPermission(target, permission)).forEach(permission -> allPermissions.add(permission.code()));
         effective.inherited().stream().filter(permission -> isUiPermission(target, permission)).forEach(permission -> allPermissions.add(permission.code()));
-        var response = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> response = new LinkedHashMap<String, Object>();
         response.put("subject", target.user().externalId());
         response.put("roles", List.copyOf(roles));
         response.put("permissions", List.copyOf(allPermissions));
@@ -128,35 +137,35 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
     }
 
     public Map<String, Object> checkUiPermission(String header, String application, String permission) {
-        var target = target(header, application);
+        Target target = target(header, application);
         if (target.legacy()) return Map.of("allowed", legacy.checkPermission(header, permission).get("allowed"));
-        var effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
+        EffectivePermissions effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
         return Map.of("allowed", java.util.stream.Stream.concat(effective.direct().stream(), effective.inherited().stream())
                 .anyMatch(p -> p.code().equals(permission) && isUiPermission(target, p)));
     }
 
     public Map<String, Object> checkApiPermission(String header, String application, String operationId) {
-        var target = target(header, application);
+        Target target = target(header, application);
         if (target.legacy()) return legacy.checkApiPermission(header, operationId);
         if (COURSE.equals(target.applicationCode()) && !COURSE_AUTHORITIES.contains(operationId)) {
             throw new ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "API_OPERATION_NOT_FOUND", "没有找到对应的 API 操作");
         }
-        var decision = catalog.decideAuthorityCode(target.user().id(), target.applicationId(), operationId);
+        Decision decision = catalog.decideAuthorityCode(target.user().id(), target.applicationId(), operationId);
         return Map.of("operationId", operationId, "allowed", decision.allowed());
     }
 
     public Map<String, Object> lookupUser(String header, String application, String userId) {
-        var target = target(header, application);
+        Target target = target(header, application);
         if (target.legacy()) return legacy.lookupUser(header, userId);
         if (!catalog.decideAuthorityCode(target.user().id(), target.applicationId(), "UL").allowed()) {
             throw ApiException.forbidden("没有查询统一身份用户的权限");
         }
-        var user = sessions.userByExternalId(userId).orElseThrow(() -> ApiException.missing("统一身份认证系统中没有找到该用户"));
+        UserRow user = sessions.userByExternalId(userId).orElseThrow(() -> ApiException.missing("统一身份认证系统中没有找到该用户"));
         return Map.of("userId", user.externalId(), "no", user.externalId(), "name", user.name());
     }
 
     public Map<String, Object> apiPermissions(String header, String application) {
-        var target = target(header, application);
+        Target target = target(header, application);
         if (target.legacy()) {
             return Map.of("operationIds", identities.permissions(target.user().id(), target.applicationCode()).stream()
                     .filter(COURSE_AUTHORITIES::contains).toList());
@@ -169,11 +178,11 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
     /** 全局模式组织目录仍使用已发布的 ORG_VIEW 功能码。 */
     public Map<String, Object> departments(String header, String application, String keyword, Long parentId,
                                             int page, int pageSize) {
-        var target = target(header, application);
+        Target target = target(header, application);
         if (target.legacy()) return legacy.departments(header, keyword, parentId, page, pageSize);
         requireOrganizationRead(target);
-        var items = directory.departments(keyword, parentId, page, pageSize).stream().map(row -> {
-            var item = new LinkedHashMap<String, Object>();
+        List<LinkedHashMap<String, Object>> items = directory.departments(keyword, parentId, page, pageSize).stream().map(row -> {
+            LinkedHashMap<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("id", row.id());
             item.put("code", row.code());
             item.put("name", row.name());
@@ -187,14 +196,14 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
     /** 部门选择仅作为目录查询参数，目录读取不改变用户当前部门或应用权限。 */
     public Map<String, Object> departmentUsers(String header, String application, long departmentId, String keyword,
                                                 int page, int pageSize) {
-        var target = target(header, application);
+        Target target = target(header, application);
         if (target.legacy()) return legacy.departmentUsers(header, departmentId, keyword, page, pageSize);
         requireOrganizationRead(target);
         if (!directory.departmentExists(departmentId)) {
             throw new ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "IDENTITY_DEPARTMENT_NOT_FOUND",
                     "统一身份认证系统中没有找到该部门。");
         }
-        var items = directory.departmentUsers(departmentId, keyword, page, pageSize).stream()
+        List<? extends Map<String, ?>> items = directory.departmentUsers(departmentId, keyword, page, pageSize).stream()
                 .map(row -> Map.of("userId", row.userId(), "no", row.no(), "name", row.name(),
                         "departmentId", row.departmentId(), "departmentName", row.departmentName()))
                 .toList();
@@ -210,30 +219,30 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
     /** 审计读取同时要求应用 API 能力与单独配置的部门数据范围。 */
     public Map<String, Object> auditLogs(String header, String actor, Long actorId, String keyword,
                                          OffsetDateTime from, OffsetDateTime to, int page, int pageSize) {
-        var target = target(header, COURSE);
+        Target target = target(header, COURSE);
         if (target.legacy()) return legacy.auditLogs(header, actor, actorId, keyword, from, to, page, pageSize);
         if (!catalog.decideAuthorityCode(target.user().id(), target.applicationId(), "AV").allowed()) {
             throw ApiException.forbidden("没有查看课程日志的权限");
         }
-        var departments = authorizations.auditDepartments(target.user().id(), target.applicationId());
+        List<Long> departments = authorizations.auditDepartments(target.user().id(), target.applicationId());
         if (departments.isEmpty()) throw ApiException.forbidden("未配置课程日志读取范围");
-        var events = courseAudits.courseAuditEvents(COURSE, departments, actor, actorId, keyword,
+        com.melonhub.rbac.service.port.identity.CourseAuditStore.AuditPage events = courseAudits.courseAuditEvents(COURSE, departments, actor, actorId, keyword,
                 from == null ? null : from.toInstant(), to == null ? null : to.toInstant(), page, pageSize);
-        var actorIds = events.items().stream().map(row -> (Long) row.get("actorId")).filter(Objects::nonNull)
+        Set<Long> actorIds = events.items().stream().map(row -> (Long) row.get("actorId")).filter(Objects::nonNull)
                 .collect(java.util.stream.Collectors.toSet());
-        var roles = authorization.assignedRoleCodes(actorIds, target.applicationId());
-        var items = events.items().stream().map(row -> auditItem(row, roles)).toList();
+        Map<Long, List<String>> roles = authorization.assignedRoleCodes(actorIds, target.applicationId());
+        List<Map<String, Object>> items = events.items().stream().map(row -> auditItem(row, roles)).toList();
         return page(page, pageSize, events.total(), items);
     }
 
     private Map<String, Object> auditItem(Map<String, Object> row, Map<Long, List<String>> roles) {
         Long actorId = (Long) row.get("actorId");
-        var actor = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> actor = new LinkedHashMap<String, Object>();
         actor.put("id", actorId);
         actor.put("name", actorId == null ? row.get("actorNo") : row.get("actorName"));
         actor.put("roles", actorId == null ? List.of() : roles.getOrDefault(actorId, List.of()));
         actor.put("deleted", actorId == null);
-        var item = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> item = new LinkedHashMap<String, Object>();
         item.put("id", row.get("id"));
         item.put("at", ((Timestamp) row.get("at")).toInstant().toString());
         item.put("actor", actor);
@@ -249,7 +258,7 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
         String prefix = "objectType=" + objectType + "; objectId=" + objectId + "; before=";
         if (!detail.startsWith(prefix)) return;
         String snapshots = detail.substring(prefix.length());
-        try (var parser = json.createParser(snapshots)) {
+        try (JsonParser parser = json.createParser(snapshots)) {
             JsonNode before = json.readTree(parser);
             int end = (int) parser.currentLocation().getCharOffset();
             String afterPrefix = "; after=";
@@ -278,7 +287,7 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
 
     @Transactional
     public Map<String, Object> writeAuditLog(String header, String applicationKey, Requests.IdentityAuditWrite body) {
-        var target = target(header, null);
+        Target target = target(header, null);
         if (auth.application(applicationKey).applicationId() != target.applicationId()) {
             throw ApiException.forbidden("调用方与审计日志所属应用不一致");
         }
@@ -286,7 +295,7 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
         if (!body.objectId().startsWith(prefix + body.objectType() + "-")) {
             throw ApiException.bad("对象标识与对象类型不一致");
         }
-        var effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
+        EffectivePermissions effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
         if (!effective.loginAllowed() && (!target.legacy() || identities.roles(target.user().id(), target.applicationCode()).isEmpty())) {
             throw ApiException.forbidden("当前用户不能向目标应用写入审计日志");
         }
@@ -317,12 +326,12 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
                 || !expectedDetail.equals(event.detail())) {
             throw ApiException.conflict("requestId 已用于另一条审计日志");
         }
-        var actor = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> actor = new LinkedHashMap<String, Object>();
         actor.put("id", target.user().id());
         actor.put("name", target.user().name());
         actor.put("roles", authorization.assignedRoleCodes(target.user().id(), target.applicationId()));
         actor.put("deleted", false);
-        var response = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> response = new LinkedHashMap<String, Object>();
         response.put("id", event.id());
         response.put("at", event.createdAt().toString());
         response.put("actor", actor);
@@ -357,14 +366,14 @@ public class StructuredIdentityProtocolService implements IdentityProtocolUseCas
 
     private Session session(String header) {
         String token = token(header);
-        var claims = tokens.verifyAnyAudience(token);
-        var user = sessions.sessionUser(Credentials.hash(token), claims.audience().get(0), Instant.now())
+        Claims claims = tokens.verifyAnyAudience(token);
+        UserRow user = sessions.sessionUser(Credentials.hash(token), claims.audience().get(0), Instant.now())
                 .filter(value -> value.externalId().equals(claims.subject())).orElseThrow(ApiException::unauthorized);
         return new Session(user, claims.audience());
     }
 
     private Target target(String header, String application) {
-        var session = session(header);
+        Session session = session(header);
         if (application == null) {
             if (session.audience().size() != 1) throw ApiException.bad("多受众会话需要指定目标应用");
             application = session.audience().get(0);

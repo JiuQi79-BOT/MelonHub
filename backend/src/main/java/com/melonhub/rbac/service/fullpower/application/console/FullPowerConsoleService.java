@@ -1,6 +1,6 @@
 package com.melonhub.rbac.service.fullpower.application.console;
 
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.service.port.console.ConsoleUseCase;
 import java.util.Map;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;

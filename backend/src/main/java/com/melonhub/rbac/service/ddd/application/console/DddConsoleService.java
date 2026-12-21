@@ -1,7 +1,9 @@
 package com.melonhub.rbac.service.ddd.application.console;
 
+import com.melonhub.rbac.service.ddd.domain.value.DomainVisibility;
+
 import com.melonhub.rbac.service.ddd.application.common.DddBoundary;
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.service.ddd.domain.model.SystemStatusReport;
 import com.melonhub.rbac.service.ddd.domain.repository.ConsoleMetricsPort;
 import com.melonhub.rbac.service.port.console.ConsoleUseCase;
@@ -29,7 +31,7 @@ public class DddConsoleService implements ConsoleUseCase {
 
     @Override
     public Map<String, Object> search(String keyword, Visibility visible) {
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         String query = keyword == null ? "" : keyword.strip();
         if (query.isEmpty() || query.length() > 64) {
             result.put("users", List.of());
@@ -38,7 +40,7 @@ public class DddConsoleService implements ConsoleUseCase {
             result.put("roles", List.of());
             return result;
         }
-        var domainVisible = DddBoundary.toDomainVisibility(visible);
+        DomainVisibility domainVisible = DddBoundary.toDomainVisibility(visible);
         result.put("users", metrics.searchUsers(query, domainVisible));
         result.put("departments", metrics.searchDepartments(query, domainVisible));
         result.put("applications", metrics.searchApplications(query, domainVisible));
@@ -52,7 +54,7 @@ public class DddConsoleService implements ConsoleUseCase {
                 ? "dev" : getClass().getPackage().getImplementationVersion();
         long uptimeSeconds = ManagementFactory.getRuntimeMXBean().getUptime() / 1000;
         String javaVersion = System.getProperty("java.version");
-        var cacheHealth = metrics.cacheHealth();
+        String cacheHealth = metrics.cacheHealth();
         long started = System.nanoTime();
         boolean healthy;
         try {
@@ -64,7 +66,7 @@ public class DddConsoleService implements ConsoleUseCase {
         if (!healthy) {
             return SystemStatusReport.degraded(version, uptimeSeconds, javaVersion, cacheHealth, latencyMs);
         }
-        var domainVisible = DddBoundary.toDomainVisibility(visible);
+        DomainVisibility domainVisible = DddBoundary.toDomainVisibility(visible);
         try {
             return SystemStatusReport.healthy(
                     version, uptimeSeconds, javaVersion, cacheHealth, latencyMs,

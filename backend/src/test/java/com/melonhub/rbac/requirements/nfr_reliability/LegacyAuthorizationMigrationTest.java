@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
+import java.util.ArrayList;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.melonhub.rbac.CloudTestDatabaseGuard;
@@ -12,6 +14,11 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import com.melonhub.infrastructure.security.crypto.FieldCipher;
+import com.melonhub.infrastructure.security.integrity.RecordSigner;
+import com.melonhub.rbac.security.integrity.RecordProtection;
+import com.melonhub.rbac.security.integrity.V38__ProtectRecords;
+import com.melonhub.rbac.security.integrity.V40__ProtectDomainRelations;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
@@ -25,8 +32,8 @@ class LegacyAuthorizationMigrationTest {
         String port = System.getenv("LOCAL_DB_PORT");
         CloudTestDatabaseGuard.validate(jdbc, "127.0.0.1", port);
         assertThat(Integer.parseInt(port)).isGreaterThanOrEqualTo(1024).isNotEqualTo(3306);
-        var source = new DriverManagerDataSource(jdbc, System.getenv("TEST_DB_USERNAME"), System.getenv("TEST_DB_PASSWORD"));
-        var db = new JdbcTemplate(source);
+        DriverManagerDataSource source = new DriverManagerDataSource(jdbc, System.getenv("TEST_DB_USERNAME"), System.getenv("TEST_DB_PASSWORD"));
+        JdbcTemplate db = new JdbcTemplate(source);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()", Long.class))
                 .as("A fresh dedicated local MySQL instance is required").isZero();
 
@@ -67,10 +74,18 @@ class LegacyAuthorizationMigrationTest {
         List<List<Map<String, Object>>> before = snapshot(db);
         Path backup = backupLegacyDatabase(port);
 
-        var flyway = Flyway.configure().dataSource(source).load();
+        RecordProtection protection = new RecordProtection(
+                new FieldCipher(java.util.UUID.randomUUID().toString().replace("-", "")),
+                new RecordSigner(java.util.UUID.randomUUID().toString().replace("-", "")), 1, 0, "", "");
+        Flyway flyway = Flyway.configure().dataSource(source)
+                .javaMigrations(new V38__ProtectRecords(protection), new V40__ProtectDomainRelations(protection)).load();
         flyway.migrate();
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("34");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("40");
+        String encrypted = db.queryForObject("SELECT name FROM users WHERE id=1", String.class);
+        assertThat(encrypted).startsWith("enc:1:");
+        assertThat(protection.decrypt(encrypted)).isEqualTo("Migration user");
+        assertThat(db.queryForObject("SELECT signature FROM users WHERE id=1", String.class)).startsWith("1:");
         assertThat(snapshot(db)).isEqualTo(before);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM global_role_grants WHERE user_id=1", Long.class)).isZero();
         if (backup != null) restoreLegacyDatabase(backup, port, before);
@@ -79,7 +94,7 @@ class LegacyAuthorizationMigrationTest {
     private static Path backupLegacyDatabase(String fromPort) throws Exception {
         if (System.getenv("MELONHUB_RESTORE_TEST_PORT") == null) return null;
         Path backup = Files.createTempFile(Path.of("..", ".local", "preflight"), "legacy-v17-", ".sql");
-        var dump = mysqlTool("mysqldump", fromPort, "--single-transaction", "--no-tablespaces",
+        ProcessBuilder dump = mysqlTool("mysqldump", fromPort, "--single-transaction", "--no-tablespaces",
                 "--set-gtid-purged=OFF", "melonhub_rbac_test");
         run(dump.redirectOutput(backup.toFile()));
         return backup;
@@ -90,11 +105,11 @@ class LegacyAuthorizationMigrationTest {
         assertThat(Integer.parseInt(restorePort)).isGreaterThanOrEqualTo(1024).isNotEqualTo(3306);
         assertThat(restorePort).isNotEqualTo(fromPort);
         String url = "jdbc:mysql://127.0.0.1:" + restorePort + "/melonhub_rbac_test?serverTimezone=Asia/Shanghai&sslMode=REQUIRED";
-        var source = new DriverManagerDataSource(url, System.getenv("TEST_DB_USERNAME"), System.getenv("TEST_DB_PASSWORD"));
-        var restored = new JdbcTemplate(source);
+        DriverManagerDataSource source = new DriverManagerDataSource(url, System.getenv("TEST_DB_USERNAME"), System.getenv("TEST_DB_PASSWORD"));
+        JdbcTemplate restored = new JdbcTemplate(source);
         assertThat(restored.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()", Long.class)).isZero();
         run(mysqlTool("mysql", restorePort, "melonhub_rbac_test").redirectInput(backup.toFile()));
-        var flyway17 = Flyway.configure().dataSource(source).target("17").load();
+        Flyway flyway17 = Flyway.configure().dataSource(source).target("17").load();
         assertThat(flyway17.info().current().getVersion().getVersion()).isEqualTo("17");
         assertThat(snapshot(restored)).isEqualTo(before);
     }
@@ -102,10 +117,10 @@ class LegacyAuthorizationMigrationTest {
     private static ProcessBuilder mysqlTool(String tool, String port, String... arguments) {
         String bin = System.getenv("MELONHUB_RESTORE_TEST_MYSQL_BIN");
         String program = System.getProperty("os.name").startsWith("Windows") ? tool + ".exe" : tool;
-        var command = new java.util.ArrayList<>(List.of(Path.of(bin, program).toString(), "--no-defaults",
+        ArrayList<String> command = new java.util.ArrayList<>(List.of(Path.of(bin, program).toString(), "--no-defaults",
                 "--host=127.0.0.1", "--port=" + port, "--ssl-mode=REQUIRED", "--user=" + System.getenv("TEST_DB_USERNAME")));
         command.addAll(List.of(arguments));
-        var process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD);
+        ProcessBuilder process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD);
         process.environment().put("MYSQL_PWD", System.getenv("TEST_DB_PASSWORD"));
         return process;
     }

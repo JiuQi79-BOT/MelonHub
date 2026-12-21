@@ -5,7 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.GovernanceIntegrationSupport;
 import com.melonhub.rbac.security.Credentials;
 import java.time.Instant;
@@ -21,12 +21,12 @@ class R12_AccessRequestApprovalIntegrationTest extends GovernanceIntegrationSupp
 
     @DisplayName("R12 角色申请批准后立即授角并在到期后失效")
     @Test @SuppressWarnings("unchecked") void approvedRequestGrantsRoleUntilItsExpiry() throws Exception {
-        var submitted = g.submit(a1, new Requests.AccessRequestSubmit(external, d1, r2, "月末报表需要写权限", 30), "app:" + a1);
+        Map<String, Object> submitted = g.submit(a1, new Requests.AccessRequestSubmit(external, d1, r2, "月末报表需要写权限", 30), "app:" + a1);
         assertThat(submitted.get("status")).isEqualTo("PENDING");
         assertThatThrownBy(() -> g.submit(a1, new Requests.AccessRequestSubmit(external, d1, r2, "重复", null), "app:" + a1))
                 .isInstanceOf(ApiException.class).hasMessageContaining("待审批");
         long id = requestId(submitted);
-        var approved = g.approve(id, new Requests.RequestApprove(null, "同意"), "admin");
+        Map<String, Object> approved = g.approve(id, new Requests.RequestApprove(null, "同意"), "admin");
         assertThat(approved.get("status")).isEqualTo("APPROVED");
         assertThat(approved.get("grantExpiresAt")).isNotNull();
         assertThatThrownBy(() -> g.approve(id, new Requests.RequestApprove(null, null), "admin"))
@@ -34,6 +34,7 @@ class R12_AccessRequestApprovalIntegrationTest extends GovernanceIntegrationSupp
         assertThat(c.effective(a1, issue()).get("permissions")).isEqualTo(List.of("item:read", "item:write"));
         // Once the assignment lapses, the next context no longer contains it.
         db.update("UPDATE user_roles SET expires_at=TIMESTAMPADD(SECOND,-10,CURRENT_TIMESTAMP) WHERE user_id=? AND role_id=?", u1, r2);
+        com.melonhub.rbac.requirements.support.DomainGrantFixture.sign(db, domainKeys, u1, r2);
         assertThat(c.effective(a1, issue()).get("permissions")).isEqualTo(List.of("item:read"));
         assertThat((List<Object>) g.myAccess(a1, external, d1).get("permissions")).containsExactly("item:read");
     }
@@ -42,14 +43,14 @@ class R12_AccessRequestApprovalIntegrationTest extends GovernanceIntegrationSupp
     @Test void rejectionAndEmployeeCancellation() throws Exception {
         long hook = ((Number) webhooks.create(a1, new Requests.Webhook("驳回通知", "http://127.0.0.1:1/hook", null, List.of("access.rejected"), true), ACTOR)
                 .get("id")).longValue();
-        var rejected = g.reject(requestId(g.submit(a1, new Requests.AccessRequestSubmit(external, d1, r2, "需要", null), "app:" + a1)),
+        Map<String, Object> rejected = g.reject(requestId(g.submit(a1, new Requests.AccessRequestSubmit(external, d1, r2, "需要", null), "app:" + a1)),
                 new Requests.RequestReject("权限过大"), "admin");
         assertThat(rejected.get("status")).isEqualTo("REJECTED");
         assertThat(rejected.get("decisionComment")).isEqualTo("权限过大");
         // The business system can show the reason without asking the console.
         String payload = db.queryForObject("SELECT payload FROM webhook_deliveries WHERE webhook_id=?", String.class, hook);
         assertThat(mapper.readTree(payload).path("data").path("comment").asText()).isEqualTo("权限过大");
-        var again = g.submit(a1, new Requests.AccessRequestSubmit(external, d1, r2, "再次申请", null), "app:" + a1);
+        Map<String, Object> again = g.submit(a1, new Requests.AccessRequestSubmit(external, d1, r2, "再次申请", null), "app:" + a1);
         assertThatThrownBy(() -> g.cancelOwn(a1, requestId(again), external2, "app:" + a1)).isInstanceOf(ApiException.class);
         g.cancelOwn(a1, requestId(again), external, "app:" + a1);
         assertThat(g.request(requestId(again)).get("status")).isEqualTo("CANCELLED");
@@ -58,7 +59,7 @@ class R12_AccessRequestApprovalIntegrationTest extends GovernanceIntegrationSupp
 
     @DisplayName("R12 查询本人申请先按软件过滤再限条数")
     @Test void ownRequestsAreFilteredByApplicationBeforeTheyAreLimited() {
-        var other = r.application(new Requests.Application("Gov Other", "go-" + Credentials.token().substring(0, 12), ""), ACTOR);
+        Map<String, Object> other = r.application(new Requests.Application("Gov Other", "go-" + Credentials.token().substring(0, 12), ""), ACTOR);
         long a2 = ((Number) other.get("id")).longValue();
         long otherRole = r.role(new Requests.Role("Other", "other", ""), null, d1, a2, ACTOR);
         long mine = requestId(g.submit(a1, new Requests.AccessRequestSubmit(external, d1, r2, "本软件的申请", null), "app:" + a1));
@@ -98,7 +99,7 @@ class R12_AccessRequestApprovalIntegrationTest extends GovernanceIntegrationSupp
     @Test void approverCanGrantPermanentlyOrForAnotherDuration() {
         long first = requestId(g.submit(a1, new Requests.AccessRequestSubmit(external, d1, r2, "申请 30 天", 30), "app:" + a1));
         assertThatThrownBy(() -> g.approve(first, new Requests.RequestApprove(7, null, true), "admin")).isInstanceOf(ApiException.class);
-        var approved = g.approve(first, new Requests.RequestApprove(null, "长期需要", true), "admin");
+        Map<String, Object> approved = g.approve(first, new Requests.RequestApprove(null, "长期需要", true), "admin");
         assertThat(approved.get("grantExpiresAt")).isNull();
         assertThat(expiresAt(u1, r2)).isNull();
         long second = requestId(g.submit(a1, new Requests.AccessRequestSubmit(external2, d1, r2, "申请永久", null), "app:" + a1));

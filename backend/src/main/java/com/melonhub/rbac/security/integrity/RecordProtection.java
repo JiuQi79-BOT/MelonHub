@@ -2,7 +2,7 @@ package com.melonhub.rbac.security.integrity;
 
 import com.melonhub.infrastructure.security.crypto.FieldCipher;
 import com.melonhub.infrastructure.security.integrity.RecordSigner;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;

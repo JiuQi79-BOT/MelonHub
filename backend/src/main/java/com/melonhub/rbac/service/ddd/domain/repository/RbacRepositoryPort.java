@@ -226,4 +226,6 @@ public interface RbacRepositoryPort {
     List<Map<String, Object>> lapsedAssignments(int limit);
 
     int deleteLapsedAssignment(long userId, long roleId);
+
+    Optional<String> telephone(long userId);
 }

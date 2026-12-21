@@ -5,9 +5,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.GovernanceIntegrationSupport;
 import java.util.List;
 import java.util.Map;
@@ -38,26 +38,27 @@ class R09_R11_SwitchGuardAndReportIntegrationTest extends GovernanceIntegrationS
     @Test @SuppressWarnings("unchecked") void simulationReportsLapsedRolesWithoutBlocking() {
         r.userRoles(u1, d1, a1, List.of(r1, r2), ACTOR);
         db.update("UPDATE user_roles SET expires_at=TIMESTAMPADD(SECOND,-10,CURRENT_TIMESTAMP) WHERE user_id=? AND role_id=?", u1, r2);
-        var result = r.simulate(new Requests.Simulation(u1, d1, a1, null, List.of("item:read", "item:write")));
+        com.melonhub.rbac.requirements.support.DomainGrantFixture.sign(db, domainKeys, u1, r2);
+        Map<String, Object> result = r.simulate(new Requests.Simulation(u1, d1, a1, null, List.of("item:read", "item:write")));
         assertThat(result.get("eligible")).isEqualTo(true);
         assertThat((List<String>) result.get("issues")).isEmpty();
         assertThat((List<String>) result.get("notices")).singleElement().asString().contains("writer");
         assertThat((Map<String, Boolean>) result.get("decisions")).containsEntry("item:read", true).containsEntry("item:write", false);
         // Asking for the lapsed role explicitly would make context creation fail, so that stays a blocking issue.
-        var explicit = r.simulate(new Requests.Simulation(u1, d1, a1, List.of(r2), null));
+        Map<String, Object> explicit = r.simulate(new Requests.Simulation(u1, d1, a1, List.of(r2), null));
         assertThat(explicit.get("eligible")).isEqualTo(false);
     }
 
     @DisplayName("R11 权限反查、全局搜索与系统状态查询正常")
     @Test void reverseLookupSearchAndStatus() {
-        var holders = g.permissionHolders(a1, "item:read", null, null);
+        Map<String, Object> holders = g.permissionHolders(a1, "item:read", null, null);
         assertThat(((Number) holders.get("total")).intValue()).isEqualTo(1);
         assertThat(((Number) g.permissionHolders(a1, "item:write", null, null).get("total")).longValue()).isZero();
         assertThat(((Number) g.permissionHolders(a1, "no:such", null, null).get("total")).longValue()).isZero();
-        var found = console.search(external, Visibility.ALL);
+        Map<String, Object> found = console.search(external, Visibility.ALL);
         assertThat((List<?>) found.get("users")).isNotEmpty();
         assertThat((List<?>) console.search("reader", Visibility.ALL).get("roles")).isNotEmpty();
-        var status = console.status(Visibility.ALL);
+        Map<String, Object> status = console.status(Visibility.ALL);
         assertThat(status.get("database")).isEqualTo("UP");
         assertThat(((Map<?, ?>) status.get("counts")).get("users")).isNotNull();
         assertThat(status.get("audit")).isNotNull();
@@ -70,6 +71,7 @@ class R09_R11_SwitchGuardAndReportIntegrationTest extends GovernanceIntegrationS
         assertThat(g.expiringAssignments(3, Visibility.ALL, a1)).noneMatch(row -> ((Number) row.get("userId")).longValue() == u1);
         // An expired assignment is excluded from new contexts immediately.
         db.update("UPDATE user_roles SET expires_at=TIMESTAMPADD(SECOND,-5,CURRENT_TIMESTAMP) WHERE user_id=? AND role_id=?", u1, r1);
+        com.melonhub.rbac.requirements.support.DomainGrantFixture.sign(db, domainKeys, u1, r1);
         assertThat((List<?>) c.effective(a1, issue()).get("permissions")).isEmpty();
     }
 
@@ -80,7 +82,7 @@ class R09_R11_SwitchGuardAndReportIntegrationTest extends GovernanceIntegrationS
         r.rolePermissions(r2, d1, a1, List.of(read, write), ACTOR);
         r.userRoles(u1, d1, a1, List.of(r1, r2), ACTOR);
         r.userRoles(u2, d1, a1, List.of(r2), ACTOR);
-        var holders = g.permissionHolders(a1, "item:read", null, null);
+        Map<String, Object> holders = g.permissionHolders(a1, "item:read", null, null);
         assertThat(((Number) holders.get("total")).longValue()).isEqualTo(2);
         assertThat(holders.get("truncated")).isEqualTo(false);
         assertThat((List<?>) holders.get("holders")).hasSize(2).anySatisfy(holder ->

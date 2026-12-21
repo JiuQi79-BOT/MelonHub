@@ -56,10 +56,10 @@ public final class AdminHierarchy {
 
     public AdminHierarchy(Collection<AdminNode> accounts, Map<String, Set<String>> roleFunctions) {
         this.roleFunctions = roleFunctions;
-        for (var node : accounts) {
+        for (AdminNode node : accounts) {
             nodes.put(node.id(), node);
         }
-        for (var node : accounts) {
+        for (AdminNode node : accounts) {
             if (node.parentId() != null) {
                 children.computeIfAbsent(node.parentId(), k -> new ArrayList<>()).add(node.id());
             }
@@ -73,8 +73,8 @@ public final class AdminHierarchy {
     public List<Long> children(long id) { return children.getOrDefault(id, List.of()); }
 
     public Set<Long> descendants(long id) {
-        var found = new TreeSet<Long>();
-        var pending = new ArrayDeque<>(children(id));
+        TreeSet<Long> found = new TreeSet<Long>();
+        ArrayDeque<Long> pending = new ArrayDeque<>(children(id));
         while (!pending.isEmpty()) {
             long next = pending.poll();
             if (found.add(next)) pending.addAll(children(next));
@@ -83,13 +83,13 @@ public final class AdminHierarchy {
     }
 
     public boolean manages(long actorId, long targetId) {
-        var self = nodes.get(actorId);
+        AdminNode self = nodes.get(actorId);
         if (self == null || actorId == targetId || !nodes.containsKey(targetId)) return false;
         return self.isRoot() || descendants(actorId).contains(targetId);
     }
 
     public AdminNode requireManaged(long actorId, long targetId) {
-        var target = nodes.get(targetId);
+        AdminNode target = nodes.get(targetId);
         if (target == null) throw DomainException.missing("管理员账号不存在");
         if (!manages(actorId, targetId)) throw DomainException.forbidden("只能管理自己下级的管理员账号");
         return target;
@@ -103,7 +103,7 @@ public final class AdminHierarchy {
 
     public AdminNode validateCreate(long actorId, AdminNode candidate) {
         if (candidate.parentId() == null) throw DomainException.bad("上级管理员不存在");
-        var parent = nodes.get(candidate.parentId());
+        AdminNode parent = nodes.get(candidate.parentId());
         if (parent == null) throw DomainException.bad("上级管理员不存在");
         if (candidate.parentId() != actorId && !manages(actorId, candidate.parentId())) {
             throw DomainException.forbidden("只能在自己或自己管理的管理员下创建账号");
@@ -114,7 +114,7 @@ public final class AdminHierarchy {
     }
 
     public UpdateDecision validateUpdate(long actorId, AdminNode proposed) {
-        var current = nodes.get(proposed.id());
+        AdminNode current = nodes.get(proposed.id());
         if (current == null) throw DomainException.missing("管理员账号不存在");
         boolean self = proposed.id() == actorId;
         if (!self && !manages(actorId, proposed.id())) {
@@ -153,7 +153,7 @@ public final class AdminHierarchy {
 
     public AdminNode validateDelete(long actorId, long targetId) {
         if (targetId == actorId) throw DomainException.bad("不能删除当前登录的账号");
-        var target = requireManaged(actorId, targetId);
+        AdminNode target = requireManaged(actorId, targetId);
         if (!children(targetId).isEmpty()) {
             throw DomainException.conflict("该管理员还有 " + children(targetId).size() + " 个下级管理员，请先移交或删除下级");
         }
@@ -164,16 +164,16 @@ public final class AdminHierarchy {
     }
 
     public void requireConsistentWithRoleChange(String roleCode, Set<String> updatedFunctions) {
-        var nextRoles = new HashMap<>(roleFunctions);
+        HashMap<String, Set<String>> nextRoles = new HashMap<>(roleFunctions);
         nextRoles.put(roleCode, updatedFunctions);
         requireConsistent(nodes.values(), nextRoles);
     }
 
     public List<String> violations() {
-        var problems = new ArrayList<String>();
-        for (var node : nodes.values()) {
+        ArrayList<String> problems = new ArrayList<String>();
+        for (AdminNode node : nodes.values()) {
             String name = node.username();
-            var functions = roleFunctions.getOrDefault(node.role(), Set.of());
+            Set<String> functions = roleFunctions.getOrDefault(node.role(), Set.of());
             if (DEPARTMENT_ADMIN.equals(node.role())
                     && (!DEPARTMENT.equals(node.kind()) || !node.scope().allApplications())) {
                 problems.add(name + "：内置部门管理员角色按部门划定范围，并覆盖这些部门的全部软件");
@@ -192,7 +192,7 @@ public final class AdminHierarchy {
                 problems.add(name + "：未知的管理员类型 " + node.kind());
             }
             if (node.parentId() == null) continue;
-            var parent = nodes.get(node.parentId());
+            AdminNode parent = nodes.get(node.parentId());
             if (parent == null) {
                 problems.add(name + "：上级管理员不存在");
                 continue;
@@ -201,7 +201,7 @@ public final class AdminHierarchy {
                 problems.add(name + "：上级关系形成循环");
                 continue;
             }
-            var beyond = new TreeSet<>(functions);
+            TreeSet<String> beyond = new TreeSet<>(functions);
             beyond.removeAll(roleFunctions.getOrDefault(parent.role(), Set.of()));
             if (!beyond.isEmpty()) {
                 problems.add(name + "：角色功能超出上级 " + parent.username() + "（" + String.join(", ", beyond) + "）");
@@ -224,8 +224,8 @@ public final class AdminHierarchy {
     }
 
     private Collection<AdminNode> withCandidate(AdminNode changed) {
-        var result = new ArrayList<AdminNode>(nodes.size() + 1);
-        for (var node : nodes.values()) {
+        ArrayList<AdminNode> result = new ArrayList<AdminNode>(nodes.size() + 1);
+        for (AdminNode node : nodes.values()) {
             if (node.id() != changed.id()) result.add(node);
         }
         result.add(changed);
@@ -233,7 +233,7 @@ public final class AdminHierarchy {
     }
 
     private static void requireConsistent(Collection<AdminNode> candidateNodes, Map<String, Set<String>> candidateRoles) {
-        var problems = new AdminHierarchy(candidateNodes, candidateRoles).violations();
+        List<String> problems = new AdminHierarchy(candidateNodes, candidateRoles).violations();
         if (!problems.isEmpty()) {
             throw DomainException.conflict("管理员层级不满足要求："
                     + String.join("；", problems.subList(0, Math.min(3, problems.size()))));
@@ -241,7 +241,7 @@ public final class AdminHierarchy {
     }
 
     private boolean loops(long id) {
-        var seen = new HashSet<Long>();
+        HashSet<Long> seen = new HashSet<Long>();
         for (Long current = id; current != null; current = nodes.containsKey(current) ? nodes.get(current).parentId() : null) {
             if (!seen.add(current)) return true;
         }

@@ -1,5 +1,7 @@
 package com.melonhub.rbac.config;
 
+import java.util.List;
+
 import java.net.URI;
 import java.util.Arrays;
 import java.util.Set;
@@ -12,7 +14,7 @@ import org.springframework.core.env.Environment;
 public class CloudDatabaseConfiguration {
     @Bean static BeanFactoryPostProcessor databaseTargetGuard(Environment env) {
         return beanFactory -> {
-            var profiles = Arrays.asList(env.getActiveProfiles());
+            List<String> profiles = Arrays.asList(env.getActiveProfiles());
             boolean test = profiles.contains("test");
             String database = test ? "melonhub_rbac_test" : "melonhub_rbac";
             try {
@@ -35,7 +37,7 @@ public class CloudDatabaseConfiguration {
                 if (!host.equalsIgnoreCase(jdbcHost)
                         || (uri.getPort() == -1 ? 3306 : uri.getPort()) != Integer.parseInt(env.getProperty(prefix + "PORT", "3306"))
                         || !uri.getRawPath().equals("/" + database) || uri.getRawUserInfo() != null || uri.getRawFragment() != null) throw new IllegalArgumentException();
-                var options = Arrays.stream(uri.getRawQuery().split("&")).map(option -> option.split("=", 2)).toList();
+                List<String[]> options = Arrays.stream(uri.getRawQuery().split("&")).map(option -> option.split("=", 2)).toList();
                 Set<String> allowed = Set.of("useUnicode", "characterEncoding", "serverTimezone", "connectTimeout", "socketTimeout", "sslMode");
                 if (options.stream().anyMatch(option -> option.length != 2 || !allowed.contains(option[0]))
                         || options.stream().map(option -> option[0]).distinct().count() != options.size()

@@ -45,4 +45,13 @@ public final class GlobalRole {
     public boolean enabled() { return enabled; }
     public Set<Long> parentIds() { return Set.copyOf(parentIds); }
     public Set<Long> permissionIds() { return Set.copyOf(permissionIds); }
+
+    /** 只在当前事务按角色定位用户授予，避免调用者交换主键参数。 */
+    public java.util.Optional<GlobalRoleGrant> grantFor(long userId) {
+        return repository.grant(userId, id);
+    }
+
+    public GlobalRoleGrant existingOrNewGrant(long userId) {
+        return grantFor(userId).orElseGet(() -> GlobalRoleGrant.create(repository, userId, id));
+    }
 }

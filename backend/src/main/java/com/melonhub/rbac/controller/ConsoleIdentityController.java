@@ -2,7 +2,7 @@ package com.melonhub.rbac.controller;
 
 import com.melonhub.rbac.dto.AuthorizationContracts.Permission;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;
 import jakarta.validation.Valid;
@@ -46,7 +46,7 @@ public class ConsoleIdentityController {
 
     @GetMapping("/permissions")
     List<Permission> permissions(@RequestHeader(value = "Authorization", required = false) String header) {
-        var principal = identity.principal(header);
+        com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.Principal principal = identity.principal(header);
         if (!principal.permissions().allows("domain.view")) throw ApiException.forbidden("未获授权查看平台权限配置");
         return authorization.permissions(principal.permissions().applicationId());
     }

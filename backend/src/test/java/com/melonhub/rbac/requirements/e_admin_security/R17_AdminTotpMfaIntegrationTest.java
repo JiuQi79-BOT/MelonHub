@@ -1,9 +1,12 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
+import com.melonhub.rbac.security.AdminPrincipal;
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.*;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.GovernanceIntegrationSupport;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.security.Totp;
@@ -15,13 +18,13 @@ class R17_AdminTotpMfaIntegrationTest extends GovernanceIntegrationSupport {
 
     @DisplayName("R17 两步验证要求有效口令且禁止同一口令重放")
     @Test void mfaRequiresCurrentCodeAndNeverReplaysOne() {
-        var root = auth.principal(bootstrap);
+        AdminPrincipal root = auth.principal(bootstrap);
         String username = "mfa-" + Credentials.token().substring(0, 8);
         String password = "mfa-password-123";
         auth.createAccount(new Requests.Account(username, "MFA 用户", "AUDITOR", password, true, null), root);
-        var principal = auth.principal(username);
+        AdminPrincipal principal = auth.principal(username);
         String beforeEnable = (String) auth.login(new Requests.Login(username, password)).get("token");
-        var setup = auth.setupMfa(principal);
+        Map<String, Object> setup = auth.setupMfa(principal);
         String secret = (String) setup.get("secret");
         assertThat((String) setup.get("uri")).contains("otpauth://totp/MelonHub:" + username);
         assertThatThrownBy(() -> auth.confirmMfa(principal, "000000")).isInstanceOf(ApiException.class);

@@ -1,10 +1,12 @@
 package com.melonhub.rbac.service.ddd.application.governance;
 
+import com.melonhub.rbac.dto.Requests.DepartmentImportRow;
+
 import com.melonhub.rbac.service.port.governance.OrganizationImportUseCase;
 import com.melonhub.rbac.service.ddd.domain.repository.OrganizationRepository;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.service.ddd.domain.model.Department;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,24 +32,24 @@ public class DddOrganizationImportService implements OrganizationImportUseCase {
     @Transactional
     public Map<String, Object> importHierarchy(Requests.DepartmentImport input, String actor) {
         dao.lockConfiguration();
-        var rows = input.departments();
-        var incoming = new HashMap<String, Requests.DepartmentImportRow>();
-        var names = new HashSet<String>();
-        for (var row : rows) {
+        List<DepartmentImportRow> rows = input.departments();
+        HashMap<String, DepartmentImportRow> incoming = new HashMap<String, Requests.DepartmentImportRow>();
+        HashSet<String> names = new HashSet<String>();
+        for (DepartmentImportRow row : rows) {
             if (incoming.putIfAbsent(row.code(), row) != null || !names.add(row.name())) {
                 throw ApiException.conflict("导入部门的编码或名称重复");
             }
         }
 
-        var existing = new HashMap<String, Department>();
-        for (var department : dao.departments()) existing.put(department.getCode(), department);
-        var parentCodes = new HashMap<String, String>();
-        for (var department : existing.values()) {
+        HashMap<String, Department> existing = new HashMap<String, Department>();
+        for (Department department : dao.departments()) existing.put(department.getCode(), department);
+        HashMap<String, String> parentCodes = new HashMap<String, String>();
+        for (Department department : existing.values()) {
             parentCodes.put(department.getCode(), department.getParent() == null ? null : department.getParent().getCode());
         }
-        for (var row : rows) parentCodes.put(row.code(), row.parentCode());
-        for (var row : rows) {
-            var path = new HashSet<String>();
+        for (DepartmentImportRow row : rows) parentCodes.put(row.code(), row.parentCode());
+        for (DepartmentImportRow row : rows) {
+            HashSet<String> path = new HashSet<String>();
             for (String code = row.code(); code != null; code = parentCodes.get(code)) {
                 if (!parentCodes.containsKey(code)) throw ApiException.bad("部门父节点不存在: " + code);
                 if (!path.add(code)) throw ApiException.conflict("部门关系不能形成循环: " + row.code());
@@ -55,7 +57,7 @@ public class DddOrganizationImportService implements OrganizationImportUseCase {
         }
         int created = 0;
         int updated = 0;
-        for (var row : rows) {
+        for (DepartmentImportRow row : rows) {
             if (row.parentCode() != null && !existing.containsKey(row.parentCode())) {
                 throw ApiException.bad("部门父节点不存在或必须先于子节点导入: " + row.code());
             }
@@ -75,7 +77,7 @@ public class DddOrganizationImportService implements OrganizationImportUseCase {
         }
         rbac.audit(actor, "ORGANIZATION_IMPORTED", "departments", null, null,
                 "新建 " + created + "，更新 " + updated + "，部门数 " + rows.size());
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("created", created);
         result.put("updated", updated);
         result.put("total", rows.size());

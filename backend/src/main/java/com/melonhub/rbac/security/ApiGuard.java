@@ -4,7 +4,7 @@ import com.melonhub.rbac.service.port.common.Authorizer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.exception.ApiErrors;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
 import com.melonhub.rbac.service.port.common.ApplicationKeyAuthenticator;
 import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;

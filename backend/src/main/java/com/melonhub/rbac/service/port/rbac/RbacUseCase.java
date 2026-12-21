@@ -1,7 +1,7 @@
 package com.melonhub.rbac.service.port.rbac;
 
 import com.melonhub.rbac.service.port.audit.AuditWriter;
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -17,7 +17,7 @@ public interface RbacUseCase extends AuditWriter {
     ZoneId ZONE = ZoneId.of("Asia/Shanghai");
 
     static Map<String, Object> page(List<Map<String, Object>> items, long total, int number, int size) {
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("items", items);
         result.put("total", total);
         result.put("page", number);
@@ -137,4 +137,8 @@ public interface RbacUseCase extends AuditWriter {
         domain(command.dept(), command.app());
         return new RbacResult(true);
     }
+
+    /** 仅供有用户管理权且覆盖该用户全部部门的操作员单条查看。 */
+    record Contact(String name, String telephone) {}
+    Contact contact(long id, Visibility visible);
 }

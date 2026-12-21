@@ -1,9 +1,27 @@
 package com.melonhub.rbac.service.ddd.application.rbac;
 
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.AssignedDomainRole;
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.BatchAdditionPlan;
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.DomainCopyPlan;
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.DomainRoleAssessment;
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.GrantChange;
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.MemberSyncPlan;
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.PermissionGrant;
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.PermissionSpec;
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.RoleCopyItem;
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.RoleReplacementPlan;
+import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate.RoleSpec;
+import com.melonhub.rbac.service.ddd.domain.model.UserMembershipAggregate.DomainGrant;
+import com.melonhub.rbac.service.ddd.domain.model.UserMembershipAggregate.StaleDomainRevocation;
+import com.melonhub.rbac.service.ddd.domain.model.UserMembershipAggregate.UpdatePlan;
+import com.melonhub.rbac.service.ddd.domain.repository.PageSlice;
+import com.melonhub.rbac.service.ddd.domain.repository.RbacRepositoryPort.AuditQuery;
+import com.melonhub.rbac.service.ddd.domain.value.GrantDuration.RoleExpiryOverride;
+
 import com.melonhub.rbac.service.port.constraint.*;
 
 import com.melonhub.rbac.service.ddd.application.common.DddBoundary;
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.service.ddd.domain.model.DomainAuthorizationAggregate;
 import com.melonhub.rbac.service.ddd.domain.model.UserMembershipAggregate;
@@ -81,7 +99,7 @@ public class DddRbacService implements RbacUseCase {
         } catch (RuntimeException e) {
             database = false;
         }
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("status", database ? "UP" : "DOWN");
         result.put("database", database ? "UP" : "DOWN");
         result.put("storage", "mysql");
@@ -160,9 +178,9 @@ public class DddRbacService implements RbacUseCase {
     @Transactional
     public Map<String, Object> application(Requests.Application body, String actor) {
         long id = repository.createApplication(body.name(), body.code(), text(body.description()), text(body.owner()));
-        var key = issueKey(id, "默认密钥", null, actor);
+        Map<String, Object> key = issueKey(id, "默认密钥", null, actor);
         audit(actor, "APPLICATION_CREATED", body.name(), null, id, "编码 " + body.code() + "，已生成默认密钥 " + key.get("prefix"));
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("id", id);
         result.put("apiKey", key.get("apiKey"));
         result.put("keyId", key.get("id"));
@@ -224,7 +242,7 @@ public class DddRbacService implements RbacUseCase {
             if (repository.lockedActiveKeyCount(app) >= MAX_ACTIVE_KEYS) {
                 throw DomainException.conflict("每个软件最多保留 " + MAX_ACTIVE_KEYS + " 个有效密钥，请先吊销不用的密钥");
             }
-            var key = issueKey(app, body.name().strip(), body.expiresInDays(), actor);
+            Map<String, Object> key = issueKey(app, body.name().strip(), body.expiresInDays(), actor);
             audit(actor, "API_KEY_CREATED", body.name(), null, app,
                     key.get("prefix") + (body.expiresInDays() == null ? "，永不过期" : "，" + body.expiresInDays() + " 天后过期"));
             return key;
@@ -249,7 +267,7 @@ public class DddRbacService implements RbacUseCase {
         return DddBoundary.execute(() -> {
             if (!repository.lockApplication(app)) throw DomainException.missing("软件不存在");
             int revoked = repository.revokeAllApplicationKeys(app);
-            var key = issueKey(app, "轮换密钥 " + LocalDate.now(ZONE), null, actor);
+            Map<String, Object> key = issueKey(app, "轮换密钥 " + LocalDate.now(ZONE), null, actor);
             cache.touchKeys(app);
             events.emit(app, "apikey.revoked", Map.of("rotated", true, "revoked", revoked));
             audit(actor, "API_KEY_ROTATED", "application:" + app, null, app,
@@ -263,7 +281,7 @@ public class DddRbacService implements RbacUseCase {
         String prefix = crypto.apiKeyPrefix(key);
         Instant expires = days == null ? null : Instant.now().truncatedTo(ChronoUnit.SECONDS).plus(days, ChronoUnit.DAYS);
         long id = repository.createApplicationKey(app, name, prefix, crypto.hashToken(key), actor, expires);
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("id", id);
         result.put("name", name);
         result.put("prefix", prefix);
@@ -277,7 +295,7 @@ public class DddRbacService implements RbacUseCase {
     @Transactional(readOnly = true)
     public Map<String, Object> users(String keyword, Long department, Boolean enabled, Collection<Long> visibleDepartments,
                                      int page, int size) {
-        var result = repository.users(keyword, department, enabled, visibleDepartments, page, size);
+        PageSlice result = repository.users(keyword, department, enabled, visibleDepartments, page, size);
         attach(result.items(), repository.memberships(ids(result.items())), "user_id", "department_id", "departmentIds");
         return RbacUseCase.page(result.items(), result.total(), page, size);
     }
@@ -300,7 +318,7 @@ public class DddRbacService implements RbacUseCase {
     @Transactional
     public long user(Requests.User body, Long id, String actor, Collection<Long> scope) {
         return DddBoundary.execute(() -> {
-            var departments = new LinkedHashSet<>(body.departmentIds());
+            LinkedHashSet<Long> departments = new LinkedHashSet<>(body.departmentIds());
             if (id == null) {
                 UserMembershipAggregate.assertCreateDepartmentsInScope(departments, scope);
             }
@@ -316,13 +334,13 @@ public class DddRbacService implements RbacUseCase {
                 return createdId;
             }
             String previousExternal = repository.lockUser(id).orElseThrow(() -> DomainException.missing("用户不存在"));
-            var currentDepartments = repository.lockedUserDepartments(id);
-            var existingRow = repository.user(id).orElseThrow(() -> DomainException.missing("用户不存在"));
-            var aggregate = new UserMembershipAggregate(id, (String) existingRow.get("name"), previousExternal,
+            List<Long> currentDepartments = repository.lockedUserDepartments(id);
+            Map<String, Object> existingRow = repository.user(id).orElseThrow(() -> DomainException.missing("用户不存在"));
+            UserMembershipAggregate aggregate = new UserMembershipAggregate(id, (String) existingRow.get("name"), previousExternal,
                     (String) existingRow.get("email"), currentDepartments);
-            var removedPreview = currentDepartments.stream().filter(d -> !departments.contains(d)).toList();
-            var staleAssignments = repository.userRoleAssignmentsInDepartments(id, removedPreview);
-            var plan = aggregate.planUpdate(body.name(), body.externalId(), body.email(), departments, scope, staleAssignments);
+            List<Long> removedPreview = currentDepartments.stream().filter(d -> !departments.contains(d)).toList();
+            List<DomainGrant> staleAssignments = repository.userRoleAssignmentsInDepartments(id, removedPreview);
+            UpdatePlan plan = aggregate.planUpdate(body.name(), body.externalId(), body.email(), departments, scope, staleAssignments);
 
             repository.updateUser(id, body.name(), body.externalId(), plan.normalizedEmail(), plan.externalIdChanged());
             if (plan.externalIdChanged()) {
@@ -335,7 +353,7 @@ public class DddRbacService implements RbacUseCase {
             repository.clearInactiveDepartment(id);
             cache.touchUser(id);
             events.emitAll("user.updated", Map.of("userId", id, "externalId", body.externalId()));
-            for (var rev : plan.staleRevocations()) {
+            for (StaleDomainRevocation rev : plan.staleRevocations()) {
                 long dept = rev.domain().departmentId();
                 long app = rev.domain().applicationId();
                 contexts.revokeDomain(id, dept, app);
@@ -385,7 +403,7 @@ public class DddRbacService implements RbacUseCase {
     public String lockOwnedUser(long id, Collection<Long> scope) {
         return DddBoundary.execute(() -> {
             String external = repository.lockUser(id).orElseThrow(() -> DomainException.missing("用户不存在"));
-            var aggregate = new UserMembershipAggregate(id, "", external, "", repository.lockedUserDepartments(id));
+            UserMembershipAggregate aggregate = new UserMembershipAggregate(id, "", external, "", repository.lockedUserDepartments(id));
             aggregate.assertFullyOwnedBy(scope);
             return external;
         });
@@ -394,18 +412,18 @@ public class DddRbacService implements RbacUseCase {
     @Override
     public Map<String, Object> userAccess(long id, Visibility visible) {
         return DddBoundary.execute(() -> {
-            var user = repository.user(id).orElseThrow(() -> DomainException.missing("用户不存在"));
-            var memberOf = repository.userDepartments(id);
+            Map<String, Object> user = repository.user(id).orElseThrow(() -> DomainException.missing("用户不存在"));
+            List<Long> memberOf = repository.userDepartments(id);
             if (visible.departments() != null && memberOf.stream().noneMatch(visible::department)) {
                 throw DomainException.forbidden("该用户不在你管理的部门中");
             }
             user.put("departmentIds", memberOf);
-            var domains = new LinkedHashMap<String, Map<String, Object>>();
-            for (var row : repository.accessRoles(id)) {
+            LinkedHashMap<String, Map<String, Object>> domains = new LinkedHashMap<String, Map<String, Object>>();
+            for (Map<String, Object> row : repository.accessRoles(id)) {
                 long app = number(row.get("application_id"));
                 if (!visible.application(app) || !visible.department(number(row.get("department_id")))) continue;
-                var domain = domains.computeIfAbsent(row.get("department_id") + ":" + app, k -> {
-                    var d = new LinkedHashMap<String, Object>();
+                Map<String, Object> domain = domains.computeIfAbsent(row.get("department_id") + ":" + app, k -> {
+                    LinkedHashMap<String, Object> d = new LinkedHashMap<String, Object>();
                     d.put("departmentId", number(row.get("department_id")));
                     d.put("departmentName", row.get("department_name"));
                     d.put("applicationId", app);
@@ -415,7 +433,7 @@ public class DddRbacService implements RbacUseCase {
                     d.put("permissions", new ArrayList<String>());
                     return d;
                 });
-                var role = new LinkedHashMap<String, Object>();
+                LinkedHashMap<String, Object> role = new LinkedHashMap<String, Object>();
                 role.put("id", number(row.get("id")));
                 role.put("name", row.get("name"));
                 role.put("code", row.get("code"));
@@ -424,11 +442,11 @@ public class DddRbacService implements RbacUseCase {
                 role.put("grantedBy", row.get("granted_by"));
                 rows(domain.get("roles")).add(role);
             }
-            for (var row : repository.accessPermissions(id)) {
-                var domain = domains.get(row.get("department_id") + ":" + number(row.get("application_id")));
+            for (Map<String, Object> row : repository.accessPermissions(id)) {
+                Map<String, Object> domain = domains.get(row.get("department_id") + ":" + number(row.get("application_id")));
                 if (domain != null) strings(domain.get("permissions")).add((String) row.get("code"));
             }
-            var result = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
             result.put("user", user);
             result.put("domains", new ArrayList<>(domains.values()));
             result.put("contexts", contexts.activeContexts(id).stream()
@@ -456,7 +474,7 @@ public class DddRbacService implements RbacUseCase {
     @Override
     public List<Map<String, Object>> roles(long dept, long app) {
         domain(dept, app);
-        var roles = repository.roles(dept, app);
+        List<Map<String, Object>> roles = repository.roles(dept, app);
         attach(roles, repository.domainRolePermissionPairs(dept, app), "role_id", "permission_id", "permissionIds");
         return roles;
     }
@@ -466,7 +484,7 @@ public class DddRbacService implements RbacUseCase {
     public void roleParents(long role, long dept, long app, List<Long> parents, String actor) {
         DddBoundary.run(() -> {
             scoped("roles", role, dept, app);
-            var wanted = new LinkedHashSet<>(parents);
+            LinkedHashSet<Long> wanted = new LinkedHashSet<>(parents);
             if (wanted.contains(role) || repository.scopedCount("roles", wanted, dept, app) != wanted.size())
                 throw DomainException.forbidden("继承角色必须属于当前隔离域且不能包含自身");
             for (long parent : wanted) {
@@ -569,12 +587,12 @@ public class DddRbacService implements RbacUseCase {
     public void rolePermissions(long role, long dept, long app, List<Long> permissions, String actor) {
         DddBoundary.run(() -> {
             scoped("roles", role, dept, app);
-            var wanted = new LinkedHashSet<>(permissions);
+            LinkedHashSet<Long> wanted = new LinkedHashSet<>(permissions);
             if (repository.scopedCount("permissions", wanted, dept, app) != wanted.size()) {
                 throw DomainException.forbidden("关联记录不属于当前隔离域");
             }
             if (!repository.lockRole(role)) throw DomainException.missing("角色不存在");
-            var before = new HashSet<>(repository.lockedRolePermissionIds(role));
+            HashSet<Long> before = new HashSet<>(repository.lockedRolePermissionIds(role));
             checkPermissions(role, app, wanted);
             repository.replaceRolePermissions(role, dept, app, wanted);
             cache.touchDomain(dept, app);
@@ -597,7 +615,7 @@ public class DddRbacService implements RbacUseCase {
     @Override
     public void roleMembers(long role, long dept, long app, List<Long> users, String actor) {
         DddBoundary.run(() -> {
-            var knownLate = new TreeSet<Long>();
+            TreeSet<Long> knownLate = new TreeSet<Long>();
             for (int attempt = 1; ; attempt++) {
                 try {
                     transactions.inTransaction(() -> {
@@ -617,15 +635,15 @@ public class DddRbacService implements RbacUseCase {
 
     private void replaceRoleMembersAttempt(long role, long dept, long app, List<Long> users, Set<Long> knownLate, String actor) {
         scoped("roles", role, dept, app);
-        var aggregate = new DomainAuthorizationAggregate(new IsolationDomain(dept, app));
-        var wanted = new LinkedHashSet<>(users);
-        var affected = new TreeSet<Long>(wanted);
+        DomainAuthorizationAggregate aggregate = new DomainAuthorizationAggregate(new IsolationDomain(dept, app));
+        LinkedHashSet<Long> wanted = new LinkedHashSet<>(users);
+        TreeSet<Long> affected = new TreeSet<Long>(wanted);
         affected.addAll(knownLate);
         affected.addAll(repository.roleMemberIds(role));
         if (!repository.lockUsers(affected).containsAll(wanted)) throw DomainException.missing("用户不存在");
         if (!repository.lockRole(role)) throw DomainException.missing("角色不存在");
-        var before = new LinkedHashSet<>(repository.lockedRoleMemberIds(role));
-        var plan = aggregate.planRoleMemberReplacement(wanted, affected, before);
+        LinkedHashSet<Long> before = new LinkedHashSet<>(repository.lockedRoleMemberIds(role));
+        MemberSyncPlan plan = aggregate.planRoleMemberReplacement(wanted, affected, before);
         if (plan.requiresRetry()) throw new LateMembersSignal(plan.lateMembers());
         if (repository.lockedMembersCount(wanted, dept) != wanted.size()) {
             throw DomainException.forbidden("用户不属于当前部门");
@@ -634,7 +652,7 @@ public class DddRbacService implements RbacUseCase {
         for (long id : plan.removed()) rules.domainRoles(id, dept, app, List.of(), List.of(role));
         repository.removeRoleMembers(role, plan.removed());
         repository.addRoleMembers(role, dept, app, plan.added(), actor);
-        var changed = new ArrayList<>(plan.added());
+        ArrayList<Long> changed = new ArrayList<>(plan.added());
         changed.addAll(plan.removed());
         contexts.revokeDomainForUsers(changed, dept, app);
         cache.touchDomain(dept, app);
@@ -648,8 +666,8 @@ public class DddRbacService implements RbacUseCase {
     @Override
     public Map<String, Object> assignments(long user, long dept, long app) {
         domain(dept, app);
-        var current = repository.assignmentExpiryViews(user, dept, app);
-        var timed = new LinkedHashMap<Long, Object>();
+        Map<Long, Object> current = repository.assignmentExpiryViews(user, dept, app);
+        LinkedHashMap<Long, Object> timed = new LinkedHashMap<Long, Object>();
         current.forEach((role, at) -> { if (at != null) timed.put(role, at); });
         return Map.of("roleIds", List.copyOf(current.keySet()), "roleExpiries", timed);
     }
@@ -657,17 +675,17 @@ public class DddRbacService implements RbacUseCase {
     @Override
     public Map<String, Object> domainAssignments(long dept, long app, String keyword, int page, int size) {
         domain(dept, app);
-        var result = repository.departmentMembers(dept, keyword, page, size);
-        var pairs = repository.domainRolePairs(dept, app, ids(result.items()));
+        PageSlice result = repository.departmentMembers(dept, keyword, page, size);
+        List<Map<String, Object>> pairs = repository.domainRolePairs(dept, app, ids(result.items()));
         attach(result.items(), pairs, "user_id", "role_id", "roleIds");
-        var expiries = new HashMap<Long, Map<Long, Object>>();
-        for (var pair : pairs) {
+        HashMap<Long, Map<Long, Object>> expiries = new HashMap<Long, Map<Long, Object>>();
+        for (Map<String, Object> pair : pairs) {
             if (pair.get("expires_at") != null) {
                 expiries.computeIfAbsent(number(pair.get("user_id")), k -> new LinkedHashMap<>())
                         .put(number(pair.get("role_id")), pair.get("expires_at"));
             }
         }
-        for (var item : result.items()) item.put("roleExpiries", expiries.getOrDefault(number(item.get("id")), Map.of()));
+        for (Map<String, Object> item : result.items()) item.put("roleExpiries", expiries.getOrDefault(number(item.get("id")), Map.of()));
         return RbacUseCase.page(result.items(), result.total(), page, size);
     }
 
@@ -676,8 +694,8 @@ public class DddRbacService implements RbacUseCase {
     public Map<String, Object> addUserRoles(long dept, long app, Requests.BatchUserRoles body, String actor) {
         return DddBoundary.execute(() -> {
             domain(dept, app);
-            var users = new TreeSet<>(body.userIds());
-            var roles = new TreeSet<>(body.roleIds());
+            TreeSet<Long> users = new TreeSet<>(body.userIds());
+            TreeSet<Long> roles = new TreeSet<>(body.roleIds());
             if (repository.lockUsers(users).size() != users.size()) throw DomainException.missing("用户不存在");
             if (repository.lockedMembersCount(users, dept) != users.size()) throw DomainException.forbidden("用户不属于当前部门");
             for (long role : roles) {
@@ -685,11 +703,11 @@ public class DddRbacService implements RbacUseCase {
                 scoped("roles", role, dept, app);
             }
             Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-            var currentByUser = new LinkedHashMap<Long, Map<Long, Instant>>();
+            LinkedHashMap<Long, Map<Long, Instant>> currentByUser = new LinkedHashMap<Long, Map<Long, Instant>>();
             for (long user : users) currentByUser.put(user, repository.lockedAssignmentExpiries(user, dept, app));
-            var aggregate = new DomainAuthorizationAggregate(new IsolationDomain(dept, app));
-            var plan = aggregate.planBatchRoleAdditions(users, roles, currentByUser, body.expiresInDays(), now);
-            for (var entry : plan.rolesToAddByUser().entrySet()) {
+            DomainAuthorizationAggregate aggregate = new DomainAuthorizationAggregate(new IsolationDomain(dept, app));
+            BatchAdditionPlan plan = aggregate.planBatchRoleAdditions(users, roles, currentByUser, body.expiresInDays(), now);
+            for (java.util.Map.Entry<Long, List<Long>> entry : plan.rolesToAddByUser().entrySet()) {
                 long user = entry.getKey();
                 rules.domainRoles(user, dept, app, entry.getValue(), List.of());
                 for (long role : entry.getValue()) {
@@ -726,22 +744,22 @@ public class DddRbacService implements RbacUseCase {
             domain(dept, app);
             String external = repository.lockUser(user).orElseThrow(() -> DomainException.missing("用户不存在"));
             if (!repository.isLockedMember(user, dept)) throw DomainException.forbidden("用户不属于当前部门");
-            var wanted = new LinkedHashSet<>(roles);
+            LinkedHashSet<Long> wanted = new LinkedHashSet<>(roles);
             if (repository.scopedCount("roles", wanted, dept, app) != wanted.size()) {
                 throw DomainException.forbidden("关联记录不属于当前隔离域");
             }
-            var overrides = expiries == null ? List.<GrantDuration.RoleExpiryOverride>of()
+            List<RoleExpiryOverride> overrides = expiries == null ? List.<GrantDuration.RoleExpiryOverride>of()
                     : expiries.stream()
                             .map(e -> new GrantDuration.RoleExpiryOverride(e.roleId(),
                                     e.expiresAt() == null ? null : e.expiresAt().toInstant()))
                             .toList();
-            var current = repository.lockedAssignmentExpiries(user, dept, app);
-            var aggregate = new DomainAuthorizationAggregate(new IsolationDomain(dept, app));
-            var plan = aggregate.planUserRoleReplacement(wanted, current, expiresInDays, overrides, Instant.now());
+            Map<Long, Instant> current = repository.lockedAssignmentExpiries(user, dept, app);
+            DomainAuthorizationAggregate aggregate = new DomainAuthorizationAggregate(new IsolationDomain(dept, app));
+            RoleReplacementPlan plan = aggregate.planUserRoleReplacement(wanted, current, expiresInDays, overrides, Instant.now());
 
             rules.validate(ConstraintScope.USER_ROLE, new ConstraintContext(user, 0, wanted, Set.of(), app, "domain"));
             repository.removeUserRoles(user, plan.removedRoleIds());
-            for (var change : plan.grantsToApply()) {
+            for (GrantChange change : plan.grantsToApply()) {
                 repository.grantRole(user, dept, app, change.roleId(), change.expiresAt(), actor);
             }
             contexts.revokeDomain(user, dept, app);
@@ -772,27 +790,27 @@ public class DddRbacService implements RbacUseCase {
             if (source == target) throw DomainException.bad("源部门与目标部门不能相同");
             domain(source, app);
             domain(target, app);
-            var sourcePerms = toPermissionSpecs(repository.permissions(source, app));
-            var targetPerms = toPermissionSpecs(repository.permissions(target, app));
-            var sourceRoles = toRoleSpecs(repository.roles(source, app));
-            var targetRoles = toRoleSpecs(repository.roles(target, app));
-            var grants = new HashMap<Long, List<Long>>();
-            for (var pair : repository.domainRolePermissionPairs(source, app)) {
+            List<PermissionSpec> sourcePerms = toPermissionSpecs(repository.permissions(source, app));
+            List<PermissionSpec> targetPerms = toPermissionSpecs(repository.permissions(target, app));
+            List<RoleSpec> sourceRoles = toRoleSpecs(repository.roles(source, app));
+            List<RoleSpec> targetRoles = toRoleSpecs(repository.roles(target, app));
+            HashMap<Long, List<Long>> grants = new HashMap<Long, List<Long>>();
+            for (Map<String, Object> pair : repository.domainRolePermissionPairs(source, app)) {
                 grants.computeIfAbsent(number(pair.get("role_id")), k -> new ArrayList<>())
                         .add(number(pair.get("permission_id")));
             }
-            var aggregate = new DomainAuthorizationAggregate(new IsolationDomain(source, app));
-            var plan = aggregate.planCopyTo(target, sourcePerms, targetPerms, sourceRoles, targetRoles, grants);
+            DomainAuthorizationAggregate aggregate = new DomainAuthorizationAggregate(new IsolationDomain(source, app));
+            DomainCopyPlan plan = aggregate.planCopyTo(target, sourcePerms, targetPerms, sourceRoles, targetRoles, grants);
 
-            var permissionMap = new HashMap<>(plan.existingPermissionMap());
-            for (var p : plan.permissionsToCreate()) {
+            HashMap<Long, Long> permissionMap = new HashMap<>(plan.existingPermissionMap());
+            for (PermissionSpec p : plan.permissionsToCreate()) {
                 long created = repository.createPermission(target, app, p.name(), p.code(), p.resource(), p.action());
                 permissionMap.put(p.id(), created);
             }
-            for (var roleCopy : plan.rolesToCreate()) {
-                var r = roleCopy.sourceRole();
+            for (RoleCopyItem roleCopy : plan.rolesToCreate()) {
+                RoleSpec r = roleCopy.sourceRole();
                 long createdRole = repository.createRole(target, app, r.name(), r.code(), text(r.description()), r.enabled());
-                var mappedPermissions = new LinkedHashSet<Long>();
+                LinkedHashSet<Long> mappedPermissions = new LinkedHashSet<Long>();
                 for (long oldPermId : roleCopy.sourcePermissionIds()) {
                     Long mapped = permissionMap.get(oldPermId);
                     if (mapped != null) mappedPermissions.add(mapped);
@@ -805,7 +823,7 @@ public class DddRbacService implements RbacUseCase {
             audit(actor, "DOMAIN_COPIED", "department:" + source + " -> department:" + target, target, app,
                     "新建权限 " + permissionsCreated + " 个、角色 " + rolesCreated + " 个；同编码跳过权限 "
                             + plan.permissionsSkipped() + " 个、角色 " + plan.rolesSkipped() + " 个");
-            var result = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
             result.put("permissionsCreated", permissionsCreated);
             result.put("permissionsSkipped", plan.permissionsSkipped());
             result.put("rolesCreated", rolesCreated);
@@ -819,15 +837,15 @@ public class DddRbacService implements RbacUseCase {
         return DddBoundary.execute(() -> {
             long dept = body.departmentId(), app = body.applicationId();
             domain(dept, app);
-            var user = repository.user(body.userId()).orElseThrow(() -> DomainException.missing("用户不存在"));
+            Map<String, Object> user = repository.user(body.userId()).orElseThrow(() -> DomainException.missing("用户不存在"));
             boolean appEnabled = repository.applicationEnabled(app);
             boolean member = repository.isMember(body.userId(), dept);
-            var assigned = repository.assignedRolesInDomain(body.userId(), dept, app);
-            var aggregate = new DomainAuthorizationAggregate(new IsolationDomain(dept, app));
-            var assessment = aggregate.assessSimulationRoles(
+            List<AssignedDomainRole> assigned = repository.assignedRolesInDomain(body.userId(), dept, app);
+            DomainAuthorizationAggregate aggregate = new DomainAuthorizationAggregate(new IsolationDomain(dept, app));
+            DomainRoleAssessment assessment = aggregate.assessSimulationRoles(
                     Boolean.TRUE.equals(user.get("enabled")), appEnabled, member,
                     assigned, body.activeRoleIds(), Instant.now());
-            var grants = repository.permissionGrantsTyped(assessment.activeRoleIds());
+            List<PermissionGrant> grants = repository.permissionGrantsTyped(assessment.activeRoleIds());
             Object currentDept = user.get("activeDepartmentId");
             Long activeDeptId = currentDept == null ? null : number(currentDept);
             return aggregate.buildSimulationReport(user, activeDeptId, appEnabled, member,
@@ -841,9 +859,9 @@ public class DddRbacService implements RbacUseCase {
                                       LocalDate from, LocalDate to, int page, int size) {
         Instant start = from == null ? null : from.atStartOfDay(ZONE).toInstant();
         Instant end = to == null ? null : to.plusDays(1).atStartOfDay(ZONE).toInstant();
-        var query = new RbacRepositoryPort.AuditQuery(dept, app, DddBoundary.toDomainVisibility(visible),
+        AuditQuery query = new RbacRepositoryPort.AuditQuery(dept, app, DddBoundary.toDomainVisibility(visible),
                 actor, action, keyword, start, end);
-        var slice = repository.auditEvents(query, page, size);
+        PageSlice slice = repository.auditEvents(query, page, size);
         return RbacUseCase.page(slice.items(), slice.total(), page, size);
     }
 
@@ -854,13 +872,13 @@ public class DddRbacService implements RbacUseCase {
     }
 
     private String singleCode(String table, long id) {
-        var found = repository.codes(table, List.of(id));
+        List<String> found = repository.codes(table, List.of(id));
         return found.isEmpty() ? "#" + id : found.get(0);
     }
 
     private String diff(String table, Set<Long> before, Set<Long> after) {
-        var addedIds = after.stream().filter(id -> !before.contains(id)).toList();
-        var removedIds = before.stream().filter(id -> !after.contains(id)).toList();
+        List<Long> addedIds = after.stream().filter(id -> !before.contains(id)).toList();
+        List<Long> removedIds = before.stream().filter(id -> !after.contains(id)).toList();
         return DomainAuthorizationAggregate.describeSetDiff(
                 repository.codes(table, addedIds), repository.codes(table, removedIds));
     }
@@ -883,11 +901,11 @@ public class DddRbacService implements RbacUseCase {
 
     private static void attach(List<Map<String, Object>> parents, List<Map<String, Object>> pairs,
                                String ownerKey, String childKey, String field) {
-        var grouped = new HashMap<Long, List<Long>>();
-        for (var pair : pairs) {
+        HashMap<Long, List<Long>> grouped = new HashMap<Long, List<Long>>();
+        for (Map<String, Object> pair : pairs) {
             grouped.computeIfAbsent(number(pair.get(ownerKey)), k -> new ArrayList<>()).add(number(pair.get(childKey)));
         }
-        for (var parent : parents) parent.put(field, grouped.getOrDefault(number(parent.get("id")), List.of()));
+        for (Map<String, Object> parent : parents) parent.put(field, grouped.getOrDefault(number(parent.get("id")), List.of()));
     }
 
     private static long number(Object value) { return ((Number) value).longValue(); }
@@ -900,5 +918,15 @@ public class DddRbacService implements RbacUseCase {
     private void checkPermissions(long role, long app, java.util.Collection<Long> ids) {
         rules.validate(ConstraintScope.ROLE_PERMISSION,
                 new ConstraintContext(0, role, java.util.Set.of(), java.util.Set.copyOf(ids), app, "domain"));
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public com.melonhub.rbac.service.port.rbac.RbacUseCase.Contact contact(long id, Visibility visible) {
+        java.util.List<Long> departments = repository.userDepartments(id);
+        if (visible.departments() != null && (departments.isEmpty() || !visible.departments().containsAll(departments)))
+            throw com.melonhub.rbac.service.port.error.ApiException.forbidden("不能查看范围外用户的联系方式");
+        String name = (String) repository.user(id).orElseThrow(com.melonhub.rbac.service.port.error.ApiException::missing).get("name");
+        return new com.melonhub.rbac.service.port.rbac.RbacUseCase.Contact(name, repository.telephone(id).orElse(""));
     }
 }

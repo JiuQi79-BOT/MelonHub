@@ -125,8 +125,21 @@ class BackendStrategyWiringUnitTest {
 
     @Test
     @DisplayName("ARCH-05 默认或 structured 策略仅装配全部 10 个 Structured*Service，且零 DDD Bean")
-    void structuredStrategyWiresAllTenUseCasesExclusively() {
+    void structuredStrategyWiresAllUseCasesExclusively() {
         runner.run(ctx -> {
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.authorization.StructuredApiCatalogService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.authorization.StructuredAuthorizationService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.console.StructuredConsoleIdentityService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.constraint.StructuredConstraintService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.governance.StructuredOrganizationImportService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.identity.StructuredIdentityProtocolService.class);
+            assertThat(ctx).doesNotHaveBean(com.melonhub.rbac.service.port.identity.ReactiveIdentityUseCase.class);
             assertThat(ctx).hasSingleBean(RbacUseCase.class).getBean(RbacUseCase.class).isInstanceOf(StructuredRbacService.class);
             assertThat(ctx).hasSingleBean(ContextUseCase.class).getBean(ContextUseCase.class).isInstanceOf(StructuredContextService.class);
             assertThat(ctx).hasSingleBean(AuthUseCase.class).getBean(AuthUseCase.class).isInstanceOf(StructuredAuthService.class);
@@ -144,8 +157,21 @@ class BackendStrategyWiringUnitTest {
 
     @Test
     @DisplayName("ARCH-06 ddd 策略仅装配全部 10 个 Ddd*Service 与 DDD 适配器，且零 Structured Bean")
-    void dddStrategyWiresAllTenUseCasesExclusively() {
+    void dddStrategyWiresAllUseCasesExclusively() {
         runner.withPropertyValues("melonhub.backend-strategy=ddd").run(ctx -> {
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.authorization.DddApiCatalogService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.authorization.DddAuthorizationService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.console.DddConsoleIdentityService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.constraint.DddConstraintService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.governance.DddOrganizationImportService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.identity.DddIdentityProtocolService.class);
+            assertThat(ctx).doesNotHaveBean(com.melonhub.rbac.service.port.identity.ReactiveIdentityUseCase.class);
             assertThat(ctx).hasSingleBean(RbacUseCase.class).getBean(RbacUseCase.class).isInstanceOf(DddRbacService.class);
             assertThat(ctx).hasSingleBean(ContextUseCase.class).getBean(ContextUseCase.class).isInstanceOf(DddContextService.class);
             assertThat(ctx).hasSingleBean(AuthUseCase.class).getBean(AuthUseCase.class).isInstanceOf(DddAuthService.class);
@@ -165,6 +191,20 @@ class BackendStrategyWiringUnitTest {
     @DisplayName("ARCH-08 fullpower 策略仅装配全部 FullPower*Service，且零 Structured/DDD Bean")
     void fullPowerStrategyWiresAllUseCasesExclusively() {
         runner.withPropertyValues("melonhub.backend-strategy=fullpower").run(ctx -> {
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.authorization.FullPowerApiCatalogService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.authorization.FullPowerAuthorizationService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.console.FullPowerConsoleIdentityService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.constraint.FullPowerConstraintService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.governance.FullPowerOrganizationImportService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.identity.FullPowerIdentityProtocolService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.identity.ReactiveIdentityUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.identity.ReactiveIdentityUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.identity.FullPowerReactiveIdentityService.class);
             assertThat(ctx).hasSingleBean(RbacUseCase.class).getBean(RbacUseCase.class).isInstanceOf(FullPowerRbacService.class);
             assertThat(ctx).hasSingleBean(ContextUseCase.class).getBean(ContextUseCase.class).isInstanceOf(FullPowerContextService.class);
             assertThat(ctx).hasSingleBean(AuthUseCase.class).getBean(AuthUseCase.class).isInstanceOf(FullPowerAuthService.class);

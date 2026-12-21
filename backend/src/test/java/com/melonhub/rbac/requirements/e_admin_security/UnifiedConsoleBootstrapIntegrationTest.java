@@ -1,5 +1,8 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -13,7 +16,7 @@ import com.melonhub.rbac.dao.IdentityDao;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.SecurityIntegrationSupport;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
@@ -47,7 +50,7 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
         assertThat(db.queryForObject("SELECT COUNT(*) FROM admin_sessions", Long.class)).isZero();
         mvc.perform(get("/api/admin/authorization/roles").header("Authorization", oldSession))
                 .andExpect(status().isUnauthorized());
-        var reply = mvc.perform(post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
+        MockHttpServletResponse reply = mvc.perform(post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("username", username, "password", PASSWORD))))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String bearer = "Bearer " + mapper.readTree(reply.getContentAsByteArray()).get("accessToken").asText();
@@ -77,7 +80,7 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
         expired.grant("test", java.time.Instant.now().minusSeconds(86400));
         authorizationDao.save(expired, true);
         String originalHash = identity.credential(username).orElseThrow().passwordHash();
-        var login = post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
+        MockHttpServletRequestBuilder login = post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
                 .content(json(Map.of("username", username, "password", PASSWORD)));
         mvc.perform(login).andExpect(status().isForbidden());
 
@@ -85,7 +88,7 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
 
         assertThat(grants.grants(userId)).singleElement().satisfies(grant -> assertThat(grant.expiresAt()).isNull());
         assertThat(identity.credential(username).orElseThrow().passwordHash()).isEqualTo(originalHash);
-        var response = mvc.perform(login).andExpect(status().isOk()).andReturn().getResponse();
+        MockHttpServletResponse response = mvc.perform(login).andExpect(status().isOk()).andReturn().getResponse();
         String bearer = "Bearer " + mapper.readTree(response.getContentAsByteArray()).get("accessToken").asText();
         mvc.perform(get("/api/auth/console/me").header("Authorization", bearer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.allDepartments").value(true))
@@ -97,7 +100,7 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
     void rejectsSeedRoleWithExternalPermissionsBeforeGrantingIt() {
         String username = "drift-" + suffix;
         long userId = credentials.provisionUser(new Requests.User(username, username, "", List.of()), PASSWORD, "test");
-        var seed = grants.roles().stream().filter(role -> role.code().equals("platform.superadmin")).findFirst().orElseThrow();
+        com.melonhub.rbac.dto.AuthorizationContracts.Role seed = grants.roles().stream().filter(role -> role.code().equals("platform.superadmin")).findFirst().orElseThrow();
         db.update("""
                 INSERT INTO application_permissions (application_id, code, name, kind, sort_order, enabled)
                 VALUES (?, 'drift.login', 'Drift', 'LOGIN', 0, TRUE)

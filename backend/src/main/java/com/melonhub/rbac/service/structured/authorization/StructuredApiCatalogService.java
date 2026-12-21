@@ -1,5 +1,8 @@
 package com.melonhub.rbac.service.structured.authorization;
 
+import com.melonhub.rbac.dto.AuthorizationContracts.EffectivePermissions;
+import com.melonhub.rbac.entity.ApplicationPermission;
+
 import com.melonhub.rbac.service.structured.cache.StructuredReads;
 
 import com.melonhub.rbac.dao.AuthorizationStore;
@@ -12,7 +15,7 @@ import com.melonhub.rbac.dto.ApiCatalogContracts.Method;
 import com.melonhub.rbac.dto.ApiCatalogContracts.Operation;
 import com.melonhub.rbac.dto.ApiCatalogContracts.OperationInput;
 import com.melonhub.rbac.entity.ApplicationApi;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase;
 import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.audit.AuditWriter;
@@ -65,7 +68,7 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
         dao.lockConfiguration();
         requireApplication(app);
         String key = routeKey(input.route());
-        var operation = id == null ? new ApplicationApi(app, input.code()) : requireOperation(app, id);
+        ApplicationApi operation = id == null ? new ApplicationApi(app, input.code()) : requireOperation(app, id);
         if (!operation.code().equals(input.code())) throw ApiException.conflict("已登记 API 的标识不可修改");
         operation.configure(input.name(), input.method().name(), input.route(), key, input.enabled());
         if (input.authorityCode() != null) operation.setAuthorityCode(input.authorityCode());
@@ -79,7 +82,7 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
     public Operation mapping(long app, long id, Set<Long> permissions, String actor) {
         dao.lockConfiguration();
         ApplicationApi operation = requireOperation(app, id);
-        var available = dao.permissions(permissions);
+        List<ApplicationPermission> available = dao.permissions(permissions);
         if (available.size() != permissions.size() || available.stream().anyMatch(permission -> permission.applicationId() != app)) {
             throw ApiException.bad("API 只能绑定本应用已登记的权限");
         }
@@ -110,16 +113,16 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
     public List<ImportRow> apply(long app, ImportInput input, String actor) {
         dao.lockConfiguration();
         requireApplication(app);
-        var existing = byCode(app);
-        var changes = preview(input, existing);
+        Map<String, ApplicationApi> existing = byCode(app);
+        List<ImportRow> changes = preview(input, existing);
         if (changes.stream().anyMatch(row -> row.change() == Change.CONFLICT)) {
             throw ApiException.conflict("导入存在冲突，请重新预览");
         }
         for (int index = 0; index < changes.size(); index++) {
-            var change = changes.get(index);
+            ImportRow change = changes.get(index);
             if (change.change() == Change.UNCHANGED) continue;
-            var row = input.operations().get(index);
-            var operation = existing.get(row.code());
+            OperationInput row = input.operations().get(index);
+            ApplicationApi operation = existing.get(row.code());
             boolean create = operation == null;
             if (create) operation = new ApplicationApi(app, row.code());
             operation.configure(row.name(), row.method().name(), row.route(), routeKey(row.route()), row.enabled());
@@ -134,9 +137,9 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
 
     @Override
     public Decision decide(long user, long app, String code) {
-        var operation = dao.operation(app, code).orElse(null);
+        ApplicationApi operation = dao.operation(app, code).orElse(null);
         if (operation == null || !operation.enabled() || operation.permissionIds().isEmpty()) return new Decision(code, false);
-        var effective = authorization.effectivePermissions(user, app);
+        EffectivePermissions effective = authorization.effectivePermissions(user, app);
         if (!effective.loginAllowed()) return new Decision(code, false);
         Set<Long> ids = operation.permissionIds();
         return new Decision(code, java.util.stream.Stream.concat(effective.direct().stream(), effective.inherited().stream())
@@ -145,10 +148,10 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
 
     @Override
     public Decision decideAuthorityCode(long user, long app, String authorityCode) {
-        var operations = dao.operations(app).stream()
+        List<ApplicationApi> operations = dao.operations(app).stream()
                 .filter(operation -> authorityCode.equals(authority(operation))).toList();
         if (operations.isEmpty()) return new Decision(authorityCode, false);
-        var ids = effectiveIds(user, app);
+        Set<Long> ids = effectiveIds(user, app);
         return new Decision(authorityCode, operations.stream().allMatch(operation -> allows(operation, ids)));
     }
 
@@ -162,7 +165,7 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
     }
 
     private Set<Long> effectiveIds(long user, long app) {
-        var effective = authorization.effectivePermissions(user, app);
+        EffectivePermissions effective = authorization.effectivePermissions(user, app);
         if (!effective.loginAllowed()) return Set.of();
         return java.util.stream.Stream.concat(effective.direct().stream(), effective.inherited().stream())
                 .map(value -> value.id()).collect(Collectors.toSet());
@@ -195,8 +198,8 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
     }
 
     private static List<ImportRow> preview(ImportInput input, Map<String, ApplicationApi> existing) {
-        var codeCounts = input.operations().stream().collect(Collectors.groupingBy(OperationInput::code, Collectors.counting()));
-        var inputRoutes = new HashSet<String>();
+        Map<String, Long> codeCounts = input.operations().stream().collect(Collectors.groupingBy(OperationInput::code, Collectors.counting()));
+        HashSet<String> inputRoutes = new HashSet<String>();
         return input.operations().stream().map(row -> {
             String key;
             try {
@@ -210,7 +213,7 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
                     !operation.code().equals(row.code()) && operation.method().equals(method) && operation.routeKey().equals(key))) {
                 return new ImportRow(row.code(), Change.CONFLICT, "同一方法和路由已登记");
             }
-            var operation = existing.get(row.code());
+            ApplicationApi operation = existing.get(row.code());
             if (operation == null) return new ImportRow(row.code(), Change.CREATE, null);
             boolean unchanged = operation.name().equals(row.name()) && operation.method().equals(method)
                     && operation.route().equals(row.route()) && operation.enabled() == row.enabled()
@@ -222,8 +225,8 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
     private static String routeKey(String route) {
         if (route.equals("/")) return route;
         if (!route.startsWith("/")) throw ApiException.bad("路由模板应以斜线开头");
-        var parameters = new HashSet<String>();
-        var key = new StringBuilder();
+        HashSet<String> parameters = new HashSet<String>();
+        StringBuilder key = new StringBuilder();
         for (String segment : route.substring(1).split("/", -1)) {
             if (VARIABLE.matcher(segment).matches()) {
                 if (!parameters.add(segment)) throw ApiException.bad("路由参数名重复");

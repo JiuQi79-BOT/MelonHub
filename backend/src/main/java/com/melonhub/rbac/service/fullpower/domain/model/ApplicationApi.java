@@ -1,5 +1,7 @@
 package com.melonhub.rbac.service.fullpower.domain.model;
 
+import com.melonhub.rbac.service.fullpower.domain.repository.AuthorizationStore;
+
 import java.util.HashSet;
 import java.util.Set;
 
@@ -19,9 +21,25 @@ public final class ApplicationApi {
 
     private Set<Long> permissionIds = new HashSet<>();
 
-    protected ApplicationApi() {}
+    @lombok.Getter(lombok.AccessLevel.NONE)
+    private final AuthorizationStore repository;
 
-    public ApplicationApi(long applicationId, String code) {
+    public static ApplicationApi create(AuthorizationStore repository, long applicationId, String code) {
+        return new ApplicationApi(repository, applicationId, code);
+    }
+
+    /** 领域对象负责选择创建或更新，复用调用方事务。 */
+    public void save() { repository.save(this, id == null); }
+    public void delete() { repository.delete(this); }
+
+    /** 在绑定前读取同应用权限，不能将其他应用的标识混入映射。 */
+    public boolean canBind(Set<Long> ids) {
+        java.util.List<ApplicationPermission> available = repository.permissions(ids);
+        return available.size() == ids.size() && available.stream().allMatch(p -> p.applicationId() == applicationId);
+    }
+
+    private ApplicationApi(AuthorizationStore repository, long applicationId, String code) {
+        this.repository = java.util.Objects.requireNonNull(repository);
         this.applicationId = applicationId;
         this.code = code;
     }

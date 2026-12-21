@@ -1,11 +1,13 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
+import com.melonhub.rbac.dao.AuthDao.AccountRow;
+
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.SecurityIntegrationSupport;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.Credentials;
@@ -66,7 +68,7 @@ class R16_AdminAuthAndSessionIntegrationTest extends SecurityIntegrationSupport 
     @Test void credentialChangesEndSessionsIncludingOneStillBeingCreated() throws Exception {
         String user = account(AdminPrincipal.ADMIN, null);
         String token = login(user);
-        var checked = authDao.account(user).orElseThrow();
+        AccountRow checked = authDao.account(user).orElseThrow();
         auth.resetPassword(auth.principal(user).id(), new Requests.PasswordReset(PASSWORD + "-reset"), ROOT);
         mvc.perform(get("/api/auth/me").header("Authorization", token)).andExpect(status().isUnauthorized());
         // A login that verified the old password just before the reset cannot create its session afterwards.
@@ -78,7 +80,7 @@ class R16_AdminAuthAndSessionIntegrationTest extends SecurityIntegrationSupport 
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + late)).andExpect(status().isUnauthorized());
         String body = attempt(user, PASSWORD + "-reset").andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String fresh = "Bearer " + mapper.readTree(body).get("token").asText();
-        var current = authDao.account(user).orElseThrow();
+        AccountRow current = authDao.account(user).orElseThrow();
         auth.updateAccount(auth.principal(user).id(), new Requests.AccountUpdate(null, AdminPrincipal.AUDITOR, true, null), ROOT);
         mvc.perform(get("/api/auth/me").header("Authorization", fresh)).andExpect(status().isUnauthorized());
         assertThat(authDao.createSession(Credentials.hash(Credentials.token()), current, Instant.now().plusSeconds(600), "127.0.0.1")).isZero();
@@ -87,7 +89,7 @@ class R16_AdminAuthAndSessionIntegrationTest extends SecurityIntegrationSupport 
     @DisplayName("R16 删除账号后同名重建无法承接旧账号并发登录会话")
     @Test void aLoginCheckedAgainstADeletedAccountCannotOpenASessionForItsNamesake() throws Exception {
         String user = account(AdminPrincipal.ADMIN, null);
-        var checked = authDao.account(user).orElseThrow();
+        AccountRow checked = authDao.account(user).orElseThrow();
         auth.deleteAccount(auth.principal(user).id(), ROOT);
         auth.createAccount(new Requests.Account(user, null, AdminPrincipal.AUDITOR, PASSWORD, true, null), ROOT);
         // A recreated login name has a different ID even when the credential version is the same.

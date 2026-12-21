@@ -1,5 +1,7 @@
 package com.melonhub.rbac.security;
 
+import java.io.ByteArrayOutputStream;
+
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -61,7 +63,7 @@ public final class Totp {
 
     private static byte[] decode(String secret) {
         String clean = secret.strip().replace(" ", "").replace("=", "").toUpperCase(java.util.Locale.ROOT);
-        var out = new java.io.ByteArrayOutputStream();
+        ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         int buffer = 0, bits = 0;
         for (char c : clean.toCharArray()) {
             int value = ALPHABET.indexOf(c);

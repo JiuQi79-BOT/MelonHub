@@ -8,7 +8,7 @@ import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.AuditDao;
 import com.melonhub.rbac.dao.GovernanceDao;
 import com.melonhub.rbac.dao.RbacDao;
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dao.WebhookDao;
 import com.melonhub.rbac.service.ddd.application.console.DddConsoleService;
 import com.melonhub.rbac.service.ddd.infrastructure.JpaConsoleMetricsAdapter;
@@ -26,8 +26,8 @@ class R29_ConsoleStatusDegradeUnitTest {
     private static final List<String> DETAILS = List.of("counts", "pendingRequests", "openReviews", "webhookBacklog", "expiringIn7Days", "audit");
 
     private static ConsoleUseCase build(String strategy, RbacDao dao, GovernanceDao governance, PermissionCache cache) {
-        var webhooks = mock(WebhookDao.class);
-        var audit = mock(AuditDao.class);
+        WebhookDao webhooks = mock(WebhookDao.class);
+        AuditDao audit = mock(AuditDao.class);
         return "ddd".equals(strategy)
                 ? new DddConsoleService(new JpaConsoleMetricsAdapter(dao, governance, webhooks, audit, cache))
                 : new StructuredConsoleService(dao, governance, webhooks, audit, cache);
@@ -37,11 +37,11 @@ class R29_ConsoleStatusDegradeUnitTest {
     @ValueSource(strings = { "structured", "ddd" })
     @DisplayName("R29 数据库不可达时系统状态看板仍返回完整键结构")
     void anUnreachableDatabaseStillAnswersWithEveryKey(String strategy) {
-        var dao = mock(RbacDao.class);
-        var governance = mock(GovernanceDao.class);
-        var cache = mock(PermissionCache.class);
+        RbacDao dao = mock(RbacDao.class);
+        GovernanceDao governance = mock(GovernanceDao.class);
+        PermissionCache cache = mock(PermissionCache.class);
         when(dao.healthy()).thenThrow(new DataAccessResourceFailureException("down"));
-        var status = build(strategy, dao, governance, cache).status(new Visibility(List.of(), List.of()));
+        Map<String, Object> status = build(strategy, dao, governance, cache).status(new Visibility(List.of(), List.of()));
         assertThat(status).containsEntry("database", "DOWN").containsKeys(DETAILS.toArray(String[]::new));
         DETAILS.forEach(key -> assertThat(status.get(key)).as(key).isNull());
     }
@@ -50,13 +50,13 @@ class R29_ConsoleStatusDegradeUnitTest {
     @ValueSource(strings = { "structured", "ddd" })
     @DisplayName("R29 数据库查询半途失败时丢弃半截数据并回报 DOWN")
     void aDatabaseFailingHalfwayDropsWhatItAlreadyReturned(String strategy) {
-        var dao = mock(RbacDao.class);
-        var governance = mock(GovernanceDao.class);
-        var cache = mock(PermissionCache.class);
+        RbacDao dao = mock(RbacDao.class);
+        GovernanceDao governance = mock(GovernanceDao.class);
+        PermissionCache cache = mock(PermissionCache.class);
         when(dao.healthy()).thenReturn(true);
         when(dao.consoleCounts()).thenReturn(Map.<String, Object>of("users", 3L));
         when(governance.pendingCount(any())).thenThrow(new DataAccessResourceFailureException("lost"));
-        var status = build(strategy, dao, governance, cache).status(new Visibility(List.of(), List.of()));
+        Map<String, Object> status = build(strategy, dao, governance, cache).status(new Visibility(List.of(), List.of()));
         assertThat(status).containsEntry("database", "DOWN").containsKeys(DETAILS.toArray(String[]::new));
         DETAILS.forEach(key -> assertThat(status.get(key)).as(key).isNull());
     }

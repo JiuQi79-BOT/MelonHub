@@ -1,5 +1,8 @@
 package com.melonhub.rbac.service.fullpower.infrastructure;
 
+import com.melonhub.rbac.identity.IdentityTokenService.Claims;
+import java.util.concurrent.CompletableFuture;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.cache.PermissionCache;
@@ -7,14 +10,14 @@ import com.melonhub.rbac.identity.IdentityTokenService;
 import com.melonhub.rbac.security.ClientAddress;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.security.Totp;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.CacheGateway;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.CacheLookup;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.CacheLookupStatus;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.CryptoGateway;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.IdentityTokenGateway;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.JsonCodec;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.TransactionRunner;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.WebhookTransport;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.CacheGateway;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.CacheLookup;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.CacheLookupStatus;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.CryptoGateway;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.IdentityTokenGateway;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.JsonCodec;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.TransactionRunner;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.WebhookTransport;
 import com.melonhub.rbac.service.fullpower.domain.value.DomainException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -121,7 +124,7 @@ public class SpringPlatformGatewaysAdapter
     @Override
     public VerifiedToken verify(String token, String expectedAudience) {
         try {
-            var claims = identityTokenService.verify(token, expectedAudience);
+            Claims claims = identityTokenService.verify(token, expectedAudience);
             return new VerifiedToken(claims.subject(), claims.audience(), claims.issuedAt(), claims.expiresAt(), claims.tokenId());
         } catch (IdentityTokenService.InvalidTokenException e) {
             throw DomainException.unauthorized("UNAUTHORIZED", "请先登录或令牌已失效。");
@@ -151,7 +154,7 @@ public class SpringPlatformGatewaysAdapter
     // ---- WebhookTransport ----
     @Override
     public int post(String url, String payload, String eventType, String eventId, String signatureHeader, int timeoutMillis) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create(url))
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofMillis(timeoutMillis))
                 .header("Content-Type", "application/json")
                 .header("MelonHub-Event", eventType)
@@ -159,7 +162,7 @@ public class SpringPlatformGatewaysAdapter
                 .header("MelonHub-Signature", signatureHeader)
                 .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
                 .build();
-        var response = http.sendAsync(request, HttpResponse.BodyHandlers.discarding());
+        CompletableFuture<HttpResponse<Void>> response = http.sendAsync(request, HttpResponse.BodyHandlers.discarding());
         try {
             return response.get(timeoutMillis, TimeUnit.MILLISECONDS).statusCode();
         } finally {

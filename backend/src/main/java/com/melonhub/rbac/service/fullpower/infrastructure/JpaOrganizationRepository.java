@@ -16,7 +16,7 @@ public class JpaOrganizationRepository implements OrganizationRepository {
     public List<Department> departments() {
         List<com.melonhub.rbac.entity.Department> rows = dao.departments();
         Map<Long, Department> index = new LinkedHashMap<>();
-        rows.forEach(d -> index.put(d.getId(), new Department().setId(d.getId()).setCode(d.getCode())
+        rows.forEach(d -> index.put(d.getId(), Department.create(this).setId(d.getId()).setCode(d.getCode())
                 .setName(d.getName()).setManagerName(d.getManagerName())));
         rows.forEach(d -> index.get(d.getId()).setParent(d.getParent() == null ? null : index.get(d.getParent().getId())));
         return List.copyOf(index.values());

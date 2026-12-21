@@ -1,5 +1,7 @@
 package com.melonhub.rbac.dao;
 
+import jakarta.persistence.Query;
+
 import com.melonhub.rbac.entity.ContextRole;
 import com.melonhub.rbac.entity.ContextRoleId;
 import com.melonhub.rbac.entity.Department;
@@ -41,7 +43,7 @@ public class ContextDao {
 
     private int update(String jpql, Object... namedValues) {
         em.flush();
-        var query = em.createQuery(jpql);
+        Query query = em.createQuery(jpql);
         for (int i = 0; i < namedValues.length; i += 2) query.setParameter((String) namedValues[i], namedValues[i + 1]);
         int changed = query.executeUpdate();
         em.clear();
@@ -50,11 +52,11 @@ public class ContextDao {
 
     /** Locks the user that currently has this external id and reads its row again under the lock. */
     public List<Map<String,Object>> lockUserByExternalId(String external) {
-        var users = em.createQuery("select u from User u where u.externalId = :external", User.class)
+        List<User> users = em.createQuery("select u from User u where u.externalId = :external", User.class)
                 .setParameter("external", external).setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList();
         return users.stream().map(user -> {
             em.refresh(user, LockModeType.PESSIMISTIC_WRITE);
-            var row = new LinkedHashMap<String,Object>();
+            LinkedHashMap<String, Object> row = new LinkedHashMap<String,Object>();
             row.put("id", user.getId());
             row.put("enabled", user.isEnabled());
             row.put("active_department_id", user.getActiveDepartment() == null ? null : user.getActiveDepartment().getId());
@@ -70,9 +72,10 @@ public class ContextDao {
                 .setParameter("user", user).setParameter("dept", dept).getSingleResult() > 0;
     }
     public List<Long> assignedRoles(long user, long dept, long app) {
-        return em.createQuery("select r.id from UserRole ur join ur.role r where " + HELD
-                        + " and r.department.id = :dept and r.application.id = :app order by r.id", Long.class)
-                .setParameter("user", user).setParameter("dept", dept).setParameter("app", app).getResultList();
+        return em.createQuery("select r.id, ur from UserRole ur join ur.role r where " + HELD
+                        + " and r.department.id = :dept and r.application.id = :app order by r.id", Tuple.class)
+                .setParameter("user", user).setParameter("dept", dept).setParameter("app", app).getResultList()
+                .stream().map(row -> row.get(0, Long.class)).toList();
     }
     public void switchDepartment(long user, long dept, long version) {
         User person = em.find(User.class, user);
@@ -90,7 +93,7 @@ public class ContextDao {
         em.flush();
     }
     public void activateRoles(String hash, Collection<Long> roles) {
-        var context = em.getReference(PermissionContext.class, hash);
+        PermissionContext context = em.getReference(PermissionContext.class, hash);
         for (long role : roles)
             em.persist(new ContextRole().setId(new ContextRoleId(hash, role)).setContext(context).setRole(em.getReference(Role.class, role)));
         em.flush();
@@ -110,41 +113,43 @@ public class ContextDao {
                         t.get(4, Instant.class)), Boolean.TRUE.equals(t.get(5))));
     }
     public List<Map<String,Object>> effectiveRoles(long user, String hash, long dept, long app) {
-        var roleIds = effectiveRoleIds(user, hash, dept, app);
+        List<Long> roleIds = effectiveRoleIds(user, hash, dept, app);
         if (roleIds.isEmpty()) return List.of();
         return Jpql.rows(em.createQuery("""
-                select r.id as id, r.name as name, r.code as code, ur.expiresAt as expires_at
+                select ur as verifiedRelation, r.id as id, r.name as name, r.code as code, ur.expiresAt as expires_at
                 from Role r, UserRole ur where ur.role = r and ur.user.id = :user and r.id in :roles and
                 r.department.id = :dept and r.application.id = :app and\s""" + CURRENT_ASSIGNMENT + " order by r.id", Tuple.class)
                 .setParameter("user", user).setParameter("roles", roleIds).setParameter("dept", dept).setParameter("app", app).getResultList());
     }
     public List<String> effectivePermissions(long user, String hash, long dept, long app) {
-        var roleIds = effectiveRoleIds(user, hash, dept, app);
+        List<Long> roleIds = effectiveRoleIds(user, hash, dept, app);
         if (roleIds.isEmpty()) return List.of();
         return em.createQuery("""
-select distinct p.code from RolePermission rp join rp.permission p join rp.role r
-                where rp.role.id in :roles and r.enabled = true and p.department.id = :dept and p.application.id = :app order by p.code""", String.class)
-                .setParameter("roles", roleIds).setParameter("dept", dept).setParameter("app", app).getResultList();
+select p.code, rp from RolePermission rp join rp.permission p join rp.role r
+                where rp.role.id in :roles and r.enabled = true and p.department.id = :dept and p.application.id = :app order by p.code""", Tuple.class)
+                .setParameter("roles", roleIds).setParameter("dept", dept).setParameter("app", app).getResultList()
+                .stream().map(row -> row.get(0, String.class)).distinct().toList();
     }
 
     private static final String CURRENT_ASSIGNMENT = "(ur.expiresAt is null or ur.expiresAt > current_timestamp)";
 
     private List<Long> effectiveRoleIds(long user, String hash, long dept, long app) {
-        var roots = em.createQuery("""
-                select cr.role.id from ContextRole cr, UserRole ur
+        List<Long> roots = em.createQuery("""
+                select cr.role.id, ur from ContextRole cr, UserRole ur
                 where cr.context.id = :hash and ur.role = cr.role and ur.user.id = :user
                   and cr.role.department.id = :dept and cr.role.application.id = :app
-                  and cr.role.enabled = true and """ + CURRENT_ASSIGNMENT, Long.class)
+                  and cr.role.enabled = true and """ + CURRENT_ASSIGNMENT, Tuple.class)
                 .setParameter("hash", hash).setParameter("user", user)
-                .setParameter("dept", dept).setParameter("app", app).getResultList();
-        var parents = new java.util.LinkedHashMap<Long, List<Long>>();
+                .setParameter("dept", dept).setParameter("app", app).getResultList()
+                .stream().map(row -> row.get(0, Long.class)).toList();
+        LinkedHashMap<Long, List<Long>> parents = new java.util.LinkedHashMap<Long, List<Long>>();
         for (Tuple t : em.createQuery("""
 select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
                 where ri.childRole.department.id = :dept and ri.childRole.application.id = :app""", Tuple.class)
                 .setParameter("dept", dept).setParameter("app", app).getResultList())
             parents.computeIfAbsent(t.get(0, Long.class), k -> new ArrayList<>()).add(t.get(1, Long.class));
-        var result = new LinkedHashSet<Long>();
-        var pending = new ArrayDeque<Long>(roots);
+        LinkedHashSet<Long> result = new LinkedHashSet<Long>();
+        ArrayDeque<Long> pending = new ArrayDeque<Long>(roots);
         while (!pending.isEmpty()) {
             long role = pending.removeFirst();
             if (!result.add(role)) continue;
@@ -168,7 +173,7 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
     public int clearApplication(long app) { return update("delete from PermissionContext c where c.applicationId = :app", "app", app); }
     public int clearDepartment(long dept) { return update("delete from PermissionContext c where c.departmentId = :dept", "dept", dept); }
     public List<Map<String,Object>> activeContexts(long user) {
-        var rows = Jpql.rows(em.createQuery("""
+        List<Map<String, Object>> rows = Jpql.rows(em.createQuery("""
                 select c.id as id, c.departmentId as departmentId, d.name as departmentName, c.applicationId as applicationId,
                        a.name as applicationName, c.createdAt as createdAt, c.expiresAt as expiresAt,
                        case when u.enabled = true and a.enabled = true and u.contextVersion = c.contextVersion
@@ -177,14 +182,14 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
                 where c.user.id = :user and c.expiresAt > current_timestamp order by c.createdAt desc""", Tuple.class)
                 .setParameter("user", user).setMaxResults(200).getResultList());
         if (rows.isEmpty()) return rows;
-        var counts = new HashMap<String,Long>();
-        for (var tuple : em.createQuery("select cr.context.id, count(cr) from ContextRole cr where cr.context.id in :ids group by cr.context.id", Tuple.class)
+        HashMap<String, Long> counts = new HashMap<String,Long>();
+        for (Tuple tuple : em.createQuery("select cr.context.id, count(cr) from ContextRole cr where cr.context.id in :ids group by cr.context.id", Tuple.class)
                 .setParameter("ids", rows.stream().map(r -> (String) r.get("id")).toList()).getResultList())
             counts.put(tuple.get(0, String.class), tuple.get(1, Long.class));
-        for (var row : rows) {
+        for (Map<String, Object> row : rows) {
             // The token hash is internal; the console only sees which domain and when.
             String id = (String) row.remove("id");
-            var ordered = new LinkedHashMap<String,Object>();
+            LinkedHashMap<String, Object> ordered = new LinkedHashMap<String,Object>();
             row.forEach((key, value) -> { if (!key.equals("valid")) ordered.put(key, value); });
             ordered.put("activeRoleCount", counts.getOrDefault(id, 0L));
             ordered.put("valid", row.get("valid"));
@@ -195,7 +200,7 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
     }
     /** Expired contexts, at most limit of them. */
     public int purgeExpired(int limit) {
-        var ids = em.createQuery("select c.id from PermissionContext c where c.expiresAt < current_timestamp", String.class)
+        List<String> ids = em.createQuery("select c.id from PermissionContext c where c.expiresAt < current_timestamp", String.class)
                 .setMaxResults(limit).getResultList();
         return ids.isEmpty() ? 0 : update("delete from PermissionContext c where c.id in :ids", "ids", ids);
     }

@@ -15,9 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "fullpower")
 @Transactional(readOnly = true)
 public class FullPowerApiCatalogService implements ApiCatalogUseCase {
-    private final ApiCatalog catalog;
+    private final ApiCatalogService catalog;
 
-    public FullPowerApiCatalogService(ApiCatalog catalog) {
+    public FullPowerApiCatalogService(ApiCatalogService catalog) {
         this.catalog = catalog;
     }
 

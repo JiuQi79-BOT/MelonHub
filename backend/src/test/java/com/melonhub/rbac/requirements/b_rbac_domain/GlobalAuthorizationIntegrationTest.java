@@ -1,5 +1,9 @@
 package com.melonhub.rbac.requirements.b_rbac_domain;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.HashMap;
+import org.springframework.mock.web.MockHttpServletResponse;
+
 import com.melonhub.rbac.service.port.constraint.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -93,7 +97,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         send(put(grantPath(child)), Map.of()).andExpect(status().isOk());
         send(delete(grantPath(child)), null).andExpect(status().isNoContent());
         String roleCode = db.queryForObject("SELECT code FROM global_roles WHERE id=?", String.class, child);
-        var batch = Map.of("grants", List.of(Map.of("externalId", externalId, "roleCode", roleCode)));
+        Map<String, List<Map<String, String>>> batch = Map.of("grants", List.of(Map.of("externalId", externalId, "roleCode", roleCode)));
         send(post(AUTHORIZATION + "/role-grants/import"), batch).andExpect(status().isOk())
                 .andExpect(jsonPath("$.created").value(1));
         send(post(AUTHORIZATION + "/role-grants/import"), batch).andExpect(status().isOk())
@@ -111,10 +115,10 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
     }
 
     private void assertUserEvents(long hook, long applicationId, long roleId, String externalId) throws Exception {
-        var payloads = db.queryForList("SELECT payload FROM webhook_deliveries WHERE webhook_id=? ORDER BY id", String.class, hook);
+        List<String> payloads = db.queryForList("SELECT payload FROM webhook_deliveries WHERE webhook_id=? ORDER BY id", String.class, hook);
         assertThat(payloads).hasSize(3);
         for (String payload : payloads) {
-            var data = mapper.readTree(payload).path("data");
+            JsonNode data = mapper.readTree(payload).path("data");
             assertThat(data.path("applicationId").asLong()).isEqualTo(applicationId);
             assertThat(data.path("userId").asLong()).isEqualTo(user);
             assertThat(data.path("externalId").asText()).isEqualTo(externalId);
@@ -165,7 +169,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         long role = role(Set.of(buttonOne, loginTwo), Set.of());
         String scoped = login(account(AdminPrincipal.APP_ADMIN, List.of(a1)));
         String key = (String) r.createKey(a1, new Requests.ApiKey("验证应用密钥", null), "test").get("apiKey");
-        var body = new RoleInput("scoped", "尝试越界修改", "", true, Set.of(), Set.of(buttonOne));
+        RoleInput body = new RoleInput("scoped", "尝试越界修改", "", true, Set.of(), Set.of(buttonOne));
         mvc.perform(put(AUTHORIZATION + "/roles/" + role).header("Authorization", scoped)
                 .contentType(MediaType.APPLICATION_JSON).content(json(body))).andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/departments").header("X-API-Key", key)).andExpect(status().isOk());
@@ -182,7 +186,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         long parent = role(Set.of(manageAccounts), Set.of());
         long inherited = role(Set.of(buttonOne), Set.of(parent));
         String limitedOperator = login(account(AdminPrincipal.ADMIN, null));
-        var mutation = new RoleInput("attempt-" + suffix, "控制台管理角色", "", true, Set.of(parent), Set.of(buttonOne));
+        RoleInput mutation = new RoleInput("attempt-" + suffix, "控制台管理角色", "", true, Set.of(parent), Set.of(buttonOne));
         mvc.perform(post(AUTHORIZATION + "/roles").header("Authorization", limitedOperator)
                 .contentType(MediaType.APPLICATION_JSON).content(json(mutation))).andExpect(status().isForbidden());
         mvc.perform(put(grantPath(inherited)).header("Authorization", limitedOperator)
@@ -207,7 +211,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         mvc.perform(get(governance).header("Authorization", scoped).param("status", "PENDING"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
         String decision = governance + "/" + requestId + "/decision";
-        var approval = Map.of("decision", "APPROVE", "applicationIds", List.of(a1, a2));
+        Map<String, Object> approval = Map.of("decision", "APPROVE", "applicationIds", List.of(a1, a2));
         mvc.perform(post(decision).header("Authorization", scoped).contentType(MediaType.APPLICATION_JSON).content(json(approval)))
                 .andExpect(status().isForbidden());
         send(post(decision), Map.of("decision", "APPROVE", "applicationIds", List.of(a1))).andExpect(status().isConflict());
@@ -217,11 +221,11 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         send(post(decision), approval).andExpect(status().isConflict());
         send(get(effectivePath(a2)), null).andExpect(jsonPath("$.loginAllowed").value(true));
 
-        var review = Map.of("userId", user, "roleId", role, "reason", "复核原始授予");
+        Map<String, Object> review = Map.of("userId", user, "roleId", role, "reason", "复核原始授予");
         long oldReviewId = responseId(send(post(governance + "/reviews"), review).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.applicationIds.length()").value(2)).andReturn().getResponse().getContentAsByteArray());
         String oldReview = governance + "/" + oldReviewId + "/decision";
-        var revoke = Map.of("decision", "REVOKE", "applicationIds", List.of(a1, a2));
+        Map<String, Object> revoke = Map.of("decision", "REVOKE", "applicationIds", List.of(a1, a2));
         mvc.perform(post(oldReview).header("Authorization", scoped).contentType(MediaType.APPLICATION_JSON).content(json(revoke)))
                 .andExpect(status().isForbidden());
         send(put(grantPath(role)), Map.of()).andExpect(status().isOk());
@@ -244,12 +248,12 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
     void catalogImportsAreIncrementalAndDecisionTracksCurrentMapping() throws Exception {
         long role = role(Set.of(buttonOne), Set.of());
         send(put(grantPath(role)), java.util.Map.of()).andExpect(status().isOk());
-        var read = new OperationInput("approve-order", "通过订单", Method.POST, "/orders/{id}/approve", true);
+        OperationInput read = new OperationInput("approve-order", "通过订单", Method.POST, "/orders/{id}/approve", true);
         String catalogPath = AUTHORIZATION + "/applications/" + a1 + "/api-catalog";
         send(get(effectivePath(a1).replace("/permissions", "/api-decision")).param("operation", read.code()), null)
                 .andExpect(jsonPath("$.allowed").value(false));
 
-        var response = send(post(catalogPath), read).andExpect(status().isCreated()).andReturn().getResponse();
+        MockHttpServletResponse response = send(post(catalogPath), read).andExpect(status().isCreated()).andReturn().getResponse();
         long operation = mapper.readTree(response.getContentAsByteArray()).get("id").asLong();
         send(put(catalogPath + "/" + operation + "/permissions"), new PermissionMapping(Set.of(loginTwo)))
                 .andExpect(status().isBadRequest());
@@ -258,9 +262,9 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         send(get(effectivePath(a1).replace("/permissions", "/api-decision")).param("operation", read.code()), null)
                 .andExpect(jsonPath("$.allowed").value(true));
 
-        var missing = new OperationInput("other", "另一个 API", Method.GET, "/orders", true);
-        var updated = new OperationInput(read.code(), "批准订单", Method.POST, read.route(), false);
-        var batch = new ImportInput(1, List.of(updated, missing));
+        OperationInput missing = new OperationInput("other", "另一个 API", Method.GET, "/orders", true);
+        OperationInput updated = new OperationInput(read.code(), "批准订单", Method.POST, read.route(), false);
+        ImportInput batch = new ImportInput(1, List.of(updated, missing));
         send(post(catalogPath + "/preview"), batch).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].change").value("UPDATE")).andExpect(jsonPath("$[1].change").value("CREATE"));
         send(post(catalogPath + "/import"), batch).andExpect(status().isOk());
@@ -281,12 +285,12 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         user = identity.provisionUser(new Requests.User("统一身份", username, "", List.of()), PASSWORD, "test");
         long assignment = role(Set.of(buttonOne), Set.of());
         send(put(grantPath(assignment)), Map.of()).andExpect(status().isOk());
-        var login = post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        MockHttpServletRequestBuilder login = post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(json(new Requests.IdentityLogin(username, PASSWORD, List.of(firstAppCode, secondAppCode))));
         mvc.perform(login).andExpect(status().isForbidden());
         long second = role(Set.of(loginTwo), Set.of());
         send(put(grantPath(second)), Map.of()).andExpect(status().isOk());
-        var reply = mvc.perform(login).andExpect(status().isOk()).andReturn().getResponse();
+        MockHttpServletResponse reply = mvc.perform(login).andExpect(status().isOk()).andReturn().getResponse();
         String token = "Bearer " + mapper.readTree(reply.getContentAsByteArray()).get("accessToken").asText();
         mvc.perform(get("/auth/me").header("Authorization", token))
                 .andExpect(status().isBadRequest());
@@ -301,11 +305,11 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
                 .andExpect(status().isUnauthorized());
 
         String catalog = AUTHORIZATION + "/applications/" + a1 + "/api-catalog";
-        var op = send(post(catalog), new OperationInput("approveOrder", "审批", Method.POST, "/orders/{id}", true, "OA"))
+        MockHttpServletResponse op = send(post(catalog), new OperationInput("approveOrder", "审批", Method.POST, "/orders/{id}", true, "OA"))
                 .andExpect(status().isCreated()).andReturn().getResponse();
         long operation = mapper.readTree(op.getContentAsByteArray()).get("id").asLong();
-        var single = get("/auth/api-permissions/OA").header("Authorization", token).header("X-MelonHub-Application", firstAppCode);
-        var list = get("/auth/api-permissions").header("Authorization", token).header("X-MelonHub-Application", firstAppCode);
+        MockHttpServletRequestBuilder single = get("/auth/api-permissions/OA").header("Authorization", token).header("X-MelonHub-Application", firstAppCode);
+        MockHttpServletRequestBuilder list = get("/auth/api-permissions").header("Authorization", token).header("X-MelonHub-Application", firstAppCode);
         mvc.perform(single).andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(false));
         send(put(catalog + "/" + operation + "/permissions"), new PermissionMapping(Set.of(buttonOne)))
                 .andExpect(status().isOk());
@@ -316,7 +320,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         mvc.perform(single).andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(false));
         mvc.perform(list).andExpect(status().isOk()).andExpect(jsonPath("$.operationIds").isEmpty());
         String applicationStatus = "/api/admin/applications/" + a2 + "/status";
-        var secondAudience = get("/auth/me").header("Authorization", token).header("X-MelonHub-Application", secondAppCode);
+        MockHttpServletRequestBuilder secondAudience = get("/auth/me").header("Authorization", token).header("X-MelonHub-Application", secondAppCode);
         send(patch(applicationStatus), new Requests.Enabled(false)).andExpect(status().isOk());
         mvc.perform(login).andExpect(status().isForbidden());
         mvc.perform(secondAudience).andExpect(status().isForbidden());
@@ -337,12 +341,12 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
                 Long.class, console, "console.login");
         long view = db.queryForObject("SELECT id FROM application_permissions WHERE application_id=? AND code=?",
                 Long.class, console, "domain.view");
-        var loginBody = java.util.Map.of("username", username, "password", PASSWORD);
+        Map<String, String> loginBody = java.util.Map.of("username", username, "password", PASSWORD);
         send(post("/api/auth/console/login"), loginBody).andExpect(status().isForbidden());
 
         long loginRole = role(Set.of(login), Set.of());
         send(put(grantPath(loginRole)), java.util.Map.of()).andExpect(status().isOk());
-        var response = send(post("/api/auth/console/login"), loginBody).andExpect(status().isOk())
+        MockHttpServletResponse response = send(post("/api/auth/console/login"), loginBody).andExpect(status().isOk())
                 .andExpect(jsonPath("$.userId").value(user)).andReturn().getResponse();
         String token = "Bearer " + mapper.readTree(response.getContentAsByteArray()).get("accessToken").asText();
         mvc.perform(get("/api/auth/console/me").header("Authorization", token)).andExpect(status().isOk())
@@ -396,14 +400,14 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         send(put(grantPath(roleId)), Map.of()).andExpect(status().isOk());
         send(put(AUTHORIZATION + "/console-operators/" + user + "/scope"), Map.of("kind", "APPLICATION", "targetId", a1))
                 .andExpect(status().isNoContent());
-        var response = send(post("/api/auth/console/login"), Map.of("username", username, "password", PASSWORD))
+        MockHttpServletResponse response = send(post("/api/auth/console/login"), Map.of("username", username, "password", PASSWORD))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String token = "Bearer " + mapper.readTree(response.getContentAsByteArray()).get("accessToken").asText();
 
         String applications = "/api/admin/applications";
-        var allowed = new Requests.Application("已更新的软件", "s1-" + suffix, "");
-        var other = new Requests.Application("越界的名称", "s2-" + suffix, "");
-        var additional = new Requests.Application("新增软件", "scope-test-" + suffix, "");
+        com.melonhub.rbac.dto.Requests.Application allowed = new Requests.Application("已更新的软件", "s1-" + suffix, "");
+        com.melonhub.rbac.dto.Requests.Application other = new Requests.Application("越界的名称", "s2-" + suffix, "");
+        com.melonhub.rbac.dto.Requests.Application additional = new Requests.Application("新增软件", "scope-test-" + suffix, "");
         mvc.perform(put(applications + "/" + a1).header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON).content(json(allowed)))
                 .andExpect(status().isOk());
@@ -434,22 +438,22 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         long uiMenu = permission(course, login, "MCO", PermissionKind.MENU);
         long authority = permission(course, login, "TC", PermissionKind.PAGE);
         String catalogPath = AUTHORIZATION + "/applications/" + course + "/api-catalog";
-        var operationResponse = send(post(catalogPath), new OperationInput("createTerm", "新增学期",
+        MockHttpServletResponse operationResponse = send(post(catalogPath), new OperationInput("createTerm", "新增学期",
                 Method.POST, "/terms", true, "TC")).andExpect(status().isCreated()).andReturn().getResponse();
         long operation = mapper.readTree(operationResponse.getContentAsByteArray()).get("id").asLong();
         String mappingPath = catalogPath + "/" + operation + "/permissions";
         send(put(mappingPath), new PermissionMapping(Set.of(authority))).andExpect(status().isOk());
         long adminRole = db.queryForObject("SELECT id FROM global_roles WHERE code='course.admin'", Long.class);
-        var role = new RoleInput("course.admin", "课程系统管理员", "测试角色", true, Set.of(), Set.of(login, uiMenu, authority));
+        RoleInput role = new RoleInput("course.admin", "课程系统管理员", "测试角色", true, Set.of(), Set.of(login, uiMenu, authority));
         send(put(AUTHORIZATION + "/roles/" + adminRole), role).andExpect(status().isOk());
         send(put(grantPath(adminRole)), Map.of()).andExpect(status().isOk());
 
-        var loginRequest = post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        MockHttpServletRequestBuilder loginRequest = post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(json(new Requests.IdentityLogin(username, PASSWORD, List.of("course-project-management"))));
-        var response = mvc.perform(loginRequest).andExpect(status().isOk()).andReturn().getResponse();
+        MockHttpServletResponse response = mvc.perform(loginRequest).andExpect(status().isOk()).andReturn().getResponse();
         String token = "Bearer " + mapper.readTree(response.getContentAsByteArray()).get("accessToken").asText();
 
-        var identityResponse = mvc.perform(get("/auth/me").header("Authorization", token))
+        MockHttpServletResponse identityResponse = mvc.perform(get("/auth/me").header("Authorization", token))
                 .andExpect(status().isOk()).andReturn().getResponse();
         Map<String, Object> identityBody = mapper.readValue(identityResponse.getContentAsByteArray(),
                 new com.fasterxml.jackson.core.type.TypeReference<>() { });
@@ -482,7 +486,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         send(put(grantPath(loginRole)), Map.of()).andExpect(status().isOk());
         String token = courseToken(username);
         String members = "/auth/departments/" + department + "/users";
-        var menu = get("/auth/permissions/MCO").header("Authorization", token);
+        MockHttpServletRequestBuilder menu = get("/auth/permissions/MCO").header("Authorization", token);
 
         mvc.perform(get("/auth/departments").header("Authorization", token)).andExpect(status().isForbidden());
         mvc.perform(menu).andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
@@ -534,7 +538,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         mvc.perform(post(auditPath).header("Authorization", token).header("X-API-Key", key)
                 .contentType(MediaType.APPLICATION_JSON).content(json(event)))
                 .andExpect(status().isCreated());
-        var changedDepartment = new java.util.HashMap<>(event);
+        HashMap<String, Object> changedDepartment = new java.util.HashMap<>(event);
         changedDepartment.put("departmentId", d1);
         mvc.perform(post(auditPath).header("Authorization", token).header("X-API-Key", key)
                 .contentType(MediaType.APPLICATION_JSON).content(json(changedDepartment))).andExpect(status().isConflict());
@@ -566,7 +570,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
     }
 
     private String courseToken(String username) throws Exception {
-        var response = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        MockHttpServletResponse response = mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(json(new Requests.IdentityLogin(username, PASSWORD, List.of("course-project-management")))))
                 .andExpect(status().isOk()).andReturn().getResponse();
         return "Bearer " + mapper.readTree(response.getContentAsByteArray()).get("accessToken").asText();
@@ -589,11 +593,11 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         long consoleRole = role(Set.of(consoleLogin), Set.of());
         send(put(grantPath(consoleRole)), Map.of()).andExpect(status().isOk());
 
-        var appLogin = post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+        MockHttpServletRequestBuilder appLogin = post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(json(new Requests.IdentityLogin(username, PASSWORD, List.of("s1-" + suffix, "s2-" + suffix))));
         String appToken = "Bearer " + mapper.readTree(mvc.perform(appLogin).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray()).get("accessToken").asText();
-        var consoleLoginResponse = send(post("/api/auth/console/login"), Map.of("username", username, "password", PASSWORD))
+        MockHttpServletResponse consoleLoginResponse = send(post("/api/auth/console/login"), Map.of("username", username, "password", PASSWORD))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String consoleToken = "Bearer " + mapper.readTree(consoleLoginResponse.getContentAsByteArray()).get("accessToken").asText();
 
@@ -622,11 +626,11 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
                 Long.class, console, "console.login");
         long consoleRole = role(Set.of(consoleLogin), Set.of());
         send(put(grantPath(consoleRole)), Map.of()).andExpect(status().isOk());
-        var loggedIn = send(post("/api/auth/console/login"), Map.of("username", username, "password", PASSWORD))
+        MockHttpServletResponse loggedIn = send(post("/api/auth/console/login"), Map.of("username", username, "password", PASSWORD))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String firstToken = "Bearer " + mapper.readTree(loggedIn.getContentAsByteArray()).get("accessToken").asText();
 
-        var setup = mvc.perform(post("/api/auth/console/mfa/setup").header("Authorization", firstToken))
+        MockHttpServletResponse setup = mvc.perform(post("/api/auth/console/mfa/setup").header("Authorization", firstToken))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String secret = mapper.readTree(setup.getContentAsByteArray()).get("secret").asText();
         long step = com.melonhub.rbac.security.Totp.currentStep();
@@ -645,7 +649,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         long loginStep = com.melonhub.rbac.security.Totp.currentStep();
         db.update("UPDATE identity_credentials SET mfa_last_step=? WHERE user_id=?", loginStep - 2, user);
         String loginCode = com.melonhub.rbac.security.Totp.codeAt(secret, loginStep);
-        var secondLogin = mvc.perform(post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
+        MockHttpServletResponse secondLogin = mvc.perform(post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("username", username, "password", PASSWORD, "mfaCode", loginCode))))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String secondToken = "Bearer " + mapper.readTree(secondLogin.getContentAsByteArray()).get("accessToken").asText();
@@ -663,7 +667,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
                         .content(json(Map.of("password", PASSWORD, "code", disableCode))))
                 .andExpect(status().isOk());
         mvc.perform(get("/api/auth/console/me").header("Authorization", secondToken)).andExpect(status().isUnauthorized());
-        var finalLogin = mvc.perform(post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
+        MockHttpServletResponse finalLogin = mvc.perform(post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("username", username, "password", PASSWORD))))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String finalToken = "Bearer " + mapper.readTree(finalLogin.getContentAsByteArray()).get("accessToken").asText();
@@ -672,14 +676,14 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
     }
 
     private long permission(long app, Long parent, String code, PermissionKind kind) throws Exception {
-        var response = send(post(permissionPath(app)), input(parent, code, kind, true)).andExpect(status().isCreated())
+        MockHttpServletResponse response = send(post(permissionPath(app)), input(parent, code, kind, true)).andExpect(status().isCreated())
                 .andReturn().getResponse();
         return mapper.readTree(response.getContentAsByteArray()).get("id").asLong();
     }
 
     private long role(Set<Long> permissions, Set<Long> parents) throws Exception {
-        var body = new RoleInput("role-" + java.util.UUID.randomUUID(), "岗位", "", true, parents, permissions);
-        var response = send(post(AUTHORIZATION + "/roles"), body).andExpect(status().isCreated()).andReturn().getResponse();
+        RoleInput body = new RoleInput("role-" + java.util.UUID.randomUUID(), "岗位", "", true, parents, permissions);
+        MockHttpServletResponse response = send(post(AUTHORIZATION + "/roles"), body).andExpect(status().isCreated()).andReturn().getResponse();
         return mapper.readTree(response.getContentAsByteArray()).get("id").asLong();
     }
 
@@ -792,5 +796,89 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         constraint("USER_ROLE", "TIME_WINDOW", Map.of());
         send(put(grantPath(role)), Map.of()).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CONSTRAINT_TIME_WINDOW"));
+    }
+
+    @Test
+    void applicationStatusDetectsExistingViolationAndExcludesOtherApplications() throws Exception {
+        long assignment = role(Set.of(loginOne), Set.of());
+        send(put(grantPath(assignment)), Map.of()).andExpect(status().isOk());
+        constraint("USER_ROLE","CARDINALITY",Map.of("applicationId",a1,"maximum",0));
+        send(get(AUTHORIZATION + "/constraints/status").param("applicationId", Long.toString(a1)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.violations[0].code").value("CONSTRAINT_CARDINALITY"));
+        send(get(AUTHORIZATION + "/constraints/status").param("applicationId", Long.toString(a2)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.violations").isEmpty());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false,true})
+    void exclusionRejectsEitherOrderAndSimultaneousGrant(boolean reverse) throws Exception {
+        long left = role(Set.of(loginOne),Set.of());
+        long right = role(Set.of(loginTwo),Set.of());
+        constraint("USER_ROLE","MUTUAL_EXCLUSION",Map.of("leftRoleId",left,"rightRoleId",right));
+        send(put(AUTHORIZATION + "/users/" + user + "/roles"),Map.of("roleIds",List.of(left,right)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONSTRAINT_MUTUAL_EXCLUSION"));
+        send(put(grantPath(reverse ? right : left)),Map.of()).andExpect(status().isOk());
+        send(put(grantPath(reverse ? left : right)),Map.of()).andExpect(status().isConflict());
+    }
+
+    @Test
+    void cardinalityLowerAndUpperBoundsCoverBothRelationships() throws Exception {
+        long first = role(Set.of(loginOne), Set.of());
+        long other = role(Set.of(loginTwo), Set.of());
+        constraint("USER_ROLE","CARDINALITY",Map.of("minimum",1,"maximum",1));
+        send(put(grantPath(first)), Map.of()).andExpect(status().isOk());
+        send(put(grantPath(other)), Map.of()).andExpect(status().isConflict());
+        send(delete(grantPath(first)), null).andExpect(status().isConflict());
+        constraint("ROLE_PERMISSION","CARDINALITY",Map.of("minimum",1,"maximum",1));
+        role(Set.of(pageOne), Set.of());
+        send(post(AUTHORIZATION + "/roles"), new RoleInput("too-many-"+suffix,"上限","",true,Set.of(),Set.of(loginOne,loginTwo)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONSTRAINT_CARDINALITY"));
+        send(post(AUTHORIZATION + "/roles"), new RoleInput("too-few-"+suffix,"下限","",true,Set.of(),Set.of()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONSTRAINT_CARDINALITY"));
+    }
+
+    @Test
+    void malformedBoundsAndPairsAreRejectedBeforePersistence() throws Exception {
+        String route = AUTHORIZATION + "/constraints";
+        for (Map<String, Object> params : List.<Map<String, Object>>of(Map.of(), Map.of("minimum", -1),
+                Map.of("maximum", 2147483648L), Map.of("maximum", "4"), Map.of("minimum", 1.25),
+                Map.of("maximum", 2, "kind", "LOCAL"), Map.of("maximum", 2, "applicationId", 0),
+                Map.of("maximum", 2, "userId", "3"), Map.of("maximum", 2, "roleId", 1.5))) {
+            send(post(route), Map.of("scope","USER_ROLE", "type","CARDINALITY", "params",params, "enabled",true))
+                    .andExpect(status().isBadRequest());
+        }
+        for (boolean exclusion : List.of(true, false)) {
+            String type = exclusion ? "MUTUAL_EXCLUSION" : "CO_OCCURRENCE";
+            String a = exclusion ? "leftPermissionId" : "requiredPermissionId";
+            String b = exclusion ? "rightPermissionId" : "companionPermissionId";
+            for (Map<String, Object> params : List.<Map<String, Object>>of(Map.of(a, loginOne), Map.of(b, loginTwo),
+                    Map.of(a, loginOne, b, "2"), Map.of(a, -1, b, loginTwo), Map.of(a, 1, b, 1))) {
+                send(post(route), Map.of("scope","ROLE_PERMISSION", "type",type, "params",params, "enabled",true))
+                        .andExpect(status().isBadRequest());
+            }
+            constraint("ROLE_PERMISSION", type, Map.of(a, 2147483648L, b, 2147483649L));
+        }
+        send(get(route), null).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+    }
+
+    @Test
+    void statusChecksSubjectApplicationAndEnabledBoundaries() throws Exception {
+        String route = AUTHORIZATION + "/constraints/status";
+        send(get(route), null).andExpect(status().isBadRequest());
+        send(get(route).param("userId", "1").param("roleId", "1"), null).andExpect(status().isBadRequest());
+        long role = role(Set.of(loginOne), Set.of());
+        long id = constraint("ROLE_PERMISSION", "CARDINALITY", Map.of("roleId", role, "applicationId", a1, "maximum", 0));
+        constraint("ROLE_PERMISSION", "CARDINALITY", Map.of("roleId", 2147483648L, "minimum", 0));
+        constraint("USER_ROLE", "CARDINALITY", Map.of("kind", "DOMAIN", "maximum", 2147483647));
+        send(get(route).param("roleId", Long.toString(role)).param("applicationId", Long.toString(a1)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rules.length()").value(1))
+                .andExpect(jsonPath("$.violations[0].constraintId").value(id));
+        send(get(route).param("roleId", Long.toString(role)).param("applicationId", Long.toString(a2)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rules").isEmpty());
+        send(get(route).param("applicationId", Long.toString(a1)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.violations[0].constraintId").value(id));
+        send(put(AUTHORIZATION + "/constraints/" + id + "/enabled"), Map.of("enabled", false)).andExpect(status().isOk());
+        send(get(route).param("roleId", Long.toString(role)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rules").isEmpty());
     }
 }

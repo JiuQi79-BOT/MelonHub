@@ -23,7 +23,7 @@ public final class WebhookSignature {
     private WebhookSignature() {}
 
     public static String joinValidatedEvents(List<String> events) {
-        var joined = new StringJoiner(",");
+        StringJoiner joined = new StringJoiner(",");
         for (String event : events) {
             String trimmed = event.strip();
             if (!trimmed.equals("*") && !EVENT_TYPES.contains(trimmed)) {

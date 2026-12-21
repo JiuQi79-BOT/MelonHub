@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.g_identity;
 
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore.CredentialRow;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -11,8 +13,8 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.IdentityDao;
-import com.melonhub.rbac.dao.RbacDao;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.identity.CourseAuditStore;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.identity.IdentityTokenService;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
@@ -57,7 +59,7 @@ class R23_R25_IdentityServiceUnitTest {
                 "unit-test-secret-unit-test-secret-32", "https://identity.test", 7200);
         IdentityUseCase service;
         if ("ddd".equals(strategy)) {
-            var gateway = new SpringPlatformGatewaysAdapter(
+            SpringPlatformGatewaysAdapter gateway = new SpringPlatformGatewaysAdapter(
                     mock(PermissionCache.class), mock(PlatformTransactionManager.class),
                     encoder, tokenService, new ObjectMapper());
             service = new DddIdentityService(new JpaIdentityRepositoryAdapter(identityDao), rbacService, gateway, gateway);
@@ -71,9 +73,9 @@ class R23_R25_IdentityServiceUnitTest {
     @ValueSource(strings = { "structured", "ddd" })
     @DisplayName("R23 统一身份登录校验目标系统与密码、签发 JWT 并在凭据未变时建立会话")
     void loginIssuesJwtAndCreatesSessionWithCredentialCheck(String strategy) {
-        var f = fixture(strategy);
+        Fixture f = fixture(strategy);
         String hash = f.encoder().encode("CoursePass!2026");
-        var row = new IdentityDao.CredentialRow(10L, "SG000001", hash);
+        CredentialRow row = new IdentityDao.CredentialRow(10L, "SG000001", hash);
         when(f.identityDao().credential("SG000001")).thenReturn(Optional.of(row));
         when(f.identityDao().createSession(any(), eq(row), eq(SYSTEM), any())).thenReturn(true);
 
@@ -101,7 +103,7 @@ class R23_R25_IdentityServiceUnitTest {
     @ValueSource(strings = { "structured", "ddd" })
     @DisplayName("R23 退出登录撤销当前 JWT 会话，重置统一身份密码校验长度并撤销全部会话")
     void logoutRevokesActiveTokenAndSetPasswordRevokesAllSessions(String strategy) {
-        var f = fixture(strategy);
+        Fixture f = fixture(strategy);
         String token = f.tokenService().issue("SG000001", List.of(SYSTEM), Instant.now());
         f.service().logout("Bearer " + token);
         verify(f.identityDao()).revokeSession(eq(Credentials.hash(token)), any(Instant.class));
@@ -125,7 +127,7 @@ class R23_R25_IdentityServiceUnitTest {
     @ValueSource(strings = { "structured", "ddd" })
     @DisplayName("R24 查询当前用户实时角色与权限、前端权限码及 21 项 API operationId 映射")
     void currentUserAndPermissionEndpointsQueryLiveAuthorizations(String strategy) {
-        var f = fixture(strategy);
+        Fixture f = fixture(strategy);
         String token = f.tokenService().issue("SG000001", List.of(SYSTEM), Instant.now());
         String auth = "Bearer " + token;
         when(f.identityDao().activeSession(eq(Credentials.hash(token)), any())).thenReturn(true);
@@ -163,7 +165,7 @@ class R23_R25_IdentityServiceUnitTest {
     @ValueSource(strings = { "structured", "ddd" })
     @DisplayName("R24 统一身份部门树、部门用户与用户资料查询严格校验 ORG_VIEW/TEC 权限及 404 边界")
     void organizationAndUserLookupEnforcePermissionsAndReturnNotFound(String strategy) {
-        var f = fixture(strategy);
+        Fixture f = fixture(strategy);
         String token = f.tokenService().issue("SG000001", List.of(SYSTEM), Instant.now());
         String auth = "Bearer " + token;
         when(f.identityDao().activeSession(eq(Credentials.hash(token)), any())).thenReturn(true);
@@ -208,7 +210,7 @@ class R23_R25_IdentityServiceUnitTest {
     @ValueSource(strings = { "structured", "ddd" })
     @DisplayName("R25 课程审计日志查询无 AV 权限返 403，并对已删除操作人保留历史标识与 deleted 标记")
     void auditLogsForbidUnauthorizedUserAndMarkDeletedActors(String strategy) {
-        var f = fixture(strategy);
+        Fixture f = fixture(strategy);
         String token = f.tokenService().issue("SG000001", List.of(SYSTEM), Instant.now());
         String auth = "Bearer " + token;
         when(f.identityDao().activeSession(eq(Credentials.hash(token)), any())).thenReturn(true);
@@ -230,7 +232,7 @@ class R23_R25_IdentityServiceUnitTest {
         deletedActorRow.put("actorId", null);
         deletedActorRow.put("actorName", null);
         when(f.identityDao().courseAuditEvents(SYSTEM, List.of(1L), null, null, null, null, null, 1, 20))
-                .thenReturn(new RbacDao.Page(List.of(deletedActorRow), 1L));
+                .thenReturn(new CourseAuditStore.AuditPage(List.of(deletedActorRow), 1L));
         when(f.identityDao().auditActorRoles(List.of(), SYSTEM, List.of(1L))).thenReturn(Map.of());
 
         Map<String, Object> page = f.service().auditLogs(auth, null, null, null, null, null, 1, 20);

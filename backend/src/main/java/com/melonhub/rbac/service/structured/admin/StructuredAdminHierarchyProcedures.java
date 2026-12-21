@@ -27,24 +27,24 @@ public final class StructuredAdminHierarchyProcedures {
     private StructuredAdminHierarchyProcedures() {}
 
     public static AccountNode findNode(Collection<AccountNode> accounts, long id) {
-        for (var node : accounts) {
+        for (AccountNode node : accounts) {
             if (node.id() == id) return node;
         }
         return null;
     }
 
     public static List<Long> childIds(Collection<AccountNode> accounts, long id) {
-        var result = new ArrayList<Long>();
-        for (var node : accounts) {
+        ArrayList<Long> result = new ArrayList<Long>();
+        for (AccountNode node : accounts) {
             if (node.parentId() != null && node.parentId() == id) result.add(node.id());
         }
         return result;
     }
 
     public static Set<Long> descendantIds(Collection<AccountNode> accounts, long id) {
-        var childrenByParent = indexChildren(accounts);
-        var found = new TreeSet<Long>();
-        var pending = new ArrayDeque<>(childrenByParent.getOrDefault(id, List.of()));
+        Map<Long, List<Long>> childrenByParent = indexChildren(accounts);
+        TreeSet<Long> found = new TreeSet<Long>();
+        ArrayDeque<Long> pending = new ArrayDeque<>(childrenByParent.getOrDefault(id, List.of()));
         while (!pending.isEmpty()) {
             long next = pending.poll();
             if (found.add(next)) pending.addAll(childrenByParent.getOrDefault(next, List.of()));
@@ -53,19 +53,19 @@ public final class StructuredAdminHierarchyProcedures {
     }
 
     public static boolean manages(Collection<AccountNode> accounts, long actor, long target) {
-        var byId = indexById(accounts);
-        var self = byId.get(actor);
+        Map<Long, AccountNode> byId = indexById(accounts);
+        AccountNode self = byId.get(actor);
         if (self == null || actor == target || !byId.containsKey(target)) return false;
         return self.parentId() == null || descendantIds(accounts, actor).contains(target);
     }
 
     /** 一次线性扫描计算指定管理员可管理的全部账号 ID，避免列表展示中的 O(N²) 重复建索引。 */
     public static Set<Long> manageableAccountIds(Collection<AccountNode> accounts, long actor) {
-        var byId = indexById(accounts);
-        var self = byId.get(actor);
+        Map<Long, AccountNode> byId = indexById(accounts);
+        AccountNode self = byId.get(actor);
         if (self == null) return Set.of();
         if (self.parentId() == null) {
-            var allOthers = new TreeSet<>(byId.keySet());
+            TreeSet<Long> allOthers = new TreeSet<>(byId.keySet());
             allOthers.remove(actor);
             return allOthers;
         }
@@ -74,15 +74,15 @@ public final class StructuredAdminHierarchyProcedures {
 
     public static long enabledSuperAdminCount(Collection<AccountNode> accounts) {
         long count = 0;
-        for (var node : accounts) {
+        for (AccountNode node : accounts) {
             if (node.enabled() && AdminPrincipal.SUPER_ADMIN.equals(node.role())) count++;
         }
         return count;
     }
 
     public static List<AccountNode> replaceNode(List<AccountNode> accounts, AccountNode changed) {
-        var result = new ArrayList<AccountNode>(accounts.size() + 1);
-        for (var node : accounts) {
+        ArrayList<AccountNode> result = new ArrayList<AccountNode>(accounts.size() + 1);
+        for (AccountNode node : accounts) {
             if (node.id() != changed.id()) result.add(node);
         }
         result.add(changed);
@@ -90,12 +90,12 @@ public final class StructuredAdminHierarchyProcedures {
     }
 
     public static List<String> findViolations(Collection<AccountNode> accounts, Map<String, Set<String>> roleFunctions) {
-        var byId = indexById(accounts);
-        var childrenByParent = indexChildren(accounts);
-        var problems = new ArrayList<String>();
-        for (var node : byId.values()) {
+        Map<Long, AccountNode> byId = indexById(accounts);
+        Map<Long, List<Long>> childrenByParent = indexChildren(accounts);
+        ArrayList<String> problems = new ArrayList<String>();
+        for (AccountNode node : byId.values()) {
             String name = node.username();
-            var functions = roleFunctions.getOrDefault(node.role(), Set.of());
+            Set<String> functions = roleFunctions.getOrDefault(node.role(), Set.of());
             if (AdminPrincipal.DEPARTMENT_ADMIN.equals(node.role())
                     && (!AdminPrincipal.DEPARTMENT.equals(node.kind()) || !node.allApplications())) {
                 problems.add(name + "：内置部门管理员角色按部门划定范围，并覆盖这些部门的全部软件");
@@ -114,7 +114,7 @@ public final class StructuredAdminHierarchyProcedures {
                 problems.add(name + "：未知的管理员类型 " + node.kind());
             }
             if (node.parentId() == null) continue;
-            var parent = byId.get(node.parentId());
+            AccountNode parent = byId.get(node.parentId());
             if (parent == null) {
                 problems.add(name + "：上级管理员不存在");
                 continue;
@@ -123,7 +123,7 @@ public final class StructuredAdminHierarchyProcedures {
                 problems.add(name + "：上级关系形成循环");
                 continue;
             }
-            var beyond = new TreeSet<>(functions);
+            TreeSet<String> beyond = new TreeSet<>(functions);
             beyond.removeAll(roleFunctions.getOrDefault(parent.role(), Set.of()));
             if (!beyond.isEmpty()) {
                 problems.add(name + "：角色功能超出上级 " + parent.username() + "（" + String.join(", ", beyond) + "）");
@@ -139,14 +139,14 @@ public final class StructuredAdminHierarchyProcedures {
     }
 
     private static Map<Long, AccountNode> indexById(Collection<AccountNode> accounts) {
-        var byId = new LinkedHashMap<Long, AccountNode>();
-        for (var node : accounts) byId.put(node.id(), node);
+        LinkedHashMap<Long, AccountNode> byId = new LinkedHashMap<Long, AccountNode>();
+        for (AccountNode node : accounts) byId.put(node.id(), node);
         return byId;
     }
 
     private static Map<Long, List<Long>> indexChildren(Collection<AccountNode> accounts) {
-        var children = new HashMap<Long, List<Long>>();
-        for (var node : accounts) {
+        HashMap<Long, List<Long>> children = new HashMap<Long, List<Long>>();
+        for (AccountNode node : accounts) {
             if (node.parentId() != null) {
                 children.computeIfAbsent(node.parentId(), k -> new ArrayList<>()).add(node.id());
             }
@@ -155,7 +155,7 @@ public final class StructuredAdminHierarchyProcedures {
     }
 
     private static boolean hasCycle(Map<Long, AccountNode> byId, long startId) {
-        var seen = new HashSet<Long>();
+        HashSet<Long> seen = new HashSet<Long>();
         for (Long current = startId; current != null; current = byId.containsKey(current) ? byId.get(current).parentId() : null) {
             if (!seen.add(current)) return true;
         }

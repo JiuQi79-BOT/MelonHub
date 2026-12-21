@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.support;
 
+import java.util.Map;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.dao.AuthDao;
@@ -31,6 +33,7 @@ public abstract class RbacIntegrationSupport {
     @Autowired protected MockMvc mvc;
     @Autowired protected ObjectMapper mapper;
     @Autowired protected JdbcTemplate db;
+    @Autowired protected com.melonhub.rbac.security.integrity.RecordProtection domainKeys;
     @Autowired protected AuthDao authDao;
     @Value("${melonhub.admin-username}") protected String adminUser;
 
@@ -43,10 +46,10 @@ public abstract class RbacIntegrationSupport {
         external = "user-" + suffix;
         d1 = r.department(new Requests.Department("First", "d1-" + suffix), null, "test");
         d2 = r.department(new Requests.Department("Second", "d2-" + suffix), null, "test");
-        var app1 = r.application(new Requests.Application("One", "a1-" + suffix, ""), "test");
+        Map<String, Object> app1 = r.application(new Requests.Application("One", "a1-" + suffix, ""), "test");
         a1 = ((Number) app1.get("id")).longValue();
         key1 = (String) app1.get("apiKey");
-        var app2 = r.application(new Requests.Application("Two", "a2-" + suffix, ""), "test");
+        Map<String, Object> app2 = r.application(new Requests.Application("Two", "a2-" + suffix, ""), "test");
         a2 = ((Number) app2.get("id")).longValue();
         key2 = (String) app2.get("apiKey");
         u1 = r.user(new Requests.User("User", external, "", List.of(d1, d2)), null, "test");

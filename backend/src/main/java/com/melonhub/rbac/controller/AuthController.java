@@ -18,7 +18,7 @@ public class AuthController {
     public AuthController(RbacUseCase rbac, AuthUseCase auth) { this.rbac = rbac; this.auth = auth; }
 
     @GetMapping("/api/health") ResponseEntity<Map<String,Object>> health() {
-        var health = rbac.health();
+        Map<String, Object> health = rbac.health();
         return ResponseEntity.status("UP".equals(health.get("status")) ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE).body(health);
     }
     @PostMapping("/api/auth/login") Map<String,Object> login(@Valid @RequestBody Requests.Login body) { return auth.login(body); }

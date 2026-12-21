@@ -1,6 +1,6 @@
 package com.melonhub.rbac.service.fullpower.application.governance;
 
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.service.fullpower.domain.model.AccessRequestAggregate;
 import com.melonhub.rbac.service.fullpower.domain.model.AccessReviewAggregate;

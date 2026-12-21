@@ -1,5 +1,8 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
+import com.melonhub.rbac.dto.Requests.IdentityLogin;
+import com.melonhub.rbac.dto.Requests.IdentityPassword;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -70,7 +73,7 @@ class R19_AdminTreeIntegrationTest {
         String upper = s.toUpperCase(Locale.ROOT);
         managerRole = "MGR_" + upper;
         departmentRole = "DEP_" + upper;
-        var managerFunctions = new ArrayList<>(DEPARTMENT_FUNCTIONS);
+        ArrayList<String> managerFunctions = new ArrayList<>(DEPARTMENT_FUNCTIONS);
         managerFunctions.addAll(List.of("account.manage", "application.manage"));
         as(top, post("/api/admin/admin-roles"), new Requests.AdminRoleCreate(managerRole, "部门经理", "", managerFunctions)).andExpect(status().isOk());
         as(top, post("/api/admin/admin-roles"), new Requests.AdminRoleCreate(departmentRole, "部门管理员", "", DEPARTMENT_FUNCTIONS)).andExpect(status().isOk());
@@ -93,7 +96,7 @@ class R19_AdminTreeIntegrationTest {
 
     /** An account body; departments null means all departments. */
     private Map<String, Object> account(String name, String role, String kind, List<Long> departments) {
-        var body = new HashMap<String, Object>(Map.of("username", name + "-" + s, "role", role, "password", PASSWORD, "kind", kind));
+        HashMap<String, Object> body = new HashMap<String, Object>(Map.of("username", name + "-" + s, "role", role, "password", PASSWORD, "kind", kind));
         if (departments == null) body.put("allDepartments", true);
         else { body.put("allDepartments", false); body.put("departmentIds", departments); }
         return body;
@@ -110,7 +113,7 @@ class R19_AdminTreeIntegrationTest {
         as(manager, post("/api/admin/accounts"), account("depmgr", managerRole, "DEPARTMENT", List.of(d1))).andExpect(status().isConflict());
         as(manager, post("/api/admin/accounts"), account("super", AdminPrincipal.SUPER_ADMIN, "MANAGER", List.of(d1))).andExpect(status().isConflict());
 
-        var listed = new ArrayList<String>();
+        ArrayList<String> listed = new ArrayList<String>();
         json(as(manager, get("/api/admin/accounts"), null).andExpect(status().isOk())).forEach(a -> listed.add(a.get("username").asText()));
         assertThat(listed).containsExactlyInAnyOrder("m1-" + s, "dep1-" + s);
         as(manager, put("/api/admin/accounts/" + auth.principal("top-" + s).id()), Map.of("role", "ADMIN", "enabled", true)).andExpect(status().isForbidden());
@@ -178,12 +181,12 @@ class R19_AdminTreeIntegrationTest {
     @Test void roleChangesMustKeepEveryAccountWithinItsParent() throws Exception {
         as(top, post("/api/admin/accounts"), account("m1", managerRole, "MANAGER", List.of(d1, d2))).andExpect(status().isOk());
         as(login("m1-" + s), post("/api/admin/accounts"), account("dep1", departmentRole, "DEPARTMENT", List.of(d1))).andExpect(status().isOk());
-        var withAccounts = new ArrayList<>(DEPARTMENT_FUNCTIONS);
+        ArrayList<String> withAccounts = new ArrayList<>(DEPARTMENT_FUNCTIONS);
         withAccounts.add("account.manage");
         as(top, put("/api/admin/admin-roles/" + departmentRole), new Requests.AdminRoleUpdate("部门管理员", "", withAccounts)).andExpect(status().isConflict());
-        var narrower = new ArrayList<>(List.of("org.view", "domain.view", "account.manage"));
+        ArrayList<String> narrower = new ArrayList<>(List.of("org.view", "domain.view", "account.manage"));
         as(top, put("/api/admin/admin-roles/" + managerRole), new Requests.AdminRoleUpdate("部门经理", "", narrower)).andExpect(status().isConflict());
-        var wider = new ArrayList<>(DEPARTMENT_FUNCTIONS);
+        ArrayList<String> wider = new ArrayList<>(DEPARTMENT_FUNCTIONS);
         wider.addAll(List.of("account.manage", "application.manage", "system.view"));
         as(top, put("/api/admin/admin-roles/" + managerRole), new Requests.AdminRoleUpdate("部门经理", "", wider)).andExpect(status().isOk());
     }
@@ -201,20 +204,20 @@ class R19_AdminTreeIntegrationTest {
         String owner = login("owner-" + s);
         String editor = login("editor-" + s);
         String platform = login("platform-" + s);
-        var newUser = Map.of("name", "Credential test", "externalId", "credential-" + s,
+        Map<String, Object> newUser = Map.of("name", "Credential test", "externalId", "credential-" + s,
                 "departmentIds", List.of(d1), "identityPassword", initial);
         as(owner, post("/api/admin/users"), newUser).andExpect(status().isForbidden());
         as(editor, post("/api/admin/users"), newUser).andExpect(status().isForbidden());
         as(owner, put("/api/admin/users/" + inD1), new Requests.User("Renamed", "one-" + s, "", List.of(d1)))
                 .andExpect(status().isForbidden());
         long id = json(as(platform, post("/api/admin/users"), newUser).andExpect(status().isOk())).get("id").asLong();
-        var profile = new Requests.User("Updated", "credential-" + s, "", List.of(d1));
+        com.melonhub.rbac.dto.Requests.User profile = new Requests.User("Updated", "credential-" + s, "", List.of(d1));
         as(platform, put("/api/admin/users/" + id), profile).andExpect(status().isOk());
 
-        var login = new Requests.IdentityLogin("credential-" + s, initial, List.of("course-project-management"));
+        IdentityLogin login = new Requests.IdentityLogin("credential-" + s, initial, List.of("course-project-management"));
         String oldSession = "Bearer " + json(mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(login))).andExpect(status().isOk())).get("accessToken").asText();
-        var reset = new Requests.IdentityPassword(replacement);
+        IdentityPassword reset = new Requests.IdentityPassword(replacement);
         as(editor, put("/api/admin/users/" + id + "/identity-password"), reset).andExpect(status().isForbidden());
         as(owner, put("/api/admin/users/" + id + "/identity-password"), reset).andExpect(status().isForbidden());
         as(editor, post("/api/admin/users/import"), new Requests.UserImport(List.of(
@@ -230,7 +233,7 @@ class R19_AdminTreeIntegrationTest {
         as(platform, put("/api/admin/users/" + id + "/identity-password"), reset).andExpect(status().isOk());
         as(oldSession, get("/auth/me"), null).andExpect(status().isUnauthorized());
 
-        var newLogin = new Requests.IdentityLogin("credential-" + s, replacement, List.of("course-project-management"));
+        IdentityLogin newLogin = new Requests.IdentityLogin("credential-" + s, replacement, List.of("course-project-management"));
         String newSession = "Bearer " + json(mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(newLogin))).andExpect(status().isOk())).get("accessToken").asText();
         as(owner, patch("/api/admin/users/" + inBoth + "/status"), new Requests.Enabled(false)).andExpect(status().isForbidden());
@@ -247,7 +250,7 @@ class R19_AdminTreeIntegrationTest {
         long anotherApp = ((Number) r.application(new Requests.Application("Other App", "other-" + s, ""), "test").get("id")).longValue();
         as(top, post("/api/admin/accounts"), account("dept-axis", "DEPARTMENT_ADMIN", "DEPARTMENT", List.of(d1)))
                 .andExpect(status().isOk());
-        var software = account("app-axis", "APP_ADMIN", "MANAGER", null);
+        Map<String, Object> software = account("app-axis", "APP_ADMIN", "MANAGER", null);
         as(top, post("/api/admin/accounts"), software).andExpect(status().isConflict());
         software.put("allApplications", false);
         software.put("applicationIds", List.of(a1));

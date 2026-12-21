@@ -1,7 +1,9 @@
 package com.melonhub.rbac.service.ddd.infrastructure;
 
+import com.melonhub.rbac.dao.RbacDao.AuditFilter;
+
 import com.melonhub.rbac.dao.RbacDao;
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.service.ddd.domain.model.UserMembershipAggregate;
 import com.melonhub.rbac.service.ddd.domain.repository.PageSlice;
 import com.melonhub.rbac.service.ddd.domain.repository.RbacRepositoryPort;
@@ -63,7 +65,7 @@ public class JpaRbacRepositoryAdapter implements RbacRepositoryPort {
     @Override public int revokeAllApplicationKeys(long applicationId) { return dao.revokeAllKeys(applicationId); }
     @Override public int updateApplicationRateLimit(long id, Integer perSecond) { return dao.setRateLimit(id, perSecond); }
     @Override public PageSlice users(String keyword, Long departmentId, Boolean enabled, Collection<Long> visibleDepartments, int page, int size) {
-        var p = dao.users(keyword, departmentId, enabled, visibleDepartments, page, size);
+        com.melonhub.rbac.dao.RbacDao.Page p = dao.users(keyword, departmentId, enabled, visibleDepartments, page, size);
         return new PageSlice(p.items(), p.total());
     }
     @Override public List<Map<String, Object>> memberships(Collection<Long> userIds) { return dao.memberships(userIds); }
@@ -128,17 +130,17 @@ public class JpaRbacRepositoryAdapter implements RbacRepositoryPort {
     @Override public void addRoleMembers(long roleId, long departmentId, long applicationId, Collection<Long> userIds, String actor) { dao.addRoleMembers(roleId, departmentId, applicationId, userIds, actor); }
     @Override public void removeRoleMembers(long roleId, Collection<Long> userIds) { dao.removeRoleMembers(roleId, userIds); }
     @Override public Map<Long, Object> assignmentExpiryViews(long userId, long departmentId, long applicationId) {
-        var result = new LinkedHashMap<Long, Object>();
+        LinkedHashMap<Long, Object> result = new LinkedHashMap<Long, Object>();
         result.putAll(dao.assignmentExpiries(userId, departmentId, applicationId));
         return result;
     }
     @Override public Map<Long, Instant> lockedAssignmentExpiries(long userId, long departmentId, long applicationId) {
-        var result = new LinkedHashMap<Long, Instant>();
+        LinkedHashMap<Long, Instant> result = new LinkedHashMap<Long, Instant>();
         dao.lockedAssignments(userId, departmentId, applicationId).forEach((roleId, ts) -> result.put(roleId, ts == null ? null : ts.toInstant()));
         return result;
     }
     @Override public PageSlice departmentMembers(long departmentId, String keyword, int page, int size) {
-        var p = dao.departmentMembers(departmentId, keyword, page, size);
+        com.melonhub.rbac.dao.RbacDao.Page p = dao.departmentMembers(departmentId, keyword, page, size);
         return new PageSlice(p.items(), p.total());
     }
     @Override public List<Map<String, Object>> domainRolePairs(long departmentId, long applicationId, Collection<Long> userIds) { return dao.domainRolePairs(departmentId, applicationId, userIds); }
@@ -175,9 +177,9 @@ public class JpaRbacRepositoryAdapter implements RbacRepositoryPort {
     }
     @Override public List<Map<String, Object>> permissionGrantsForRoles(Collection<Long> roleIds) { return dao.grants(roleIds); }
     @Override public PageSlice auditEvents(AuditQuery query, int page, int size) {
-        var filter = new RbacDao.AuditFilter(query.departmentId(), query.applicationId(), toVisibility(query.visibility()),
+        AuditFilter filter = new RbacDao.AuditFilter(query.departmentId(), query.applicationId(), toVisibility(query.visibility()),
                 query.actor(), query.action(), query.keyword(), ts(query.from()), ts(query.to()));
-        var p = dao.events(filter, page, size);
+        com.melonhub.rbac.dao.RbacDao.Page p = dao.events(filter, page, size);
         return new PageSlice(p.items(), p.total());
     }
     @Override public Map<String, Object> domainOverview(long departmentId, long applicationId) { return dao.overview(departmentId, applicationId); }
@@ -197,4 +199,6 @@ public class JpaRbacRepositoryAdapter implements RbacRepositoryPort {
 
     static Timestamp ts(Instant value) { return value == null ? null : Timestamp.from(value); }
     static Visibility toVisibility(DomainVisibility v) { return v == null ? Visibility.ALL : new Visibility(v.applications(), v.departments()); }
+
+    @Override public Optional<String> telephone(long userId) { return dao.telephone(userId); }
 }

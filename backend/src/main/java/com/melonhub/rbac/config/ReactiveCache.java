@@ -3,7 +3,7 @@ package com.melonhub.rbac.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.security.integrity.RecordProtection;
-import com.melonhub.rbac.service.fullpower.domain.gateway.IdentityGateway.View;
+import com.melonhub.rbac.service.port.identity.IdentityGateway.View;
 import java.time.*;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;

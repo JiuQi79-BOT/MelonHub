@@ -1,5 +1,10 @@
 package com.melonhub.rbac.service.ddd.application.console;
 
+import com.melonhub.rbac.identity.IdentityTokenService.Claims;
+import com.melonhub.rbac.service.ddd.domain.model.ConsoleOperatorScope;
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore.CredentialRow;
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore.UserRow;
+
 import com.melonhub.rbac.service.ddd.domain.repository.AuthorizationStore;
 import com.melonhub.rbac.service.port.identity.IdentitySessionStore;
 import com.melonhub.rbac.dto.AuthorizationContracts.EffectivePermissions;
@@ -7,7 +12,7 @@ import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.service.ddd.domain.model.ConsoleOperatorScope.Kind;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.identity.IdentityTokenService;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.security.Totp;
@@ -50,7 +55,7 @@ public class DddConsoleIdentityService implements ConsoleIdentityUseCase {
     @Override
     @Transactional
     public Session login(String username, String password, String mfaCode) {
-        var credential = identity.credential(username).orElseThrow(ApiException::unauthorized);
+        CredentialRow credential = identity.credential(username).orElseThrow(ApiException::unauthorized);
         if (password.getBytes(StandardCharsets.UTF_8).length > 72 || !passwords.matches(password, credential.passwordHash())) {
             throw ApiException.unauthorized();
         }
@@ -64,9 +69,9 @@ public class DddConsoleIdentityService implements ConsoleIdentityUseCase {
                 throw new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED, "MFA_INVALID", "动态口令不正确或已使用");
             }
         }
-        var permissions = requireLogin(credential.userId());
+        EffectivePermissions permissions = requireLogin(credential.userId());
         String token = tokens.issue(Long.toString(credential.userId()), List.of(APPLICATION_CODE), Instant.now());
-        var claims = tokens.verify(token, APPLICATION_CODE);
+        Claims claims = tokens.verify(token, APPLICATION_CODE);
         if (!identity.createSession(Credentials.hash(token), credential, APPLICATION_CODE, claims.expiresAt())) {
             throw ApiException.unauthorized();
         }
@@ -77,23 +82,23 @@ public class DddConsoleIdentityService implements ConsoleIdentityUseCase {
     @Override
     public Principal principal(String header) {
         String token = bearer(header);
-        var claims = tokens.verify(token, APPLICATION_CODE);
-        var user = identity.sessionUser(Credentials.hash(token), APPLICATION_CODE, Instant.now())
+        Claims claims = tokens.verify(token, APPLICATION_CODE);
+        UserRow user = identity.sessionUser(Credentials.hash(token), APPLICATION_CODE, Instant.now())
                 .filter(row -> Long.toString(row.id()).equals(claims.subject())).orElseThrow(ApiException::unauthorized);
         return new Principal(user.id(), user.externalId(), user.name(), requireLogin(user.id()));
     }
 
     @Override
     public AdminPrincipal operator(String header) {
-        var principal = principal(header);
-        var scope = dao.consoleScope(principal.id()).orElseThrow(() -> ApiException.forbidden("未配置平台管理范围"));
+        com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.Principal principal = principal(header);
+        ConsoleOperatorScope scope = dao.consoleScope(principal.id()).orElseThrow(() -> ApiException.forbidden("未配置平台管理范围"));
         return operator(principal, scope);
     }
 
     @Override
     public Profile profile(String header) {
-        var principal = principal(header);
-        var scope = dao.consoleScope(principal.id()).orElse(null);
+        com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.Principal principal = principal(header);
+        ConsoleOperatorScope scope = dao.consoleScope(principal.id()).orElse(null);
         if (scope == null) {
             return new Profile(principal.id(), principal.username(), principal.name(), "UNASSIGNED", "未配置平台范围",
                     List.of(), false, AdminPrincipal.MANAGER, false, Set.of(), false, Set.of(), identity.credential(principal.username())
@@ -134,7 +139,7 @@ public class DddConsoleIdentityService implements ConsoleIdentityUseCase {
     @Transactional
     public void changePassword(String header, Requests.PasswordChange input) {
         Principal principal = principal(header);
-        var credential = identity.credential(principal.username()).orElseThrow(ApiException::unauthorized);
+        CredentialRow credential = identity.credential(principal.username()).orElseThrow(ApiException::unauthorized);
         String currentPassword = input.currentPassword();
         String newPassword = input.newPassword();
         if (currentPassword.getBytes(StandardCharsets.UTF_8).length > 72
@@ -155,13 +160,13 @@ public class DddConsoleIdentityService implements ConsoleIdentityUseCase {
     @Transactional
     public java.util.Map<String, Object> setupMfa(String header) {
         Principal principal = principal(header);
-        var credential = identity.credential(principal.username()).orElseThrow(ApiException::unauthorized);
+        CredentialRow credential = identity.credential(principal.username()).orElseThrow(ApiException::unauthorized);
         if (credential.mfaSecret() != null) throw ApiException.conflict("已启用两步验证，请先停用再重新绑定");
         String secret = Totp.newSecret();
         if (!identity.setIdentityMfaPending(principal.id(), secret)) throw ApiException.conflict("身份凭据已更改，请重试");
         String label = URLEncoder.encode("MelonHub:" + principal.username(), StandardCharsets.UTF_8);
         String uri = "otpauth://totp/" + label + "?secret=" + secret + "&issuer=MelonHub&algorithm=SHA1&digits=6&period=30";
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("secret", secret);
         result.put("uri", uri);
         return result;
@@ -171,7 +176,7 @@ public class DddConsoleIdentityService implements ConsoleIdentityUseCase {
     @Transactional
     public void confirmMfa(String header, String code) {
         Principal principal = principal(header);
-        var credential = identity.credential(principal.username()).orElseThrow(ApiException::unauthorized);
+        CredentialRow credential = identity.credential(principal.username()).orElseThrow(ApiException::unauthorized);
         String pending = credential.mfaPendingSecret();
         if (pending == null) throw ApiException.bad("请先生成绑定密钥");
         Long step = Totp.verify(pending, code);
@@ -187,7 +192,7 @@ public class DddConsoleIdentityService implements ConsoleIdentityUseCase {
     @Transactional
     public void disableMfa(String header, Requests.MfaDisable input) {
         Principal principal = principal(header);
-        var credential = identity.credential(principal.username()).orElseThrow(ApiException::unauthorized);
+        CredentialRow credential = identity.credential(principal.username()).orElseThrow(ApiException::unauthorized);
         String secret = credential.mfaSecret();
         if (secret == null) throw ApiException.bad("未启用两步验证");
         if (input.password().getBytes(StandardCharsets.UTF_8).length > 72
@@ -205,7 +210,7 @@ public class DddConsoleIdentityService implements ConsoleIdentityUseCase {
 
     private EffectivePermissions requireLogin(long userId) {
         long app = dao.applicationId(APPLICATION_CODE).orElseThrow(ApiException::unauthorized);
-        var permissions = authorization.effectivePermissions(userId, app);
+        EffectivePermissions permissions = authorization.effectivePermissions(userId, app);
         if (!permissions.loginAllowed()) throw ApiException.forbidden("未获授权登录 MelonHub");
         return permissions;
     }

@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.b_rbac_domain;
 
+import java.util.concurrent.ExecutorService;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.melonhub.rbac.CloudTestDatabaseGuard;
@@ -32,6 +34,7 @@ class R06_RoleMembersConcurrencyIntegrationTest {
     private static final String ACTOR = "race-test";
     @Autowired RbacUseCase r;
     @Autowired JdbcTemplate db;
+    @Autowired protected com.melonhub.rbac.security.integrity.RecordProtection domainKeys;
     @Autowired PlatformTransactionManager transactions;
 
     /**
@@ -43,7 +46,7 @@ class R06_RoleMembersConcurrencyIntegrationTest {
     @Test void aMemberWhoJoinsDuringAReplacementDoesNotDeadlockIt() throws Exception {
         String suffix = Credentials.token().substring(0, 12);
         long dept = -1, app = -1, stay = -1, late = -1;
-        var pool = Executors.newFixedThreadPool(3);
+        ExecutorService pool = Executors.newFixedThreadPool(3);
         try {
             dept = r.department(new Requests.Department("Race Dept", "race-d-" + suffix), null, ACTOR);
             app = ((Number) r.application(new Requests.Application("Race App", "race-a-" + suffix, ""), ACTOR).get("id")).longValue();
@@ -51,12 +54,13 @@ class R06_RoleMembersConcurrencyIntegrationTest {
             late = r.user(new Requests.User("Joins late", "race-late-" + suffix, "", List.of(dept)), null, ACTOR);
             long role = r.role(new Requests.Role("Race", "race", ""), null, dept, app, ACTOR);
             long d = dept, a = app, member = stay, joiner = late;
-            var joined = new CountDownLatch(1);
-            var commit = new CountDownLatch(1);
-            var tx = new TransactionTemplate(transactions);
+            CountDownLatch joined = new CountDownLatch(1);
+            CountDownLatch commit = new CountDownLatch(1);
+            TransactionTemplate tx = new TransactionTemplate(transactions);
             Future<?> joining = pool.submit(() -> tx.executeWithoutResult(status -> {
                 db.queryForObject("SELECT id FROM roles WHERE id=? FOR UPDATE", Long.class, role);
                 db.update("INSERT INTO user_roles(user_id,role_id,department_id,application_id) VALUES (?,?,?,?)", joiner, role, d, a);
+                com.melonhub.rbac.requirements.support.DomainGrantFixture.sign(db, domainKeys, joiner, role);
                 joined.countDown();
                 try { commit.await(30, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             }));

@@ -43,9 +43,9 @@ public final class GrantDuration {
             List<RoleExpiryOverride> overrides,
             Instant now
     ) {
-        var explicit = new HashMap<Long, Instant>();
+        HashMap<Long, Instant> explicit = new HashMap<Long, Instant>();
         if (overrides == null) return explicit;
-        for (var entry : overrides) {
+        for (RoleExpiryOverride entry : overrides) {
             if (!targetRoleIds.contains(entry.roleId())) {
                 throw DomainException.bad("只能为本次分配的角色设置到期时间");
             }
@@ -63,8 +63,8 @@ public final class GrantDuration {
     ) {
         Instant base = now.truncatedTo(ChronoUnit.SECONDS);
         Instant uniform = fromDays(expiresInDays, base);
-        var explicit = resolveExplicitMap(targetRoleIds, overrides, base);
-        var resolved = new LinkedHashMap<Long, Instant>();
+        Map<Long, Instant> explicit = resolveExplicitMap(targetRoleIds, overrides, base);
+        LinkedHashMap<Long, Instant> resolved = new LinkedHashMap<Long, Instant>();
         for (long roleId : targetRoleIds) {
             if (explicit.containsKey(roleId)) {
                 resolved.put(roleId, explicit.get(roleId));

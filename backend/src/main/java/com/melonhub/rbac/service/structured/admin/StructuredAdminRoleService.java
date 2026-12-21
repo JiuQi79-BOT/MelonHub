@@ -1,12 +1,14 @@
 package com.melonhub.rbac.service.structured.admin;
 
+import com.melonhub.rbac.dao.AdminRoleDao.RoleRow;
+
 import com.melonhub.rbac.service.port.admin.AdminRoleUseCase;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.melonhub.rbac.dao.AdminRoleDao;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
 import java.util.ArrayList;
@@ -34,16 +36,16 @@ public class StructuredAdminRoleService implements AdminRoleUseCase {
     public List<Map<String,Object>> roles() { return dao.roles(); }
 
     @Transactional public void create(Requests.AdminRoleCreate input, AdminPrincipal actor) {
-        var functions = functions(input.functions(), actor);
+        Set<String> functions = functions(input.functions(), actor);
         if (dao.exists(input.code())) throw ApiException.conflict("角色编码已存在");
         dao.create(input.code(), input.name().strip(), text(input.description()), functions);
         rbac.audit(actor.actor(), "ADMIN_ROLE_CREATED", input.code(), null, null, "功能 " + String.join(", ", functions));
     }
 
     @Transactional public void update(String code, Requests.AdminRoleUpdate input, AdminPrincipal actor) {
-        var role = dao.role(code).orElseThrow(() -> ApiException.missing("管理员角色不存在"));
+        RoleRow role = dao.role(code).orElseThrow(() -> ApiException.missing("管理员角色不存在"));
         if (role.builtin()) throw ApiException.bad("内置角色不能修改");
-        var functions = functions(input.functions(), actor);
+        Set<String> functions = functions(input.functions(), actor);
         // Accounts using the role must still fit below their parents, and their children below them.
         accounts.lockTree();
         accounts.requireConsistentWithRole(code, functions);
@@ -52,7 +54,7 @@ public class StructuredAdminRoleService implements AdminRoleUseCase {
     }
 
     @Transactional public void delete(String code, AdminPrincipal actor) {
-        var role = dao.role(code).orElseThrow(() -> ApiException.missing("管理员角色不存在"));
+        RoleRow role = dao.role(code).orElseThrow(() -> ApiException.missing("管理员角色不存在"));
         if (role.builtin()) throw ApiException.bad("内置角色不能删除");
         long accounts = dao.accounts(code);
         if (accounts > 0) throw ApiException.conflict("仍有 " + accounts + " 个管理员账号使用该角色，请先为这些账号更换角色");
@@ -61,7 +63,7 @@ public class StructuredAdminRoleService implements AdminRoleUseCase {
     }
 
     private static Set<String> functions(List<String> codes, AdminPrincipal actor) {
-        var result = new TreeSet<String>();
+        TreeSet<String> result = new TreeSet<String>();
         for (String code : codes) {
             AdminFunction function = AdminFunction.of(code);
             if (function == null) throw ApiException.bad("未知的管理功能: " + code);
@@ -72,11 +74,11 @@ public class StructuredAdminRoleService implements AdminRoleUseCase {
         return result;
     }
     private static String difference(Set<String> before, Set<String> after) {
-        var added = new TreeSet<>(after);
+        TreeSet<String> added = new TreeSet<>(after);
         added.removeAll(before);
-        var removed = new TreeSet<>(before);
+        TreeSet<String> removed = new TreeSet<>(before);
         removed.removeAll(after);
-        var parts = new ArrayList<String>();
+        ArrayList<String> parts = new ArrayList<String>();
         if (!added.isEmpty()) parts.add("新增功能 " + String.join(", ", added));
         if (!removed.isEmpty()) parts.add("移除功能 " + String.join(", ", removed));
         return String.join("；", parts);

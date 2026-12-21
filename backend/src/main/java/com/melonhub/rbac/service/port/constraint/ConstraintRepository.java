@@ -12,4 +12,8 @@ public interface ConstraintRepository {
     Set<Long> permissions(long role);
 
     boolean matches(long user, long role, String grantId);
+
+    /** 应用审查同时保留全局关系与应用内投影，避免对每个主体反复查询。 */
+    record Sample(ConstraintScope scope, boolean domain, ConstraintContext complete, ConstraintContext inApplication) {}
+    List<Sample> samples(long applicationId);
 }

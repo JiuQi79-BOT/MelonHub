@@ -14,11 +14,13 @@ import org.springframework.stereotype.Component;
 public class KeyRotation {
     private final DataSource source;
     private final V38__ProtectRecords migration;
+    private final V40__ProtectDomainRelations domain;
     private final TaskExecutor executor;
 
-    public KeyRotation(DataSource source, V38__ProtectRecords migration,
+    public KeyRotation(DataSource source, V38__ProtectRecords migration, V40__ProtectDomainRelations domain,
                        @org.springframework.beans.factory.annotation.Qualifier("applicationTaskExecutor") TaskExecutor executor) {
         this.source = source;
+        this.domain = domain;
         this.migration = migration;
         this.executor = executor;
     }
@@ -30,6 +32,7 @@ public class KeyRotation {
                 connection.setAutoCommit(false);
                 try {
                     migration.run(connection, false);
+                    domain.run(connection, false);
                     connection.commit();
                 } catch (Exception failure) {
                     connection.rollback();

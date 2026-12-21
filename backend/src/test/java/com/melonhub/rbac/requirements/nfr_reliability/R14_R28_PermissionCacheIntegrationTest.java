@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
+import java.util.Map;
+
 import com.melonhub.rbac.service.structured.cache.StructuredReads;
 import com.melonhub.rbac.cache.EpochCacheManager;
 
@@ -13,7 +15,7 @@ import com.melonhub.rbac.dto.AuthorizationContracts.GrantInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.PermissionKind;
 import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
 import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
@@ -69,6 +71,7 @@ class R14_R28_PermissionCacheIntegrationTest {
     @Autowired PermissionCache cache;
     @Autowired MeterRegistry metrics;
     @Autowired JdbcTemplate db;
+    @Autowired protected com.melonhub.rbac.security.integrity.RecordProtection domainKeys;
     @Autowired StringRedisTemplate redis;
     @Autowired AuthorizationDao authorizationDao;
     @Autowired IdentityDao identityDao;
@@ -86,7 +89,7 @@ class R14_R28_PermissionCacheIntegrationTest {
         external = "cache-" + suffix;
         d1 = r.department(new Requests.Department("Cache One", "c1-" + suffix), null, ACTOR);
         d2 = r.department(new Requests.Department("Cache Two", "c2-" + suffix), null, ACTOR);
-        var app = r.application(new Requests.Application("Cache App", "ca-" + suffix, ""), ACTOR);
+        Map<String, Object> app = r.application(new Requests.Application("Cache App", "ca-" + suffix, ""), ACTOR);
         a1 = ((Number) app.get("id")).longValue();
         key = (String) app.get("apiKey");
         u1 = r.user(new Requests.User("Cache User", external, "", List.of(d1, d2)), null, ACTOR);
@@ -119,20 +122,20 @@ class R14_R28_PermissionCacheIntegrationTest {
         long otherApp = ((Number) r.application(new Requests.Application("跨实例缓存",
                 "another-" + external, ""), ACTOR).get("id")).longValue();
         Long roleId = null;
-        var localMetrics = new SimpleMeterRegistry();
-        var unavailableRedis = new LettuceConnectionFactory(new RedisStandaloneConfiguration("127.0.0.1", 1),
+        SimpleMeterRegistry localMetrics = new SimpleMeterRegistry();
+        LettuceConnectionFactory unavailableRedis = new LettuceConnectionFactory(new RedisStandaloneConfiguration("127.0.0.1", 1),
                 LettuceClientConfiguration.builder().commandTimeout(Duration.ofMillis(200)).build());
         unavailableRedis.afterPropertiesSet();
         try {
-            var remoteCache = new PermissionCache(redis, localMetrics, true, cachePrefix);
-            var reader = new StructuredAuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, reads(remoteCache), webhooks, transactions);
-            var unreachableCache = new PermissionCache(new StringRedisTemplate(unavailableRedis), localMetrics, true, cachePrefix);
-            var fallbackReader = new StructuredAuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, reads(unreachableCache), webhooks, transactions);
-            var root = new PermissionInput(null, "login", "登录", PermissionKind.LOGIN, null, 0, true);
+            PermissionCache remoteCache = new PermissionCache(redis, localMetrics, true, cachePrefix);
+            StructuredAuthorizationService reader = new StructuredAuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, reads(remoteCache), webhooks, transactions);
+            PermissionCache unreachableCache = new PermissionCache(new StringRedisTemplate(unavailableRedis), localMetrics, true, cachePrefix);
+            StructuredAuthorizationService fallbackReader = new StructuredAuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, reads(unreachableCache), webhooks, transactions);
+            PermissionInput root = new PermissionInput(null, "login", "登录", PermissionKind.LOGIN, null, 0, true);
             long p1 = authorization.savePermission(a1, null, root, ACTOR).id();
             long p2 = authorization.savePermission(otherApp, null, root, ACTOR).id();
             String code = "role-" + external;
-            var enabled = new RoleInput(code, "跨应用缓存角色", "", true, Set.of(), Set.of(p1, p2));
+            RoleInput enabled = new RoleInput(code, "跨应用缓存角色", "", true, Set.of(), Set.of(p1, p2));
             roleId = authorization.saveRole(null, enabled, ACTOR).id();
             authorization.grant(u1, roleId, new GrantInput(null), ACTOR);
 
@@ -187,12 +190,12 @@ class R14_R28_PermissionCacheIntegrationTest {
 
     @DisplayName("R28 修改全局角色使所有受影响应用进入新缓存代")
     @Test void updatingGlobalRoleInvalidatesBothApplicationGenerations() {
-        var second = r.application(new Requests.Application("Second Cache App", "second-" + external, ""), ACTOR);
+        Map<String, Object> second = r.application(new Requests.Application("Second Cache App", "second-" + external, ""), ACTOR);
         long secondApp = ((Number) second.get("id")).longValue();
         String secondKey = (String) second.get("apiKey");
         Long roleId = null;
         try {
-            var login = new PermissionInput(null, "login", "登录", PermissionKind.LOGIN, null, 0, true);
+            PermissionInput login = new PermissionInput(null, "login", "登录", PermissionKind.LOGIN, null, 0, true);
             long firstPermission = authorization.savePermission(a1, null, login, ACTOR).id();
             long secondPermission = authorization.savePermission(secondApp, null, login, ACTOR).id();
             String code = "global-" + external;
@@ -241,6 +244,7 @@ class R14_R28_PermissionCacheIntegrationTest {
     @Test void lapsedAssignmentEndsCachedDecisionsOnTimeAndIsAnnounced() throws Exception {
         webhooks.create(a1, new Requests.Webhook("expiry", "http://127.0.0.1:1/hook", null, List.of("user.roles.expired"), true), ACTOR);
         db.update("UPDATE user_roles SET expires_at=TIMESTAMPADD(SECOND,3,CURRENT_TIMESTAMP) WHERE user_id=? AND role_id=?", u1, r2);
+        com.melonhub.rbac.requirements.support.DomainGrantFixture.sign(db, domainKeys, u1, r2);
         Instant lapse = db.queryForObject("SELECT expires_at FROM user_roles WHERE user_id=? AND role_id=?", Timestamp.class, u1, r2).toInstant();
         String token = issue(d1);
         double hits = count("context", "hit");
@@ -267,6 +271,7 @@ class R14_R28_PermissionCacheIntegrationTest {
         r.roleParents(r2, d1, a1, List.of(r1), ACTOR);
         r.userRoles(u1, d1, a1, List.of(r2), ACTOR);
         db.update("UPDATE user_roles SET expires_at=TIMESTAMPADD(SECOND,10,CURRENT_TIMESTAMP) WHERE user_id=? AND role_id=?", u1, r2);
+        com.melonhub.rbac.requirements.support.DomainGrantFixture.sign(db, domainKeys, u1, r2);
         Instant lapse = db.queryForObject("SELECT expires_at FROM user_roles WHERE user_id=? AND role_id=?", Timestamp.class, u1, r2).toInstant();
         String token = issue(d1);
 

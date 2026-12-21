@@ -1,6 +1,8 @@
 # MelonHub Docker Swarm 部署
 
-验收环境运行在现有 Docker Swarm。MelonHub 前端入口为服务器的 `5174`，后端 HTTP 为 `18080`，Actuator 为 `18081`。Nginx 将 `/api/` 和 `/auth/` 转发到 `melonhub-backend:8080`，并使用 Docker 内置 DNS resolver 在运行时解析后端服务名，同时保留浏览器访问的主机和端口。正式后端使用 MySQL 业务库，MongoDB 仅作为独立运行日志库。
+验收环境运行在现有 Docker Swarm。MelonHub 前端入口为服务器的 `5174`，后端 HTTP 为 `18080`，Actuator 为 `18081`。外部和内网入口均由 MelonHub 的 Nginx 按路径分流。FullPower 的五条统一身份接口进入 Netty 8082，其他接口和直接访问 18080 的兼容调用进入 MVC 8080。MySQL 存业务，MongoDB 存运行日志，Redis 用于缓存和限流。
+
+> **现网升级注意**　2026-12-21 的切换保留了已有 Java 服务名 `melonhub_melonhub-backend`，内网别名改为 `melonhub-core`，两组代理都使用完整服务名作为上游。下列栈模板供全新部署，Java 服务键为 `melonhub-core`，使 Docker 自动生成的短名称避开课程入口。禁止直接将新模板覆盖旧栈，避免启动第二个写入方或误将请求发往旧版本。现网先按文末记录核对运行规格。
 
 ## 构建镜像
 
@@ -23,7 +25,7 @@ docker build -t "$FRONTEND_IMAGE" frontend
 
 服务器部署目录的私有 `.env` 保存 `BACKEND_IMAGE` 和 `FRONTEND_IMAGE` 以及运行配置。新建部署配置用 [env.example](env.example)，每次更新将实际发布的镜像写回私有配置。以 [stack.yml](stack.yml) 为模板重新生成解析后的清单，文件含凭据，保存在部署目录内。
 
-只更新前端时，在管理节点的部署目录保存新 `FRONTEND_IMAGE`，使用以下命令载入配置、刷新解析后的清单并更新该服务。服务器已配置经过同源 API 代理检查的健康探测。
+以标准镜像新建的栈中，更新前端镜像时同步刷新内网入口。先检查 docker service inspect 中的入口命令和 Config 挂载，下面的命令只适用于无额外启动覆盖的标准镜像。
 
 ```bash
 set -a
@@ -31,9 +33,10 @@ set -a
 set +a
 (umask 077 && docker stack config -c stack.yml > stack-resolved.yml)
 docker service update --no-resolve-image --image "$FRONTEND_IMAGE" melonhub_melonhub-frontend
+docker service update --no-resolve-image --image "$FRONTEND_IMAGE" melonhub_identity-edge
 ```
 
-首次部署或获准更新整个 MelonHub Stack 时，在管理节点的部署目录执行以下命令。现有环境使用共享的 `javaee-proxy` 网络。
+全新部署时，在管理节点的部署目录执行以下命令。现有环境使用共享的 `javaee-proxy` 网络。
 
 ```bash
 set -a
@@ -48,12 +51,12 @@ docker stack deploy --resolve-image never -c stack.yml melonhub
 
 正式业务数据只连接 `CLOUD_DB_*` 指定的 MySQL schema。MongoDB 日志库使用独立的 `MELONHUB_LOG_MONGODB_URI`，数据库名为 `melonhub_log`，与业务库凭据和网络隔离。
 
-1. 先在独立副本确认 MySQL 已应用 V1–V36，并核对用户、角色、授权、应用和 API 目录数量。
+1. 以 V36 为起点时，先在独立副本确认 MySQL 已应用 V1–V36，通过 V37、V38 演练，并核对用户、角色、授权、应用和 API 目录数量。
 2. 通过 `MELONHUB_LOG_MONGODB_ENABLED=true` 和独立 Secret 配置日志 MongoDB。日志库不可用时，业务请求仍应成功，日志只降级到应用日志。
 3. 部署后核对 `/api/health` 返回 `storage=mysql`、`database=UP`，再用控制台和课程入口复验登录、授权、撤权和审计。
 4. Redis 只作为 MySQL 权限缓存与限流计数。停止 Redis 后权限判定必须继续走 MySQL，健康接口显示 `cache=DOWN`，恢复后自动回到缓存。
 
-正式配置在 `/root/melonhub-deploy`。Course1 内存紧张时，当前部署通过私有配置中的 `MELONHUB_JAVA_TOOL_OPTIONS` 为 MelonHub 后端设置 `-Xms48m -Xmx192m -XX:ActiveProcessorCount=2`。按服务依次更新，等待当前服务健康检查通过后再更新下一项。
+配置文件和备份仅限部署账户读取。MySQL、Redis 和日志库名称须在相应网络解析。FullPower 的数据库主机使用不带下划线的 DNS 别名，验收环境用 `mysql`，与 `lab_mysql` 指向相同的 Swarm VIP。实测驱动将 `lab_mysql:3306` 整段作为 DNS 名会失败。不要把固定的 VIP 写入配置。
 
 ## 发布验证
 
@@ -64,9 +67,9 @@ curl -fsSi http://127.0.0.1:5174/api/health
 curl -sSi -H 'Origin: http://127.0.0.1:5174' -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:5174/api/auth/login
 ```
 
-验收时核对 MelonHub 和课程系统的四个前后端服务均为 `1/1`。前端代理的健康请求应返回 JSON 和 `X-Request-Id`，带同源 `Origin` 的空登录请求应返回 `400` 和 JSON。再通过控制台实际登录并打开用户列表。当前四服务镜像和验证结果见 [验证记录](../doc/验证记录.md)。
+核对 MelonHub 后端、Redis 和日志库各 1 个副本，外部和内网入口默认各 2 个副本。每组入口分散到不同工作节点，滚动时需留一个可用工作节点。只有一个工作节点的开发环境将两个入口副本数分别设为 1 并预留滚动容量。前端代理的健康请求应返回 JSON 和 `X-Request-Id`，带同源 `Origin` 的空登录请求应返回 `400` 和 JSON。再通过控制台实际登录并打开用户列表。当前四服务镜像和验证结果见 [验证记录](../doc/验证记录.md)。
 
-课程后端的统一身份地址指向服务器 `18080`。课程页面通过 `18090` 的同源代理访问菜单权限和部门查询。登录与配置核对见 [统一身份联调](../doc/统一身份联调.md)。
+课程后端沿用 `http://melonhub-backend:8080`，该别名在 javaee-proxy 由 MelonHub 的 identity-edge 独占。课程页面通过 `18090` 的同源代理访问菜单权限和部门查询。登录与配置核对见 [统一身份联调](../doc/统一身份联调.md)。
 
 ### 统一控制台切换
 
@@ -116,3 +119,16 @@ docker service logs --since 2m --timestamps -f melonhub_melonhub-backend
 ## V37、V38 安全迁移
 
 先停旧写入方并备份 MySQL，在同版本副本用单副本演练。V37 扩容，V38 由 Spring 注入 Flyway 的 Java 迁移分批加密签名。验证前后表计数、用户密文和角色签名，清空本应用旧缓存或切换前缀，再放流。旧程序无法读密文，回滚必须恢复对应备份与密钥。密钥由 configtree 读取，AES 和 HMAC 必须分开，禁止提交实际值。轮换时先配置新版本、新密钥与上一版三项配置，单副本启用 MELONHUB_ROTATE_KEYS，异步任务先验旧签名再轮换。核对全部签名版本和计数后关闭任务并卸载旧 Secret。多副本不可混跑不同当前版本。
+
+## 现网 V38 发布与恢复
+
+- 管理节点的受限目录 `/root/melonhub-deploy/rbac2-release-20261221` 保存停写时的 `stopwrite.sql.gz`、`freeze-counts.json`、切换前规格和 `live-*.json`。按 Secret 引用独立保管密钥。库快照和服务规格都含敏感内容，禁止上传至 Git。
+- 本次复用工作节点上的后端镜像及原依赖，采用 JDK 17 编译的类文件，通过 `mh-r2-trial2-*` Config 分块挂载经演练的应用包，启动脚本在临时目录合并并核对 SHA-256。两个 Nginx 入口共用 `mh-r2-web-21` 和 `mh-r2-web-21-start`，校验包后解压并验证配置。运行中不能删除这些 Config。切回标准不可变镜像时，在副本验证等价后，须同时替换镜像、清除旧 EntryPoint、Args 覆盖和对应 Config 挂载。
+- 前端 `/healthz` 只验证 Nginx，外部检查 `/api/health` 另看 database、cache 和 model。现网 Java 探针检查数据库，间隔 12 秒，连续 6 次失败才重启。新栈采用 Actuator liveness。三项应用服务退出都会延迟再试，不设置尝试次数上限。跨版本迁移先停写，健康失败暂停更新，禁止自动回到读不懂密文的程序。
+- V38 同库的入口故障先恢复上一次可用的代理规格，可以暂时将两组入口的 MELONHUB_BACKEND_STRATEGY 调到 structured 走 8080。Java 仍使用 FullPower。恢复后用真实会话检查三种身份，核对 ReactiveIdentityHandler、Redis 和 MySQL。
+- 必须退回 V36 时，先隔离入口与全部写入，保存故障库和切换后新增记录，在独立库验证停写备份与原版本。评估增量补录和数据损失，再恢复匹配的库、密钥和服务规格，切换缓存前缀。禁止单独回滚二进制或覆盖未经保存的新数据。
+- 仍有单个 Java 副本、共享 MySQL、单节点 Redis 和节点资源瓶颈。入口冗余不覆盖这些故障。排障时按同一时间窗比对外网、入口、Java、数据库以及节点内存压力，避免在管理节点再启动副本数据库。
+
+### 复查间歇中断
+
+从用户网络运行 `python scripts/probe-melonhub.py http://服务器地址:5174 --count 60`。同一时间在管理节点使用同一脚本检查 `http://127.0.0.1:5174`。输出仅含 UTC 时间、路径、状态和毫秒数。退出码 0 为全部正常，1 表示仅缓存降级或关闭，2 表示入口或业务未就绪。只有外网异常时优先核对网络路径，两端的 /healthz 都成功而 /api/health 失败时检查 Java 日志与数据库。记录单次故障时保留时间与请求编号，避免记录登录正文和令牌。

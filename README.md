@@ -1,10 +1,14 @@
 # MelonHub 统一权限平台
 
-企业内部统一权限服务，为 20 多个业务软件提供角色、权限配置和在线授权判断。按 **部门 × 软件** 隔离，以 RBAC1 角色层级为核心：用户通过角色获得权限，角色可继承同域父角色的权限，禁止循环继承和跨域继承。
+企业内部统一权限服务，为 20 多个业务软件提供角色、权限配置和在线授权判断。按 **部门 × 软件** 隔离，支持 RBAC2 的基数、互斥、共现约束以及角色层级。用户通过角色获得权限，角色可继承同域父角色的权限，禁止循环继承和跨域继承。
 
 后端使用 Spring Boot 3.5，业务数据使用 MySQL、Spring Data JPA 和 Flyway，Redis 可作为权限缓存。MongoDB 仅用于独立的运行日志存储。前端使用 Vue 3、TypeScript 和 Ant Design Vue 4，业务侧提供 Java SDK。
 
 验收使用服务器上的 Docker Swarm。浏览器访问服务器 `5174` 即可使用 MelonHub，服务器后端和数据库负责处理请求。当前部署版本、端口与核验方法见 [Docker Swarm 部署](deploy/README.md) 和 [验证记录](doc/验证记录.md)。
+
+选择 `MELONHUB_BACKEND_STRATEGY=structured|ddd|fullpower` 启动其中一套后端。三套均使用 Spring Security BCrypt、AES-GCM 姓名与电话保护、HMAC-SHA256 签名、MongoDB 日志和 Redis 读缓存。FullPower 另用 WebFlux 和 R2DBC 提供五条高频身份接口。入口与后端的策略值需要一致。
+
+**从旧库升级**请先阅读[安全迁移与恢复](deploy/README.md)。在副本演练并做好停写备份，准备稳定的 AES、HMAC 密钥后再执行 V37 和 V38。旧程序无法直接读取新密文。
 
 ## 主要能力
 
@@ -37,7 +41,7 @@
 - [MongoDB 员工数据导入](doc/MongoDB员工数据导入.md)
 - [双系统操作手册](doc/双系统操作手册.md)
 - [后端 UML 与代码导读](doc/后端UML与代码导读.md)
-- [结构化设计与 DDD 设计的区别与联系](doc/结构化设计与DDD设计的区别与联系.md)
+- [结构化、DDD、满血模型和函数式设计比较](doc/结构化设计与DDD设计的区别与联系.md)
 - [课程权限接入核对](doc/课程权限接入核对.md)：老师课程系统实际运行镜像、身份客户端及操作权限调用边界。
 
 ## 本机开发
@@ -86,7 +90,7 @@ Invoke-RestMethod http://127.0.0.1:8080/api/health
 | 路径 | 职责 |
 | --- | --- |
 | `backend/.../controller` | HTTP 路由：控制台、授权治理、管理员账号、登录与健康、业务 API |
-| `backend/.../service` | RBAC1 角色层级、事务、上下文与校验、认证与两步验证、授权治理、Webhook、审计哈希链、定时清理 |
+| `backend/.../service` | RBAC2 约束、角色层级、事务、上下文与校验、认证与两步验证、授权治理、Webhook、审计哈希链、定时清理 |
 | `backend/.../dao`、`entity`、`repository` | JPA 实体、查询、持久化与数据库锁 |
 | `backend/.../cache` | Redis 权限缓存与失效协议 |
 | `backend/.../security` | 统一鉴权、全局与实例内限流、TOTP、管理员权限、凭据生成与哈希 |

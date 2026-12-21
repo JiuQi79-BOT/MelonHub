@@ -15,14 +15,14 @@ import org.springframework.data.redis.core.script.RedisScript;
 class R29_GlobalRateLimiterUnitTest {
     @DisplayName("R29 Redis 限流故障后 5 秒熔断退回本地令牌桶不逐请求重试")
     @Test void redisFailureFallsBackToTheLocalBucketWithoutRetryingRedisOnEveryRequest() {
-        var calls = new AtomicInteger();
-        var redis = new StringRedisTemplate() {
+        AtomicInteger calls = new AtomicInteger();
+        StringRedisTemplate redis = new StringRedisTemplate() {
             @Override public <T> T execute(RedisScript<T> script, List<String> keys, Object... args) {
                 calls.incrementAndGet();
                 throw new RedisConnectionFailureException("down");
             }
         };
-        var limiter = new GlobalRateLimiter(redis, true, true, "rl-test:");
+        GlobalRateLimiter limiter = new GlobalRateLimiter(redis, true, true, "rl-test:");
         assertThat(limiter.tryAcquire("login", "10.0.0.1", 2, 60)).isTrue();
         assertThat(limiter.tryAcquire("login", "10.0.0.1", 2, 60)).isTrue();
         assertThat(limiter.tryAcquire("login", "10.0.0.1", 2, 60)).isFalse();

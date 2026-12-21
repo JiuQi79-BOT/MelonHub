@@ -15,7 +15,7 @@ public final class SystemStatusReport {
 
     public static Map<String, Object> degraded(String version, long uptimeSeconds, String javaVersion,
                                                String cacheHealth, long databaseLatencyMs) {
-        var result = base(version, uptimeSeconds, javaVersion, cacheHealth, "DOWN", databaseLatencyMs);
+        Map<String, Object> result = base(version, uptimeSeconds, javaVersion, cacheHealth, "DOWN", databaseLatencyMs);
         for (String key : DATABASE_DETAILS) result.put(key, null);
         return result;
     }
@@ -24,7 +24,7 @@ public final class SystemStatusReport {
                                               String cacheHealth, long databaseLatencyMs,
                                               Map<String, Object> counts, long pendingRequests, long openReviews,
                                               long webhookBacklog, long expiringIn7Days, Map<String, Object> auditState) {
-        var result = base(version, uptimeSeconds, javaVersion, cacheHealth, "UP", databaseLatencyMs);
+        Map<String, Object> result = base(version, uptimeSeconds, javaVersion, cacheHealth, "UP", databaseLatencyMs);
         result.put("counts", counts);
         result.put("pendingRequests", pendingRequests);
         result.put("openReviews", openReviews);
@@ -36,7 +36,7 @@ public final class SystemStatusReport {
 
     private static Map<String, Object> base(String version, long uptimeSeconds, String javaVersion,
                                             String cacheHealth, String database, long latencyMs) {
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("version", version);
         result.put("uptimeSeconds", uptimeSeconds);
         result.put("javaVersion", javaVersion);

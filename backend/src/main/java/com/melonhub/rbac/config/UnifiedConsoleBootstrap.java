@@ -1,5 +1,8 @@
 package com.melonhub.rbac.config;
 
+import com.melonhub.rbac.security.AdminPrincipal;
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore.CredentialRow;
+
 import com.melonhub.rbac.dao.AuthorizationStore;
 import com.melonhub.rbac.dao.AuthDao;
 import com.melonhub.rbac.service.port.identity.IdentitySessionStore;
@@ -8,7 +11,7 @@ import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind;
 import com.melonhub.rbac.dto.AuthorizationContracts.GrantInput;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;
@@ -69,7 +72,7 @@ public class UnifiedConsoleBootstrap implements ApplicationRunner {
                 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new IllegalStateException("Unified console bootstrap requires a valid administrator username and a password of at least 12 characters and at most 72 UTF-8 bytes");
         }
-        var credential = identities.credential(username).orElse(null);
+        CredentialRow credential = identities.credential(username).orElse(null);
         long userId;
         if (credential != null) {
             userId = credential.userId();
@@ -83,9 +86,9 @@ public class UnifiedConsoleBootstrap implements ApplicationRunner {
         authorizationDao.lockConfiguration();
         long console = authorizationDao.applicationId(ConsoleIdentityUseCase.APPLICATION_CODE)
                 .orElseThrow(() -> ApiException.missing("MelonHub 控制台应用未登记"));
-        var role = authorization.roles().stream().filter(candidate -> ROLE_CODE.equals(candidate.code())).findFirst()
+        com.melonhub.rbac.dto.AuthorizationContracts.Role role = authorization.roles().stream().filter(candidate -> ROLE_CODE.equals(candidate.code())).findFirst()
                 .orElseThrow(() -> ApiException.missing("平台超级管理员角色未安装"));
-        var consolePermissionIds = authorization.permissions(console).stream().map(permission -> permission.id())
+        Set<Long> consolePermissionIds = authorization.permissions(console).stream().map(permission -> permission.id())
                 .collect(Collectors.toSet());
         if (!role.enabled() || !role.parentIds().isEmpty() || !consolePermissionIds.containsAll(role.permissionIds())) {
             throw new IllegalStateException("Unified console administrator seed must be enabled and limited to the console");
@@ -99,9 +102,9 @@ public class UnifiedConsoleBootstrap implements ApplicationRunner {
         if (!authorization.effectivePermissions(userId, console).loginAllowed()) {
             throw new IllegalStateException("Unified console administrator initialization did not grant console login");
         }
-        var session = consoleIdentity.login(username, password, null);
+        com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.Session session = consoleIdentity.login(username, password, null);
         String bearer = "Bearer " + session.accessToken();
-        var operator = consoleIdentity.operator(bearer);
+        AdminPrincipal operator = consoleIdentity.operator(bearer);
         if (!operator.allDepartments() || !operator.allApplications()
                 || !operator.functions().containsAll(List.of(AdminFunction.values()))) {
             throw new IllegalStateException("Unified console administrator permissions or scope verification failed");

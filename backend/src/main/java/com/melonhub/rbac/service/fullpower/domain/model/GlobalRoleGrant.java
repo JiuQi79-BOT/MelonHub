@@ -1,5 +1,7 @@
 package com.melonhub.rbac.service.fullpower.domain.model;
 
+import com.melonhub.rbac.service.fullpower.domain.repository.AuthorizationStore;
+
 import java.time.Instant;
 import java.util.UUID;
 
@@ -15,9 +17,19 @@ public final class GlobalRoleGrant {
 
     private String signature;
 
-    protected GlobalRoleGrant() {}
+    @lombok.Getter(lombok.AccessLevel.NONE)
+    private final AuthorizationStore repository;
 
-    public GlobalRoleGrant(long userId, long roleId) {
+    public static GlobalRoleGrant create(AuthorizationStore repository, long userId, long roleId) {
+        return new GlobalRoleGrant(repository, userId, roleId);
+    }
+
+    /** 领域对象负责选择创建或更新，复用调用方事务。 */
+    public void save() { repository.save(this, id == null); }
+    public void delete() { repository.delete(this); }
+
+    private GlobalRoleGrant(AuthorizationStore repository, long userId, long roleId) {
+        this.repository = java.util.Objects.requireNonNull(repository);
         this.userId = userId;
         this.roleId = roleId;
     }

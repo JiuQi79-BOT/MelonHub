@@ -1,5 +1,10 @@
 package com.melonhub.rbac.service.structured.audit;
 
+import com.melonhub.rbac.dao.AuditDao.Link;
+import com.melonhub.rbac.dao.AuditDao.SealRow;
+import java.util.List;
+import java.util.Optional;
+
 import com.melonhub.rbac.service.port.audit.AuditSealUseCase;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.melonhub.rbac.dao.AuditDao;
@@ -64,12 +69,12 @@ public class StructuredAuditSealService implements AuditSealUseCase {
     }
 
     private int sealBatch() {
-        var seal = dao.lockSeal();
-        var rows = dao.unsealed(BATCH);
+        SealRow seal = dao.lockSeal();
+        List<Map<String, Object>> rows = dao.unsealed(BATCH);
         String previous = seal.lastHash();
         long seq = seal.lastSeq(), lastId = seal.lastId();
         int sealed = 0;
-        for (var row : rows) {
+        for (Map<String, Object> row : rows) {
             long id = ((Number) row.get("id")).longValue();
             String hash = AuditDao.chainHash(previous, seq + 1, row, seal.v2FromSeq(), seal.identityAuditFromSeq());
             // A row deleted after it was read must not leave a link to nothing.
@@ -89,9 +94,9 @@ public class StructuredAuditSealService implements AuditSealUseCase {
      */
     public int purge(int days) {
         return transactions.execute(status -> {
-            var seal = dao.lockSeal();
+            SealRow seal = dao.lockSeal();
             long below = dao.firstSeqSince(days).map(seq -> Math.min(seq, seal.lastSeq())).orElse(seal.lastSeq());
-            var end = dao.prefixEnd(below, PURGE_BATCH);
+            Optional<Link> end = dao.prefixEnd(below, PURGE_BATCH);
             if (end.isEmpty()) return 0;
             int removed = dao.deleteThrough(end.get().seq());
             dao.updateAnchor(end.get());
@@ -110,14 +115,14 @@ public class StructuredAuditSealService implements AuditSealUseCase {
     }
 
     private Map<String,Object> walk(long start, int limit) {
-        var seal = dao.seal();
-        var rows = dao.sealedFrom(start, seal.lastSeq(), limit);
-        var before = start > 0 ? dao.linkBefore(start) : java.util.Optional.<AuditDao.Link>empty();
+        SealRow seal = dao.seal();
+        List<Map<String, Object>> rows = dao.sealedFrom(start, seal.lastSeq(), limit);
+        Optional<Link> before = start > 0 ? dao.linkBefore(start) : java.util.Optional.<AuditDao.Link>empty();
         String expected = before.map(AuditDao.Link::hash).orElse(seal.anchorHash());
         long seen = before.map(AuditDao.Link::seq).orElse(seal.anchorSeq());
         long checked = 0, firstId = -1, lastId = -1, firstSeq = -1, brokenAt = -1, brokenSeq = -1;
         String problem = null;
-        for (var row : rows) {
+        for (Map<String, Object> row : rows) {
             long id = ((Number) row.get("id")).longValue(), seq = ((Number) row.get("seal_seq")).longValue();
             String previous = (String) row.get("prev_hash");
             if (!equals(previous, expected)) problem = "LINK_BROKEN";
@@ -132,7 +137,7 @@ public class StructuredAuditSealService implements AuditSealUseCase {
         }
         boolean complete = problem == null && (rows.size() < limit || seen >= seal.lastSeq());
         if (complete && (seen != seal.lastSeq() || !equals(expected, seal.lastHash()))) problem = "TAIL_MISSING";
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("ok", problem == null);
         result.put("problem", problem);
         result.put("checked", checked);

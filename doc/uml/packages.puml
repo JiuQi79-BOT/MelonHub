@@ -24,15 +24,24 @@ package "service.ddd.domain" as D {
 }
 package "service.ddd.infrastructure" as I {}
 package "service.fullpower.application" as FApp {}
-package "service.fullpower.domain" as FDom {}
+package "service.fullpower.domain" as FDom {
+  package "model" as FModel {}
+  package "collaboration" as FDeps {}
+  package "gateway" as FGateway {}
+  package "repository" as FRepo {}
+}
+FModel ..> FRepo
+FModel ..> FDeps
+FApp ..> FGateway
 package "service.fullpower.infrastructure" as FInf {}
+FInf ..> FGateway
 package "dao / cache / identity" as Shared {}
 package "logging" as Logging {
   class LayerLoggingAspect
   class MongoAuditLogAdapter
 }
 package "entity / repository（Spring Data）" as JPA {}
-package "dto / exception" as Boundary {}
+package "dto / service.port.error" as Boundary {}
 Entry ..> Port
 Entry ..> Boundary
 S ..> Port
@@ -42,7 +51,7 @@ A ..> D
 A ..> Boundary
 I ..> D
 I ..> Shared
-package "service.fullpower.domain.gateway" as Gateway {}
+package "service.port.identity.IdentityGateway" as Gateway {}
 package "security.integrity" as Protection {}
 package "config.ReactiveRoutes" as Netty {}
 package "Spring Data R2DBC" as R2 {}

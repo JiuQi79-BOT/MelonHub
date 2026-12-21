@@ -22,7 +22,7 @@ public final class AuditCanonicalizer {
 
     public static String canonicalV2(long sealSeq, long id, String actor, String action, String target,
                                      Long departmentId, Long applicationId, String detail, String sourceIp, Long epochSeconds) {
-        var text = new StringBuilder("v2");
+        StringBuilder text = new StringBuilder("v2");
         for (Object field : new Object[] { sealSeq, id, actor, action, target, departmentId,
                 applicationId, detail, sourceIp, epochSeconds }) {
             if (field == null) {
@@ -40,7 +40,7 @@ public final class AuditCanonicalizer {
                                      Long departmentId, Long applicationId, String detail, String sourceIp,
                                      Long epochSeconds, String requestId, String identityType,
                                      String identityObjectType, String identityObjectId) {
-        var text = new StringBuilder("v3");
+        StringBuilder text = new StringBuilder("v3");
         for (Object field : new Object[] { sealSeq, id, actor, action, target, departmentId, applicationId,
                 detail, sourceIp, epochSeconds, requestId, identityType, identityObjectType, identityObjectId }) {
             if (field == null) {

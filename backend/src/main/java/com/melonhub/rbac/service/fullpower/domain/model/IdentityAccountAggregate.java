@@ -48,7 +48,7 @@ public final class IdentityAccountAggregate {
     }
 
     public Map<String, Object> profileView() {
-        var response = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> response = new LinkedHashMap<String, Object>();
         response.put("subject", user.externalId());
         response.put("roles", CoursePermissionCatalog.normalizeRoles(rawRoles));
         response.put("permissions", permissions);
@@ -79,7 +79,7 @@ public final class IdentityAccountAggregate {
     }
 
     public static Map<String, Object> projectCourseAuditEvent(CourseAuditRecord event, Map<Long, List<String>> actorRolesByUserId) {
-        var actor = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> actor = new LinkedHashMap<String, Object>();
         actor.put("id", event.actorId());
         actor.put("name", event.actorId() == null ? event.actorNo() : event.actorName());
         actor.put("roles", event.actorId() == null ? List.of() : actorRolesByUserId.getOrDefault(event.actorId(), List.of()));

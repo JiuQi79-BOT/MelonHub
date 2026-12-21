@@ -1,5 +1,8 @@
 package com.melonhub.rbac.requirements.d_governance;
 
+import com.melonhub.rbac.dto.Requests.Webhook;
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.melonhub.rbac.dto.Requests;
@@ -20,10 +23,10 @@ class R15_WebhookDeliveryIntegrationTest extends GovernanceIntegrationSupport {
 
     @DisplayName("R15 Webhook 投递带 HMAC 签名且失败后按退避重排")
     @Test void webhookDeliveryIsSignedAndFailuresAreRescheduled() throws Exception {
-        var received = new CountDownLatch(1);
-        var signature = new AtomicReference<String>();
-        var body = new AtomicReference<String>();
-        var event = new AtomicReference<String>();
+        CountDownLatch received = new CountDownLatch(1);
+        AtomicReference<String> signature = new AtomicReference<String>();
+        AtomicReference<String> body = new AtomicReference<String>();
+        AtomicReference<String> event = new AtomicReference<String>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/hook", exchange -> {
             signature.set(exchange.getRequestHeaders().getFirst("MelonHub-Signature"));
@@ -55,7 +58,7 @@ class R15_WebhookDeliveryIntegrationTest extends GovernanceIntegrationSupport {
         webhooks.create(a1, new Requests.Webhook("不可用钩子", "http://127.0.0.1:1/hook", null, List.of("user.roles.changed"), true), ACTOR);
         r.userRoles(u1, d1, a1, List.of(r1), ACTOR);
         webhooks.deliverNow();
-        var row = db.queryForMap("SELECT status,attempts,last_error FROM webhook_deliveries ORDER BY id DESC LIMIT 1");
+        Map<String, Object> row = db.queryForMap("SELECT status,attempts,last_error FROM webhook_deliveries ORDER BY id DESC LIMIT 1");
         assertThat(row.get("status")).isEqualTo("PENDING");
         assertThat(((Number) row.get("attempts")).intValue()).isEqualTo(1);
         assertThat((String) row.get("last_error")).isNotBlank();
@@ -63,12 +66,12 @@ class R15_WebhookDeliveryIntegrationTest extends GovernanceIntegrationSupport {
 
     @DisplayName("R15 停用 Webhook 保留投递队列并在重启后继续发送")
     @Test void disabledWebhookKeepsItsQueueUntilEnabledAgain() {
-        var hook = new Requests.Webhook("停用钩子", "http://127.0.0.1:1/hook", null, List.of("user.roles.changed"), true);
+        Webhook hook = new Requests.Webhook("停用钩子", "http://127.0.0.1:1/hook", null, List.of("user.roles.changed"), true);
         long id = ((Number) webhooks.create(a1, hook, ACTOR).get("id")).longValue();
         r.userRoles(u1, d1, a1, List.of(r1, r2), ACTOR);
         webhooks.update(id, new Requests.Webhook(hook.name(), hook.url(), null, hook.events(), false), ACTOR);
         webhooks.deliverNow();
-        var queued = db.queryForMap("SELECT status,attempts FROM webhook_deliveries WHERE webhook_id=?", id);
+        Map<String, Object> queued = db.queryForMap("SELECT status,attempts FROM webhook_deliveries WHERE webhook_id=?", id);
         assertThat(queued.get("status")).isEqualTo("PENDING");
         assertThat(((Number) queued.get("attempts")).intValue()).isZero();
         webhooks.update(id, hook, ACTOR);

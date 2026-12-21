@@ -1,8 +1,8 @@
 package com.melonhub.rbac.service.fullpower.infrastructure;
 
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.integrity.RecordProtection;
-import com.melonhub.rbac.service.fullpower.domain.gateway.IdentityGateway;
+import com.melonhub.rbac.service.port.identity.IdentityGateway;
 import io.r2dbc.spi.Row;
 import java.time.Instant;
 import java.util.*;
@@ -111,18 +111,31 @@ public class R2dbcIdentityRepository implements IdentityGateway {
 
     private Mono<View> legacy(Account user, long app) {
         return sql("""
-                WITH RECURSIVE assigned(id,expiry) AS (
-                    SELECT r.id,CAST(UNIX_TIMESTAMP(u.expires_at)*1000000 AS SIGNED)
+                WITH RECURSIVE assigned(id,root,expiry) AS (
+                    SELECT r.id,r.id,CAST(UNIX_TIMESTAMP(u.expires_at)*1000000 AS SIGNED)
                     FROM user_roles u JOIN roles r ON r.id=u.role_id
                     WHERE u.user_id=:user AND u.application_id=:app AND r.enabled=1
                       AND (u.expires_at IS NULL OR u.expires_at>CURRENT_TIMESTAMP(6))
                     UNION DISTINCT
-                    SELECT i.parent_role_id,a.expiry FROM role_inheritances i JOIN assigned a ON a.id=i.child_role_id
+                    SELECT i.parent_role_id,a.root,a.expiry FROM role_inheritances i JOIN assigned a ON a.id=i.child_role_id
                 )
-                SELECT r.code role_code,p.code permission_code,a.expiry FROM assigned a JOIN roles r ON r.id=a.id AND r.enabled=1
+                SELECT r.code role_code,p.code permission_code,a.expiry,a.root,r.id role_id,
+                       u.department_id dept,u.granted_by,u.grant_id,u.signature grant_signature,
+                       CAST(UNIX_TIMESTAMP(u.granted_at)*1000000 AS SIGNED) granted,
+                       rp.permission_id,rp.department_id link_dept,rp.application_id link_app,rp.signature link_signature
+                FROM assigned a JOIN roles r ON r.id=a.id AND r.enabled=1
+                JOIN user_roles u ON u.role_id=a.root AND u.user_id=:user
                 LEFT JOIN role_permissions rp ON rp.role_id=r.id LEFT JOIN permissions p ON p.id=rp.permission_id
-                """).bind("user", user.id()).bind("app", app).map((r,m) -> new LegacyRole(r.get("role_code",String.class),
-                    r.get("permission_code",String.class), instant(r,"expiry"))).all().collectList().map(rows -> {
+                """).bind("user", user.id()).bind("app", app).map((r,m) -> {
+                    Instant expiry = instant(r, "expiry");
+                    security.verify(r.get("grant_signature", String.class), "domain-grant", user.id(),
+                            r.get("root", Long.class), r.get("dept", Long.class), app, expiry,
+                            r.get("granted_by", String.class), instant(r, "granted"), r.get("grant_id", String.class));
+                    Long permission = r.get("permission_id", Long.class);
+                    if (permission != null) security.verify(r.get("link_signature", String.class), "domain-permission",
+                            r.get("role_id", Long.class), permission, r.get("link_dept", Long.class), r.get("link_app", Long.class));
+                    return new LegacyRole(r.get("role_code", String.class), r.get("permission_code", String.class), expiry);
+                }).all().collectList().map(rows -> {
                     TreeSet<String> roles = new TreeSet<>(), codes = new TreeSet<>();
                     Instant expiry = user.expiry();
                     for (LegacyRole row : rows) {

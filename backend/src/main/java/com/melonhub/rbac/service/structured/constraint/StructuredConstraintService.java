@@ -2,7 +2,7 @@ package com.melonhub.rbac.service.structured.constraint;
 
 import com.melonhub.rbac.service.port.constraint.*;
 import com.melonhub.rbac.service.port.audit.AuditWriter;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 import java.util.function.Function;
@@ -57,7 +57,7 @@ public class StructuredConstraintService implements ConstraintUseCase {
         if (userId != null && roleId != null) throw ApiException.bad("请指定一类主体");
         if (userId == null && roleId == null) {
             if (applicationId == null) throw ApiException.bad("请选择主体或应用");
-            return new ConstraintResult(list().stream().filter(d -> app(d) == 0 || app(d) == applicationId).toList(), List.of());
+            return applicationStatus(applicationId);
         }
         long user = userId == null ? 0 : userId;
         long role = roleId == null ? 0 : roleId;
@@ -128,5 +128,32 @@ public class StructuredConstraintService implements ConstraintUseCase {
             }
         }
         removals.forEach((subject, roles) -> domainRoles(subject.user(), subject.dept(), application, List.of(), roles));
+    }
+
+    /** 每条生效规则按主体集合检查一次。仅返回数量，避免泄露关联主体的信息。 */
+    private ConstraintResult applicationStatus(long applicationId) {
+        List<ConstraintDefinition> rules = list().stream().filter(ConstraintDefinition::enabled)
+                .filter(d -> app(d) == 0 || app(d) == applicationId).toList();
+        if (rules.isEmpty()) return new ConstraintResult(rules, List.of());
+        List<ConstraintRepository.Sample> samples = repository.samples(applicationId);
+        List<ConstraintViolation> errors = new ArrayList<>();
+        for (ConstraintDefinition rule : rules) {
+            ConstraintChecker checker = checkers.stream().filter(c -> c.supports(rule.type())).findFirst().orElse(null);
+            if (checker == null || !checker.accepts(rule)) {
+                errors.add(new ConstraintViolation(rule.id(),"CONSTRAINT_INVALID","约束未注册或参数无效"));
+                continue;
+            }
+            boolean domain = "DOMAIN".equals(rule.params().get("kind"));
+            boolean user = rule.scope() == ConstraintScope.USER_ROLE;
+            long target = ((Number)rule.params().getOrDefault(user ? "userId" : "roleId", 0)).longValue();
+            List<ConstraintViolation> matches = samples.stream()
+                    .filter(s -> s.domain() == domain && s.scope() == rule.scope())
+                    .map(s -> app(rule) == 0 ? s.complete() : s.inApplication())
+                    .filter(c -> target == 0 || target == (user ? c.userId() : c.roleId()))
+                    .map(c -> checker.validate(rule,c)).flatMap(Optional::stream).toList();
+            if (!matches.isEmpty()) errors.add(new ConstraintViolation(rule.id(), matches.get(0).code(),
+                    matches.size() + " 组关系不满足要求，" + matches.get(0).message()));
+        }
+        return new ConstraintResult(rules, errors);
     }
 }

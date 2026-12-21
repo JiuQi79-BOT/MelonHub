@@ -1,4 +1,4 @@
-package com.melonhub.rbac.dao;
+package com.melonhub.rbac.service.port.common;
 
 import java.util.Collection;
 

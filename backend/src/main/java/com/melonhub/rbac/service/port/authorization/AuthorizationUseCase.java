@@ -9,7 +9,7 @@ import com.melonhub.rbac.dto.AuthorizationContracts.GlobalDecisionInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalGovernanceView;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalRequestInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalReviewInput;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import com.melonhub.rbac.dto.AuthorizationContracts.Permission;
 import com.melonhub.rbac.dto.AuthorizationContracts.PermissionInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.Role;

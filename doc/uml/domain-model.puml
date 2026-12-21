@@ -273,7 +273,7 @@ note bottom of StructuredConstraintRepository
   用户与角色 · users、global_role_grants
   角色与权限 · global_roles、global_role_permissions
   封签和约束 · role_permission_seals、rbac_constraints
-  隔离域 · user_roles、role_permissions
+  隔离域 · user_roles、role_permissions（逐行签名）
 end note
 class ConstraintContext <<record>>
 class ConstraintDefinition <<record>>
@@ -303,7 +303,7 @@ note bottom of DddConstraintRepository
   用户与角色 · users、global_role_grants
   角色与权限 · global_roles、global_role_permissions
   封签和约束 · role_permission_seals、rbac_constraints
-  隔离域 · user_roles、role_permissions
+  隔离域 · user_roles、role_permissions（逐行签名）
 end note
 class Rbac2DomainService {
   +check()
@@ -334,15 +334,17 @@ interface ConstraintUseCase
 interface ConstraintRepository
 interface ConstraintChecker
 class FullPowerConstraintService <<Service>>
+class ConstraintCatalogService <<Service>>
+FullPowerConstraintService --> ConstraintCatalogService
 class FullPowerConstraintRepository <<Adapter>>
 ConstraintUseCase <|.. FullPowerConstraintService
 FullPowerConstraintRepository ..|> ConstraintRepository
-FullPowerConstraintService --> ConstraintRepository
+ConstraintCatalogService --> ConstraintRepository
 note bottom of FullPowerConstraintRepository
   用户与角色 · users、global_role_grants
   角色与权限 · global_roles、global_role_permissions
   封签和约束 · role_permission_seals、rbac_constraints
-  隔离域 · user_roles、role_permissions
+  隔离域 · user_roles、role_permissions（逐行签名）
 end note
 class ConstraintDependencies <<record>> {
   +repository
@@ -354,9 +356,9 @@ class User {
 class Role {
   +checkConstraints()
 }
-FullPowerConstraintService ..> User
-FullPowerConstraintService ..> Role
-FullPowerConstraintService --> ConstraintDependencies
+ConstraintCatalogService ..> User
+ConstraintCatalogService ..> Role
+ConstraintCatalogService --> ConstraintDependencies
 User --> ConstraintDependencies
 Role --> ConstraintDependencies
 ConstraintDependencies --> ConstraintRepository

@@ -1,5 +1,7 @@
 package com.melonhub.rbac.entity;
 
+import com.melonhub.rbac.security.integrity.SignedRows;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.Column;
 import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
@@ -11,6 +13,7 @@ import jakarta.persistence.Table;
 
 /** A permission granted by a role. */
 @Entity
+@EntityListeners(SignedRows.class)
 @Table(name = "role_permissions")
 public class RolePermission {
     @EmbeddedId private RolePermissionId id;
@@ -18,6 +21,10 @@ public class RolePermission {
     @MapsId("permissionId") @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "permission_id") private Permission permission;
     @Column(name = "department_id") private Long departmentId;
     @Column(name = "application_id") private Long applicationId;
+
+    @Column(length = 128) private String signature;
+    public String getSignature() { return signature; }
+    public void setSignature(String value) { signature = value; }
 
     public RolePermission() {}
     public RolePermissionId getId() { return id; }

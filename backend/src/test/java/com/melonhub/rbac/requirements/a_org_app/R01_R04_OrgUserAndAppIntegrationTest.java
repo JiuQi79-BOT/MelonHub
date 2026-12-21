@@ -5,7 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.RbacIntegrationSupport;
 import java.util.List;
 import java.util.Map;
@@ -73,13 +73,13 @@ class R01_R04_OrgUserAndAppIntegrationTest extends RbacIntegrationSupport {
 
     @DisplayName("R2 用户列表支持分页、关键词及筛选检索")
     @Test void usersArePagedAndSearchable() {
-        var page = r.users(external, null, null, null, 1, 1);
+        Map<String, Object> page = r.users(external, null, null, null, 1, 1);
         assertThat(page.get("total")).isEqualTo(2L);
         assertThat((List<?>) page.get("items")).hasSize(1);
         assertThat(((Map<?, ?>) ((List<?>) page.get("items")).get(0)).get("departmentIds")).isEqualTo(List.of(d1, d2));
         assertThat(r.users(external, d2, null, null, 1, 20).get("total")).isEqualTo(1L);
         assertThat(r.users("%", null, null, null, 1, 20).get("total")).isEqualTo(0L);
-        var assignments = r.domainAssignments(d1, a1, external, 1, 20);
+        Map<String, Object> assignments = r.domainAssignments(d1, a1, external, 1, 20);
         assertThat(assignments.get("total")).isEqualTo(2L);
     }
 
@@ -112,7 +112,7 @@ class R01_R04_OrgUserAndAppIntegrationTest extends RbacIntegrationSupport {
 
     @DisplayName("R4 单软件支持多密钥独立有效期与吊销")
     @Test void applicationsCanHoldSeveralKeysWithExpiryAndRevocation() throws Exception {
-        var second = r.createKey(a1, new Requests.ApiKey("second", 30), "test");
+        Map<String, Object> second = r.createKey(a1, new Requests.ApiKey("second", 30), "test");
         String key = (String) second.get("apiKey");
         mvc.perform(get("/api/v1/departments").header("X-API-Key", key)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/departments").header("X-API-Key", key1)).andExpect(status().isOk());

@@ -1,5 +1,7 @@
 package com.melonhub.rbac.entity;
 
+import com.melonhub.rbac.security.integrity.SignedRows;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.Column;
 import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
@@ -14,6 +16,7 @@ import org.hibernate.type.SqlTypes;
 
 /** A role assigned to a user, optionally until expiresAt. grantId identifies this grant; it changes when the role is granted again. */
 @Entity
+@EntityListeners(SignedRows.class)
 @Table(name = "user_roles")
 public class UserRole {
     @EmbeddedId private UserRoleId id;
@@ -27,6 +30,10 @@ public class UserRole {
     private String grantedBy;
     private Instant grantedAt;
     @JdbcTypeCode(SqlTypes.CHAR) @Column(length = 36) private String grantId;
+
+    @Column(length = 128) private String signature;
+    public String getSignature() { return signature; }
+    public void setSignature(String value) { signature = value; }
 
     public UserRole() {}
     public UserRoleId getId() { return id; }

@@ -1,6 +1,6 @@
 package com.melonhub.rbac.security;
 
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;

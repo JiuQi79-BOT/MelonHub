@@ -22,7 +22,7 @@ public class ApplicationRateLimits {
     }
 
     public int limit(long application) {
-        var entry = limits.get(application);
+        Entry entry = limits.get(application);
         long now = System.currentTimeMillis();
         if (entry != null && now - entry.loadedAt() < TTL_MILLIS) return entry.limit();
         int limit = dao.applicationRateLimit(application, defaultLimit);

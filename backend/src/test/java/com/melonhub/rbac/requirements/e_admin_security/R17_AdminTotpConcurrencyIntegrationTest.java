@@ -1,10 +1,13 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
+import com.melonhub.rbac.security.AdminPrincipal;
+import java.util.concurrent.ExecutorService;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.security.Totp;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
@@ -40,14 +43,14 @@ class R17_AdminTotpConcurrencyIntegrationTest {
         String username = "mfa-race-" + Credentials.token().substring(0, 8);
         String password = "mfa-password-123";
         auth.createAccount(new Requests.Account(username, "并发登录", "AUDITOR", password, true, null), auth.principal(bootstrap));
-        var pool = Executors.newFixedThreadPool(4);
+        ExecutorService pool = Executors.newFixedThreadPool(4);
         try {
-            var principal = auth.principal(username);
+            AdminPrincipal principal = auth.principal(username);
             String secret = (String) auth.setupMfa(principal).get("secret");
             auth.confirmMfa(principal, Totp.codeAt(secret, Totp.currentStep()));
             String code = Totp.codeAt(secret, Totp.currentStep() + 1);
-            var start = new CountDownLatch(1);
-            var attempts = new ArrayList<Future<String>>();
+            CountDownLatch start = new CountDownLatch(1);
+            ArrayList<Future<String>> attempts = new ArrayList<Future<String>>();
             for (int i = 0; i < 4; i++) attempts.add(pool.submit(() -> {
                 start.await();
                 try {
@@ -58,8 +61,8 @@ class R17_AdminTotpConcurrencyIntegrationTest {
                 }
             }));
             start.countDown();
-            var outcomes = new ArrayList<String>();
-            for (var attempt : attempts) outcomes.add(attempt.get(30, TimeUnit.SECONDS));
+            ArrayList<String> outcomes = new ArrayList<String>();
+            for (Future<String> attempt : attempts) outcomes.add(attempt.get(30, TimeUnit.SECONDS));
             assertThat(outcomes).containsOnlyOnce("OK");
             assertThat(outcomes.stream().filter(outcome -> !outcome.equals("OK")).toList()).hasSize(3).containsOnly("MFA_INVALID");
         } finally {

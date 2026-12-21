@@ -24,9 +24,9 @@ public class JpaPermissionContextRepositoryAdapter implements PermissionContextR
 
     @Override
     public Optional<LockedUserContextRow> lockUserByExternalId(String externalId) {
-        var found = dao.lockUserByExternalId(externalId);
+        List<Map<String, Object>> found = dao.lockUserByExternalId(externalId);
         if (found.isEmpty()) return Optional.empty();
-        var row = found.get(0);
+        Map<String, Object> row = found.get(0);
         Object active = row.get("active_department_id");
         return Optional.of(new LockedUserContextRow(
                 ((Number) row.get("id")).longValue(),

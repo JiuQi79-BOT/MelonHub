@@ -1,5 +1,9 @@
 package com.melonhub.rbac.exception;
 
+import com.melonhub.rbac.service.port.error.ApiException;
+
+import org.springframework.http.ResponseEntity.BodyBuilder;
+
 import com.melonhub.rbac.service.ddd.domain.value.DomainException;
 import java.sql.SQLException;
 import java.util.LinkedHashMap;
@@ -31,7 +35,7 @@ public class ApiErrors {
     private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
 
     public static Map<String,Object> body(String code, String message) {
-        var body = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> body = new LinkedHashMap<String,Object>();
         body.put("code", code);
         body.put("message", message);
         String requestId = MDC.get("requestId");
@@ -40,7 +44,7 @@ public class ApiErrors {
     }
 
     public static ResponseEntity<Map<String,Object>> respond(ApiException e) {
-        var response = ResponseEntity.status(e.status());
+        BodyBuilder response = ResponseEntity.status(e.status());
         if (e.retryAfterSeconds() != null) response.header("Retry-After", String.valueOf(e.retryAfterSeconds()));
         return response.body(body(e.code(), e.getMessage()));
     }

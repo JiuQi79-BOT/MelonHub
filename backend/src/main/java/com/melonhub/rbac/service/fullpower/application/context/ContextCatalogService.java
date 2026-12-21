@@ -1,5 +1,12 @@
 package com.melonhub.rbac.service.fullpower.application.context;
 
+import com.melonhub.rbac.service.fullpower.domain.model.PermissionContextAggregate.CheckEvaluation;
+import com.melonhub.rbac.service.fullpower.domain.model.PermissionContextAggregate.IssuancePlan;
+import com.melonhub.rbac.service.fullpower.domain.repository.PermissionContextRepositoryPort.LockedUserContextRow;
+import com.melonhub.rbac.service.fullpower.domain.repository.PermissionContextRepositoryPort.StoredContextState;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.CacheLookup;
+import java.util.Optional;
+
 import static com.melonhub.rbac.service.port.context.ContextUseCase.CONTEXT_SECONDS;
 import com.melonhub.rbac.service.fullpower.application.common.FullPowerBoundary;
 import cn.edu.xmu.clonefactory.util.CloneFactory;
@@ -8,17 +15,17 @@ import com.melonhub.rbac.dto.ContextContracts.ContextResult;
 import com.melonhub.rbac.dto.ContextContracts.IssueCommand;
 import com.melonhub.rbac.dto.ContextContracts.Role;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.service.fullpower.domain.model.PermissionContextAggregate;
 import com.melonhub.rbac.service.fullpower.domain.model.PermissionContextAggregate.ContextSubject;
 import com.melonhub.rbac.service.fullpower.domain.model.PermissionContextAggregate.EffectiveRole;
 import com.melonhub.rbac.service.fullpower.domain.model.PermissionContextAggregate.EffectiveSnapshot;
 import com.melonhub.rbac.service.fullpower.domain.repository.PermissionContextRepositoryPort;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.CacheGateway;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.CacheLookupStatus;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.CryptoGateway;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.JsonCodec;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.TransactionRunner;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.CacheGateway;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.CacheLookupStatus;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.CryptoGateway;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.JsonCodec;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.TransactionRunner;
 import com.melonhub.rbac.service.fullpower.domain.value.DomainException;
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import java.time.Instant;
@@ -74,14 +81,14 @@ public class ContextCatalogService {
             long departmentId = input.getDepartmentId();
             String externalId = input.getExternalId();
             rbac.domain(departmentId, app);
-            var user = repository.lockUserByExternalId(externalId)
+            LockedUserContextRow user = repository.lockUserByExternalId(externalId)
                     .orElseThrow(() -> DomainException.missing("用户不存在"));
             boolean appEnabled = repository.isApplicationEnabled(app);
             boolean member = repository.isMember(user.userId(), departmentId);
-            var assigned = repository.assignedRoleIds(user.userId(), departmentId, app);
-            var subject = new ContextSubject(user.userId(), user.enabled(), user.activeDepartmentId(),
+            List<Long> assigned = repository.assignedRoleIds(user.userId(), departmentId, app);
+            ContextSubject subject = new ContextSubject(user.userId(), user.enabled(), user.activeDepartmentId(),
                     user.contextVersion(), appEnabled, member, assigned);
-            var plan = PermissionContextAggregate.planIssuance(
+            IssuancePlan plan = PermissionContextAggregate.planIssuance(
                     app, departmentId, input.getActiveRoleIds(), input.getSwitchDepartment(),
                     subject, Instant.now(), CONTEXT_SECONDS);
 
@@ -97,9 +104,9 @@ public class ContextCatalogService {
             repository.activateRoles(hash, plan.activeRoleIds());
             rbac.audit(actor, "CONTEXT_ISSUED", externalId, plan.departmentId(), plan.applicationId(),
                     "激活角色 " + plan.activeRoleIds().size() + " 个" + (plan.switchedDepartment() ? "，切换当前部门" : ""));
-            var meta = new Meta(String.valueOf(plan.userId()), String.valueOf(plan.departmentId()),
+            Meta meta = new Meta(String.valueOf(plan.userId()), String.valueOf(plan.departmentId()),
                     String.valueOf(plan.applicationId()), plan.contextVersion(), plan.expiresAt().getEpochSecond());
-            var access = new Access(meta, compute(hash, meta));
+            Access access = new Access(meta, compute(hash, meta));
             cache.putContextAfterCommit(hash, json.write(meta), CONTEXT_SECONDS);
             return contextResult(access, token);
         });
@@ -114,8 +121,8 @@ public class ContextCatalogService {
     }
 
     public Map<String, Object> check(long app, String token, List<String> requested) {
-        var check = checkPermissions(app, token, requested);
-        var result = new LinkedHashMap<String, Object>();
+        CheckResult check = checkPermissions(app, token, requested);
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("allowed", check.allowed());
         result.put("decisions", check.decisions());
         result.put("contextVersion", check.contextVersion());
@@ -123,18 +130,18 @@ public class ContextCatalogService {
     }
 
     public CheckResult checkPermissions(long app, String token, List<String> requested) {
-        var access = resolve(app, token);
-        var snapshot = new EffectiveSnapshot(
+        Access access = resolve(app, token);
+        EffectiveSnapshot snapshot = new EffectiveSnapshot(
                 access.meta().user(), access.meta().department(), access.meta().application(),
                 access.meta().v(), Instant.ofEpochSecond(access.meta().exp()),
                 List.of(), access.payload().permissions(),
                 access.payload().refreshAt() == null ? null : Instant.ofEpochSecond(access.payload().refreshAt()));
-        var outcome = snapshot.evaluate(requested);
+        CheckEvaluation outcome = snapshot.evaluate(requested);
         return new CheckResult(outcome.allowed(), outcome.decisions(), outcome.contextVersion());
     }
 
     public void revoke(long app, String token, String actor) {
-        var access = resolve(app, token);
+        Access access = resolve(app, token);
         String hash = crypto.hashToken(token);
         repository.revokeByHash(hash, app);
         cache.touchUser(access.meta().user());
@@ -145,7 +152,7 @@ public class ContextCatalogService {
     private Access resolve(long app, String token) {
         String hash = crypto.hashTokenOrNull(token);
         if (hash == null) throw ApiException.contextInvalid();
-        var lookup = cache.lookupContext(hash);
+        CacheLookup lookup = cache.lookupContext(hash);
         Meta cachedMeta = lookup.meta() == null ? null : json.readOrNull(lookup.meta(), Meta.class);
         if (lookup.status() == CacheLookupStatus.HIT && cachedMeta != null) {
             Payload payload = json.readOrNull(lookup.payload(), Payload.class);
@@ -176,32 +183,32 @@ public class ContextCatalogService {
     }
 
     private Access load(String hash) {
-        var found = repository.contextState(hash);
+        Optional<StoredContextState> found = repository.contextState(hash);
         if (found.isEmpty()) return null;
-        var row = found.get();
-        var meta = new Meta(String.valueOf(row.userId()), String.valueOf(row.departmentId()),
+        StoredContextState row = found.get();
+        Meta meta = new Meta(String.valueOf(row.userId()), String.valueOf(row.departmentId()),
                 String.valueOf(row.applicationId()), row.contextVersion(), row.expiresAt().getEpochSecond());
         return new Access(meta, row.valid() ? compute(hash, meta) : Payload.INVALID);
     }
 
     private Payload compute(String hash, Meta meta) {
-        var effectiveRoles = repository.effectiveRoles(meta.user(), hash, meta.department(), meta.application());
-        var roles = effectiveRoles.stream().map(r -> new Role(r.id(), r.name(), r.code())).toList();
-        var roleExpiries = effectiveRoles.stream().map(EffectiveRole::expiresAt).filter(java.util.Objects::nonNull).toList();
+        List<EffectiveRole> effectiveRoles = repository.effectiveRoles(meta.user(), hash, meta.department(), meta.application());
+        List<Role> roles = effectiveRoles.stream().map(r -> new Role(r.id(), r.name(), r.code())).toList();
+        List<Instant> roleExpiries = effectiveRoles.stream().map(EffectiveRole::expiresAt).filter(java.util.Objects::nonNull).toList();
         Instant earliest = roleExpiries.isEmpty() ? null : PermissionContextAggregate.earliestRefreshAt(null, roleExpiries);
         Long refreshAt = earliest == null ? null : earliest.getEpochSecond();
-        var permissions = repository.effectivePermissions(meta.user(), hash, meta.department(), meta.application());
+        List<String> permissions = repository.effectivePermissions(meta.user(), hash, meta.department(), meta.application());
         return new Payload(true, roles, permissions, refreshAt);
     }
 
     private static ContextResult contextResult(Access access, String token) {
-        var meta = access.meta();
+        Meta meta = access.meta();
         return new ContextResult(token, meta.user(), meta.department(), meta.application(), meta.v(),
                 Instant.ofEpochSecond(meta.exp()), access.payload().roles(), access.payload().permissions());
     }
 
     private static Map<String, Object> view(ContextResult context) {
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         if (context.contextToken() != null) result.put("contextToken", context.contextToken());
         result.put("userId", context.userId());
         result.put("departmentId", context.departmentId());

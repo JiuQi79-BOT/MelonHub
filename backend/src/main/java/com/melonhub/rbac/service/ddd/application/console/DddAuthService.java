@@ -1,11 +1,18 @@
 package com.melonhub.rbac.service.ddd.application.console;
 
+import com.melonhub.rbac.service.ddd.domain.model.AdminCredentialAccount.LoginCheck;
+import com.melonhub.rbac.service.ddd.domain.model.AdminHierarchy.AdminNode;
+import com.melonhub.rbac.service.ddd.domain.model.AdminHierarchy.UpdateDecision;
+import com.melonhub.rbac.service.ddd.domain.model.AdminRoleAggregate;
+import com.melonhub.rbac.service.ddd.domain.repository.AdminAccountRepositoryPort.SessionSnapshot;
+import java.util.Optional;
+
 import com.melonhub.rbac.service.ddd.application.cache.DddReads;
 import com.melonhub.rbac.service.port.common.ReadModels.Key;
 
 import com.melonhub.rbac.service.ddd.application.common.DddBoundary;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.ApplicationCaller;
@@ -116,13 +123,13 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
     public Map<String, Object> login(Requests.Login input) {
         return DddBoundary.execute(() -> {
             String username = input.username();
-            var found = accounts.findAccountByUsername(username);
+            Optional<AdminCredentialAccount> found = accounts.findAccountByUsername(username);
             if (found.isEmpty()) {
                 crypto.consumeDummyAdminCheck();
                 rbac.audit(username, "LOGIN_FAILED", username, null, null, "账号不存在");
                 throw badCredentials();
             }
-            var account = found.get();
+            AdminCredentialAccount account = found.get();
             if (account.locked()) {
                 rbac.audit(username, "LOGIN_BLOCKED", username, null, null, "账号处于锁定期");
                 throw locked();
@@ -137,7 +144,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
                     && input.mfaCode() != null && !input.mfaCode().isBlank()) {
                 verifiedStep = crypto.verifyTotp(account.mfaSecret(), input.mfaCode().strip());
             }
-            var outcome = account.evaluateLogin(passwordMatches, input.mfaCode(), verifiedStep);
+            LoginCheck outcome = account.evaluateLogin(passwordMatches, input.mfaCode(), verifiedStep);
             switch (outcome) {
                 case LOCKED -> {
                     rbac.audit(username, "LOGIN_BLOCKED", username, null, null, "账号处于锁定期");
@@ -178,7 +185,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
             }
             accounts.recordSuccess(account.id());
             rbac.audit(username, "LOGIN", username, null, null, "");
-            var result = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
             result.put("token", token);
             result.put("expiresIn", sessionSeconds);
             result.put("idleTimeout", idleMinutes * 60);
@@ -192,7 +199,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
     @Override
     public AdminPrincipal admin(String authorization) {
         String hash = sessionHash(authorization);
-        var session = accounts.findActiveSession(hash, idleMinutes).orElseThrow(ApiException::unauthorized);
+        SessionSnapshot session = accounts.findActiveSession(hash, idleMinutes).orElseThrow(ApiException::unauthorized);
         if (session.stale()) accounts.touchSession(hash);
         return principal(session.id(), session.username(), session.displayName(), session.role(),
                 session.kind(), session.root(), session.allDepartments(), session.allApplications());
@@ -216,7 +223,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
     @Transactional
     public void changePassword(AdminPrincipal principal, String authorization, Requests.PasswordChange input) {
         DddBoundary.run(() -> {
-            var account = accounts.findAccountById(principal.id()).orElseThrow(DomainException::unauthorized);
+            AdminCredentialAccount account = accounts.findAccountById(principal.id()).orElseThrow(DomainException::unauthorized);
             boolean currentMatches = !PasswordPolicy.exceedsBcryptLimit(input.currentPassword())
                     && crypto.matchesAdminPassword(input.currentPassword(), account.passwordHash());
             if (!currentMatches && PasswordPolicy.exceedsBcryptLimit(input.currentPassword())) {
@@ -234,11 +241,11 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
     @Override
     public Map<String, Object> setupMfa(AdminPrincipal principal) {
         return DddBoundary.execute(() -> {
-            var account = accounts.findAccountById(principal.id()).orElseThrow(DomainException::unauthorized);
+            AdminCredentialAccount account = accounts.findAccountById(principal.id()).orElseThrow(DomainException::unauthorized);
             account.assertCanSetupMfa();
             String secret = crypto.generateTotpSecret();
             accounts.setMfaPendingSecret(principal.id(), secret);
-            var result = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
             result.put("secret", secret);
             result.put("uri", account.totpUri(secret));
             return result;
@@ -249,7 +256,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
     @Transactional
     public void confirmMfa(AdminPrincipal principal, String code) {
         DddBoundary.run(() -> {
-            var account = accounts.findAccountById(principal.id()).orElseThrow(DomainException::unauthorized);
+            AdminCredentialAccount account = accounts.findAccountById(principal.id()).orElseThrow(DomainException::unauthorized);
             String pending = accounts.findMfaPendingSecret(principal.id());
             Long step = pending == null ? null : crypto.verifyTotp(pending, code);
             account.assertCanConfirmMfa(pending, step);
@@ -265,7 +272,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
     @Transactional
     public void disableMfa(AdminPrincipal principal, Requests.MfaDisable input) {
         DddBoundary.run(() -> {
-            var account = accounts.findAccountById(principal.id()).orElseThrow(DomainException::unauthorized);
+            AdminCredentialAccount account = accounts.findAccountById(principal.id()).orElseThrow(DomainException::unauthorized);
             boolean passwordMatches = !PasswordPolicy.exceedsBcryptLimit(input.password())
                     && crypto.matchesAdminPassword(input.password(), account.passwordHash());
             if (!passwordMatches && PasswordPolicy.exceedsBcryptLimit(input.password())) {
@@ -295,7 +302,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
 
     @Override
     public Map<String, Object> me(AdminPrincipal principal) {
-        var view = new LinkedHashMap<>(AuthUseCase.view(principal));
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>(AuthUseCase.view(principal));
         view.put("mfaEnabled", accounts.findAccountById(principal.id()).map(AdminCredentialAccount::mfaEnabled).orElse(false));
         return view;
     }
@@ -318,7 +325,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
     @Scheduled(initialDelay = 60_000, fixedDelay = 60_000)
     public void flushKeyUsage() {
         if (usedKeys.isEmpty()) return;
-        var ids = new ArrayList<>(usedKeys);
+        ArrayList<Long> ids = new ArrayList<>(usedKeys);
         usedKeys.removeAll(ids);
         try {
             accounts.markKeysUsed(ids);
@@ -335,7 +342,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
     @Override
     public AdminPrincipal principal(String username) {
         return DddBoundary.execute(() -> {
-            var account = accounts.findAccountByUsername(username)
+            AdminCredentialAccount account = accounts.findAccountByUsername(username)
                     .orElseThrow(() -> DomainException.missing("管理员账号不存在"));
             return principal(account.id(), account.username(), account.displayName(), account.role(),
                     account.kind(), account.root(), account.scope().allDepartments(), account.scope().allApplications());
@@ -344,19 +351,19 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
 
     @Override
     public List<Map<String, Object>> accounts(AdminPrincipal actor) {
-        var tree = hierarchy();
-        var applications = new HashMap<Long, List<Long>>();
-        for (var pair : accounts.accountApplicationPairs()) {
+        AdminHierarchy tree = hierarchy();
+        HashMap<Long, List<Long>> applications = new HashMap<Long, List<Long>>();
+        for (Map<String, Object> pair : accounts.accountApplicationPairs()) {
             applications.computeIfAbsent((Long) pair.get("accountId"), k -> new ArrayList<>())
                     .add(((Number) pair.get("application_id")).longValue());
         }
-        var departments = new HashMap<Long, List<Long>>();
-        for (var pair : accounts.accountDepartmentPairs()) {
+        HashMap<Long, List<Long>> departments = new HashMap<Long, List<Long>>();
+        for (Map<String, Object> pair : accounts.accountDepartmentPairs()) {
             departments.computeIfAbsent((Long) pair.get("accountId"), k -> new ArrayList<>())
                     .add(((Number) pair.get("department_id")).longValue());
         }
-        var result = new ArrayList<Map<String, Object>>();
-        for (var account : accounts.listAccountRows()) {
+        ArrayList<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        for (Map<String, Object> account : accounts.listAccountRows()) {
             long id = (Long) account.get("id");
             boolean manageable = tree.manages(actor.id(), id);
             if (!manageable && id != actor.id()) continue;
@@ -374,21 +381,21 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
         return DddBoundary.execute(() -> {
             accounts.lockAllAccounts();
             requireRole(input.role());
-            var tree = hierarchy();
+            AdminHierarchy tree = hierarchy();
             long parentId = requestedParent(input.parentId(), input.parentUsername(), actor.id());
-            var parent = tree.node(parentId);
+            AdminNode parent = tree.node(parentId);
             if (parent == null) throw DomainException.bad("上级管理员不存在");
             if (parentId != actor.id() && !tree.manages(actor.id(), parentId)) {
                 throw DomainException.forbidden("只能在自己或自己管理的管理员下创建账号");
             }
             String kind = input.kind() == null ? AdminPrincipal.MANAGER : input.kind();
             boolean allDepartments = everything(input.allDepartments(), input.departmentIds());
-            var departments = allDepartments ? List.<Long>of() : resolveDepartments(input.departmentIds());
+            List<Long> departments = allDepartments ? List.<Long>of() : resolveDepartments(input.departmentIds());
             boolean allApplications = everything(input.allApplications(), input.applicationIds());
-            var applications = allApplications ? List.<Long>of() : resolveApplications(input.applicationIds());
+            List<Long> applications = allApplications ? List.<Long>of() : resolveApplications(input.applicationIds());
             boolean enabled = !Boolean.FALSE.equals(input.enabled());
-            var scope = new AdminScope(allDepartments, Set.copyOf(departments), allApplications, Set.copyOf(applications));
-            var candidate = new AdminHierarchy.AdminNode(0, input.username(), parentId, kind, input.role(), enabled, scope);
+            AdminScope scope = new AdminScope(allDepartments, Set.copyOf(departments), allApplications, Set.copyOf(applications));
+            AdminNode candidate = new AdminHierarchy.AdminNode(0, input.username(), parentId, kind, input.role(), enabled, scope);
             tree.validateCreate(actor.id(), candidate);
             PasswordPolicy.validateAdminPasswordBytes(input.password());
 
@@ -408,8 +415,8 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
     public void updateAccount(long id, Requests.AccountUpdate input, AdminPrincipal actor) {
         DddBoundary.run(() -> {
             accounts.lockAllAccounts();
-            var tree = hierarchy();
-            var current = tree.node(id);
+            AdminHierarchy tree = hierarchy();
+            AdminNode current = tree.node(id);
             if (current == null) throw DomainException.missing("管理员账号不存在");
             if (id != actor.id() && !tree.manages(actor.id(), id)) {
                 throw DomainException.forbidden("只能管理自己下级的管理员账号");
@@ -419,17 +426,17 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
             boolean keepDepartments = input.allDepartments() == null && input.departmentIds() == null;
             boolean allDepartments = keepDepartments ? current.scope().allDepartments()
                     : everything(input.allDepartments(), input.departmentIds());
-            var departments = allDepartments ? List.<Long>of()
+            List<Long> departments = allDepartments ? List.<Long>of()
                     : keepDepartments ? List.copyOf(current.scope().departments()) : resolveDepartments(input.departmentIds());
             boolean keepApplications = input.allApplications() == null && input.applicationIds() == null;
             boolean allApplications = keepApplications ? current.scope().allApplications()
                     : everything(input.allApplications(), input.applicationIds());
-            var applications = allApplications ? List.<Long>of()
+            List<Long> applications = allApplications ? List.<Long>of()
                     : keepApplications ? List.copyOf(current.scope().applications()) : resolveApplications(input.applicationIds());
             Long parentId = requestedParent(input.parentId(), input.parentUsername(), current.parentId());
-            var nextScope = new AdminScope(allDepartments, Set.copyOf(departments), allApplications, Set.copyOf(applications));
-            var proposed = new AdminHierarchy.AdminNode(id, current.username(), parentId, kind, input.role(), input.enabled(), nextScope);
-            var decision = tree.validateUpdate(actor.id(), proposed);
+            AdminScope nextScope = new AdminScope(allDepartments, Set.copyOf(departments), allApplications, Set.copyOf(applications));
+            AdminNode proposed = new AdminHierarchy.AdminNode(id, current.username(), parentId, kind, input.role(), input.enabled(), nextScope);
+            UpdateDecision decision = tree.validateUpdate(actor.id(), proposed);
 
             accounts.updateAccount(id, blankTo(input.displayName(), current.username()), input.role(), input.enabled(),
                     kind, allDepartments, allApplications);
@@ -476,7 +483,7 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
         DddBoundary.run(() -> {
             if (id == actor.id()) throw DomainException.bad("不能删除当前登录的账号");
             accounts.lockAllAccounts();
-            var target = hierarchy().validateDelete(actor.id(), id);
+            AdminNode target = hierarchy().validateDelete(actor.id(), id);
             if (accounts.deleteAccount(id) == 0) throw DomainException.missing("管理员账号不存在");
             rbac.audit(actor.actor(), "ACCOUNT_DELETED", target.username(), null, null, "");
         });
@@ -498,8 +505,8 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
 
     private AdminPrincipal principal(long id, String username, String displayName, String role, String kind,
                                      boolean root, boolean allDepartments, boolean allApplications) {
-        var granted = roles.findRole(role).orElseThrow(ApiException::unauthorized);
-        var functions = EnumSet.noneOf(AdminFunction.class);
+        AdminRoleAggregate granted = roles.findRole(role).orElseThrow(ApiException::unauthorized);
+        EnumSet<AdminFunction> functions = EnumSet.noneOf(AdminFunction.class);
         granted.functions().stream().map(AdminFunction::of).filter(Objects::nonNull).forEach(functions::add);
         Set<Long> departments = allDepartments ? Set.of() : Set.copyOf(accounts.accountDepartments(id));
         Set<Long> applications = allApplications ? Set.of() : Set.copyOf(accounts.accountApplications(id));
@@ -517,14 +524,14 @@ public class DddAuthService implements AuthUseCase, ApplicationRunner {
 
     private List<Long> resolveApplications(List<Long> requested) {
         if (requested == null) return List.of();
-        var ids = new ArrayList<>(new LinkedHashSet<>(requested));
+        ArrayList<Long> ids = new ArrayList<>(new LinkedHashSet<>(requested));
         if (accounts.countExistingApplications(ids) != ids.size()) throw DomainException.missing("授权的软件不存在");
         return ids;
     }
 
     private List<Long> resolveDepartments(List<Long> requested) {
         if (requested == null) return List.of();
-        var ids = new ArrayList<>(new LinkedHashSet<>(requested));
+        ArrayList<Long> ids = new ArrayList<>(new LinkedHashSet<>(requested));
         if (accounts.countExistingDepartments(ids) != ids.size()) throw DomainException.missing("指定的部门不存在");
         return ids;
     }

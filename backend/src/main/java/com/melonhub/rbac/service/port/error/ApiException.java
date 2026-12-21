@@ -1,4 +1,4 @@
-package com.melonhub.rbac.exception;
+package com.melonhub.rbac.service.port.error;
 
 import org.springframework.http.HttpStatus;
 

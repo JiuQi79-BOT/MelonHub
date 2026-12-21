@@ -25,12 +25,12 @@ import com.melonhub.rbac.dto.AuthorizationContracts.GrantImportInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalDecisionInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalGovernanceView;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalReviewInput;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import com.melonhub.rbac.dto.AuthorizationContracts.Permission;
 import com.melonhub.rbac.dto.AuthorizationContracts.PermissionInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.Role;
 import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
@@ -108,14 +108,14 @@ public class AuthorizationController {
     @PostMapping("/roles")
     @ResponseStatus(HttpStatus.CREATED)
     Role createRole(@Valid @RequestBody RoleInput input, HttpServletRequest request) {
-        var admin = requireGlobalScope(request);
+        AdminPrincipal admin = requireGlobalScope(request);
         return authorization.saveRole(null, input, admin.actor(), admin);
     }
 
     @RequiresFunction(DOMAIN_CONFIGURE)
     @PutMapping("/roles/{id}")
     Role updateRole(@PathVariable @Positive long id, @Valid @RequestBody RoleInput input, HttpServletRequest request) {
-        var admin = requireGlobalScope(request);
+        AdminPrincipal admin = requireGlobalScope(request);
         return authorization.saveRole(id, input, admin.actor(), admin);
     }
 
@@ -137,7 +137,7 @@ public class AuthorizationController {
     @PutMapping("/users/{user}/roles/{role}")
     Grant grant(@PathVariable @Positive long user, @PathVariable @Positive long role,
                 @Valid @RequestBody GrantInput input, HttpServletRequest request) {
-        var admin = requireGlobalScope(request);
+        AdminPrincipal admin = requireGlobalScope(request);
         return authorization.grant(user, role, input, admin.actor(), admin);
     }
 
@@ -189,7 +189,7 @@ public class AuthorizationController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void setConsoleOperatorScope(@PathVariable @Positive long user, @Valid @RequestBody ConsoleScopeInput input,
                                  HttpServletRequest request) {
-        var admin = requireGlobalScope(request);
+        AdminPrincipal admin = requireGlobalScope(request);
         authorization.saveConsoleScope(user, input, admin.actor());
     }
 
@@ -206,7 +206,7 @@ public class AuthorizationController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void saveAuditScope(@PathVariable @Positive long user, @PathVariable @Positive long app,
                         @Valid @RequestBody AuditScopeInput input, HttpServletRequest request) {
-        var admin = requireApplicationScope(request, app);
+        AdminPrincipal admin = requireApplicationScope(request, app);
         authorization.saveAuditDepartments(user, app, input.departmentIds(), admin.actor());
     }
 
@@ -279,7 +279,7 @@ public class AuthorizationController {
     }
 
     private AdminPrincipal requireApplicationConfiguration(HttpServletRequest request, long app) {
-        var admin = requireApplicationScope(request, app);
+        AdminPrincipal admin = requireApplicationScope(request, app);
         // 节点移动会隐式更新多个已有角色的有效权限，因此平台树需要完整控制台管理权限。
         if (authorization.isConsoleApplication(app) && !Arrays.stream(AdminFunction.values()).allMatch(admin::has)) {
             throw ApiException.forbidden("需要完整的平台管理权限才能修改控制台权限树");

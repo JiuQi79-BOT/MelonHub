@@ -1,5 +1,10 @@
 package com.melonhub.rbac.service.structured.context;
 
+import com.melonhub.rbac.dao.ContextDao.ContextRow;
+import com.melonhub.rbac.dao.ContextDao.ContextState;
+import com.melonhub.rbac.service.port.common.AuthorizationCache.Lookup;
+import java.util.Optional;
+
 import com.melonhub.rbac.service.port.context.ContextUseCase;
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -13,7 +18,7 @@ import com.melonhub.rbac.dto.ContextContracts.ContextResult;
 import com.melonhub.rbac.dto.ContextContracts.IssueCommand;
 import com.melonhub.rbac.dto.ContextContracts.Role;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.Credentials;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -71,14 +76,14 @@ public class StructuredContextService implements ContextUseCase {
         long departmentId = input.getDepartmentId();
         String externalId = input.getExternalId();
         rbac.domain(departmentId, app);
-        var found = dao.lockUserByExternalId(externalId);
+        List<Map<String, Object>> found = dao.lockUserByExternalId(externalId);
         if (found.isEmpty()) throw ApiException.missing("用户不存在");
-        var user = found.get(0);
+        Map<String, Object> user = found.get(0);
         long userId = ((Number) user.get("id")).longValue();
         if (!Boolean.TRUE.equals(user.get("enabled"))) throw ApiException.forbidden("用户已停用");
         if (!dao.applicationEnabled(app)) throw ApiException.forbidden("软件已停用");
         if (!dao.member(userId, departmentId)) throw ApiException.forbidden("用户不属于目标部门");
-        var assigned = dao.assignedRoles(userId, departmentId, app);
+        List<Long> assigned = dao.assignedRoles(userId, departmentId, app);
         List<Long> active = input.getActiveRoleIds() == null ? assigned : new ArrayList<>(new LinkedHashSet<>(input.getActiveRoleIds()));
         if (!new HashSet<>(assigned).containsAll(active)) throw ApiException.forbidden("激活角色必须为用户在当前隔离域内已分配的角色");
         long version = ((Number) user.get("context_version")).longValue();
@@ -102,8 +107,8 @@ public class StructuredContextService implements ContextUseCase {
         dao.activateRoles(hash, active);
         rbac.audit(actor, "CONTEXT_ISSUED", externalId, departmentId, app,
                 "激活角色 " + active.size() + " 个" + (switched ? "，切换当前部门" : ""));
-        var meta = new Meta(String.valueOf(userId), String.valueOf(departmentId), String.valueOf(app), version, expires.getEpochSecond());
-        var access = new Access(meta, compute(hash, meta));
+        Meta meta = new Meta(String.valueOf(userId), String.valueOf(departmentId), String.valueOf(app), version, expires.getEpochSecond());
+        Access access = new Access(meta, compute(hash, meta));
         cache.putContextAfterCommit(hash, write(meta), CONTEXT_SECONDS);
         return contextResult(access, token);
     }
@@ -113,8 +118,8 @@ public class StructuredContextService implements ContextUseCase {
     public ContextResult effectiveContext(long app, String token) { return contextResult(resolve(app, token), null); }
 
     public Map<String,Object> check(long app, String token, List<String> requested) {
-        var check = checkPermissions(app, token, requested);
-        var result = new LinkedHashMap<String,Object>();
+        CheckResult check = checkPermissions(app, token, requested);
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("allowed", check.allowed());
         result.put("decisions", check.decisions());
         result.put("contextVersion", check.contextVersion());
@@ -122,15 +127,15 @@ public class StructuredContextService implements ContextUseCase {
     }
 
     public CheckResult checkPermissions(long app, String token, List<String> requested) {
-        var access = resolve(app, token);
-        var granted = new HashSet<>(access.payload().permissions());
+        Access access = resolve(app, token);
+        HashSet<String> granted = new HashSet<>(access.payload().permissions());
         Map<String,Boolean> decisions = new LinkedHashMap<>();
         for (String permission : requested) decisions.put(permission, granted.contains(permission));
         return new CheckResult(decisions.values().stream().allMatch(Boolean::booleanValue), decisions, access.meta().v());
     }
 
     @Transactional public void revoke(long app, String token, String actor) {
-        var access = resolve(app, token);
+        Access access = resolve(app, token);
         String hash = Credentials.hash(token);
         dao.revoke(hash, app);
         cache.touchUser(access.meta().user());
@@ -141,7 +146,7 @@ public class StructuredContextService implements ContextUseCase {
     private Access resolve(long app, String token) {
         String hash = Credentials.hashOrNull(token);
         if (hash == null) throw ApiException.contextInvalid();
-        var lookup = cache.context(hash);
+        Lookup lookup = cache.context(hash);
         Meta cachedMeta = lookup.meta() == null ? null : read(lookup.meta(), Meta.class);
         if (lookup.status() == PermissionCache.Status.HIT && cachedMeta != null) {
             Payload payload = read(lookup.payload(), Payload.class);
@@ -169,17 +174,17 @@ public class StructuredContextService implements ContextUseCase {
     }
 
     private Access load(String hash) {
-        var found = dao.state(hash);
+        Optional<ContextState> found = dao.state(hash);
         if (found.isEmpty()) return null;
-        var row = found.get().context();
-        var meta = new Meta(String.valueOf(row.user()), String.valueOf(row.department()), String.valueOf(row.application()), row.version(), row.expiresAt().getEpochSecond());
+        ContextRow row = found.get().context();
+        Meta meta = new Meta(String.valueOf(row.user()), String.valueOf(row.department()), String.valueOf(row.application()), row.version(), row.expiresAt().getEpochSecond());
         return new Access(meta, found.get().valid() ? compute(hash, meta) : Payload.INVALID);
     }
 
     private Payload compute(String hash, Meta meta) {
-        var roles = new ArrayList<Role>();
+        ArrayList<Role> roles = new ArrayList<Role>();
         Long refreshAt = null;
-        for (var r : dao.effectiveRoles(meta.user(), hash, meta.department(), meta.application())) {
+        for (Map<String, Object> r : dao.effectiveRoles(meta.user(), hash, meta.department(), meta.application())) {
             roles.add(new Role(((Number) r.get("id")).longValue(), (String) r.get("name"), (String) r.get("code")));
             if (r.get("expires_at") instanceof Timestamp expires) {
                 long at = expires.toInstant().getEpochSecond();
@@ -190,13 +195,13 @@ public class StructuredContextService implements ContextUseCase {
     }
 
     private static ContextResult contextResult(Access access, String token) {
-        var meta = access.meta();
+        Meta meta = access.meta();
         return new ContextResult(token, meta.user(), meta.department(), meta.application(), meta.v(),
                 Instant.ofEpochSecond(meta.exp()), access.payload().roles(), access.payload().permissions());
     }
 
     private static Map<String,Object> view(ContextResult context) {
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         if (context.contextToken() != null) result.put("contextToken", context.contextToken());
         result.put("userId", context.userId());
         result.put("departmentId", context.departmentId());

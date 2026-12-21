@@ -1,5 +1,8 @@
 package com.melonhub.rbac.dao;
 
+import jakarta.persistence.Query;
+import jakarta.persistence.TupleElement;
+
 import com.melonhub.rbac.entity.AuditSeal;
 import com.melonhub.rbac.service.ddd.domain.value.AuditCanonicalizer;
 import jakarta.persistence.EntityManager;
@@ -54,8 +57,8 @@ public class AuditDao {
 
     /** A chain row: the hashed columns, ts in epoch seconds, plus any extra aliases of the query. */
     private static Map<String,Object> chainRow(Tuple tuple) {
-        var row = new LinkedHashMap<String,Object>();
-        for (var element : tuple.getElements()) {
+        LinkedHashMap<String, Object> row = new LinkedHashMap<String,Object>();
+        for (TupleElement<?> element : tuple.getElements()) {
             Object value = tuple.get(element);
             if ("created_at".equals(element.getAlias())) row.put("ts", ((Instant) value).getEpochSecond());
             else row.put(element.getAlias(), value);
@@ -68,7 +71,7 @@ public class AuditDao {
     }
     private int update(String jpql, Object... namedValues) {
         em.flush();
-        var query = em.createQuery(jpql);
+        Query query = em.createQuery(jpql);
         for (int i = 0; i < namedValues.length; i += 2) query.setParameter((String) namedValues[i], namedValues[i + 1]);
         int changed = query.executeUpdate();
         em.clear();
@@ -104,7 +107,7 @@ public class AuditDao {
     }
     /** The last link of the oldest batch below a position: the chain is only ever cut as a prefix. */
     public Optional<Link> prefixEnd(long belowSeq, int limit) {
-        var batch = em.createQuery("select e.sealSeq from AuditEvent e where e.sealSeq < :below order by e.sealSeq", Long.class)
+        List<Long> batch = em.createQuery("select e.sealSeq from AuditEvent e where e.sealSeq < :below order by e.sealSeq", Long.class)
                 .setParameter("below", belowSeq).setMaxResults(limit).getResultList();
         if (batch.isEmpty()) return Optional.empty();
         long last = batch.get(batch.size() - 1);
@@ -117,7 +120,7 @@ public class AuditDao {
     }
 
     public Map<String,Object> sealState() {
-        var state = Jpql.row(em.createQuery("""
+        Map<String, Object> state = Jpql.row(em.createQuery("""
                 select s.lastId as lastId, s.lastSeq as lastSeq, s.lastHash as lastHash, s.sealedCount as sealedCount, s.anchorSeq as anchorSeq,
                        s.updatedAt as updatedAt from AuditSeal s where s.id = 1""", Tuple.class).getSingleResult());
         state.put("unsealed", em.createQuery("select count(e) from AuditEvent e where e.sealSeq is null", Long.class).getSingleResult());
@@ -140,7 +143,7 @@ public class AuditDao {
      * epoch seconds to avoid format drift.
      */
     public static String canonicalV2(long seq, Map<String,Object> row) {
-        var text = new StringBuilder("v2");
+        StringBuilder text = new StringBuilder("v2");
         for (Object field : new Object[] { seq, row.get("id"), row.get("actor"), row.get("action"), row.get("target"), row.get("department_id"),
                 row.get("application_id"), row.get("detail"), row.get("source_ip"), row.get("ts") }) {
             if (field == null) { text.append("|-"); continue; }

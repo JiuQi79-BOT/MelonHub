@@ -1,5 +1,11 @@
 package com.melonhub.rbac.service.structured.authorization;
 
+import com.melonhub.rbac.dao.AuthorizationStore.ActiveGrant;
+import com.melonhub.rbac.dao.AuthorizationStore.GovernancePage;
+import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind;
+import com.melonhub.rbac.entity.ConsoleOperatorScope.Kind;
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore.UserRow;
+
 import com.melonhub.rbac.service.structured.cache.StructuredReads;
 import com.melonhub.rbac.service.port.common.ReadModels.Snapshot;
 
@@ -18,8 +24,8 @@ import com.melonhub.rbac.dto.AuthorizationContracts.GlobalGovernanceView;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalRequestInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalReviewInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceDecision;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceKind;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceKind;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import com.melonhub.rbac.dto.AuthorizationContracts.Permission;
 import com.melonhub.rbac.dto.AuthorizationContracts.PermissionInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.PermissionKind;
@@ -30,7 +36,7 @@ import com.melonhub.rbac.entity.ConsoleOperatorScope;
 import com.melonhub.rbac.entity.GlobalRole;
 import com.melonhub.rbac.entity.GlobalRoleGrant;
 import com.melonhub.rbac.entity.GlobalRoleGovernance;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.ApplicationCaller;
@@ -117,7 +123,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
         dao.lockConfiguration();
         requireApplication(applicationId);
         Map<Long, ApplicationPermission> tree = permissionTree(applicationId);
-        var node = id == null ? new ApplicationPermission(applicationId) : requirePermission(tree, id);
+        ApplicationPermission node = id == null ? new ApplicationPermission(applicationId) : requirePermission(tree, id);
         if (id != null && !node.kind().name().equals(input.kind().name())) {
             throw ApiException.conflict("已有权限节点的类型不可变更");
         }
@@ -134,7 +140,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Transactional
     public void deletePermission(long applicationId, long id, String actor) {
         dao.lockConfiguration();
-        var node = requirePermission(permissionTree(applicationId), id);
+        ApplicationPermission node = requirePermission(permissionTree(applicationId), id);
         dao.delete(node);
         notifyApplications(Set.of(applicationId), "permission.deleted");
         rbac.audit(actor, "APPLICATION_PERMISSION_DELETED", node.code(), null, applicationId);
@@ -158,7 +164,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
         Map<Long, GlobalRole> graph = roleGraph();
         Set<Long> parents = reachableRoles(input.parentIds(), graph, false);
         if (id != null && parents.contains(id)) throw ApiException.conflict("角色继承不能形成循环");
-        var permissions = dao.permissions(input.permissionIds());
+        List<ApplicationPermission> permissions = dao.permissions(input.permissionIds());
         if (permissions.size() != input.permissionIds().size()) throw ApiException.bad("所选权限不存在");
         GlobalRole role = id == null ? new GlobalRole() : requireRole(graph, id);
         Set<Long> changedPermissions = new HashSet<>(permissionIds(parents, graph));
@@ -218,7 +224,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
         if (input.expiresAt() != null && !input.expiresAt().isAfter(Instant.now())) {
             throw ApiException.bad("到期时间应晚于当前时间");
         }
-        var grant = dao.grant(userId, role.id()).orElseGet(() -> new GlobalRoleGrant(userId, role.id()));
+        GlobalRoleGrant grant = dao.grant(userId, role.id()).orElseGet(() -> new GlobalRoleGrant(userId, role.id()));
         boolean created = grant.id() == null;
         Set<Long> currentRoles = new HashSet<>(dao.activeRoleIds(Set.of(userId)).getOrDefault(userId, Set.of()));
         currentRoles.add(role.id());
@@ -235,7 +241,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Transactional
     public void revoke(long userId, long roleId, AdminPrincipal admin) {
         lockUserAndConfiguration(userId);
-        var grant = dao.grant(userId, roleId).orElseThrow(() -> ApiException.missing("角色分配不存在"));
+        GlobalRoleGrant grant = dao.grant(userId, roleId).orElseThrow(() -> ApiException.missing("角色分配不存在"));
         Map<Long, GlobalRole> graph = roleGraph();
         Set<Long> affected = applicationIds(Set.of(roleId), graph);
         requireConsoleDelegation(admin, permissionIds(reachableRoles(Set.of(roleId), graph, false), graph));
@@ -260,9 +266,9 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Transactional
         public void saveConsoleScope(long userId, ConsoleScopeInput input, String actor) {
         lockUserAndConfiguration(userId);
-        var kind = ConsoleOperatorScope.Kind.valueOf(input.kind().name());
+        Kind kind = ConsoleOperatorScope.Kind.valueOf(input.kind().name());
         if (input.departmentIds() != null) {
-            var ids = input.departmentIds();
+            Set<Long> ids = input.departmentIds();
             if (kind != ConsoleOperatorScope.Kind.DEPARTMENT || input.targetId() != null || ids.isEmpty()) {
                 throw ApiException.bad("多部门管理范围只可指定部门列表");
             }
@@ -287,7 +293,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Override
     public ConsoleScopeInput consoleScope(long userId) {
         return dao.consoleScope(userId).map(scope -> {
-            var kind = com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind.valueOf(scope.kind().name());
+            ConsoleScopeKind kind = com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind.valueOf(scope.kind().name());
             if (scope.departmentIds().size() > 1) return new ConsoleScopeInput(kind, null, scope.departmentIds());
             return new ConsoleScopeInput(kind, scope.kind() == ConsoleOperatorScope.Kind.DEPARTMENT
                     ? scope.departmentId() : scope.applicationId());
@@ -315,24 +321,24 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Transactional
     public Map<String, Object> importGrants(GrantImportInput input, AdminPrincipal admin) {
         String actor = admin.actor();
-        var externalIds = input.grants().stream().map(GrantImportRow::externalId).toList();
+        List<String> externalIds = input.grants().stream().map(GrantImportRow::externalId).toList();
         if (input.grants().stream().map(row -> List.of(row.externalId(), row.roleCode())).distinct().count() != externalIds.size())
             throw ApiException.bad("同一批次不能重复导入用户角色关系");
         externalIds = externalIds.stream().distinct().toList();
-        var users = directory.lockEnabledUsersByExternalIds(externalIds);
+        List<UserRow> users = directory.lockEnabledUsersByExternalIds(externalIds);
         if (users.size() != externalIds.size()) throw ApiException.conflict("至少一个用户不存在或已停用");
         dao.lockConfiguration();
         Map<String, GlobalRole> roles = dao.roles().stream().collect(Collectors.toMap(GlobalRole::code, Function.identity()));
-        var graph = dao.roles().stream().collect(Collectors.toMap(GlobalRole::id, Function.identity()));
+        Map<Long, GlobalRole> graph = dao.roles().stream().collect(Collectors.toMap(GlobalRole::id, Function.identity()));
         Set<Long> affectedRoles = new HashSet<>();
-        for (var row : input.grants()) {
+        for (GrantImportRow row : input.grants()) {
             GlobalRole role = roles.get(row.roleCode());
             if (role == null || !role.enabled()) throw ApiException.conflict("导入角色不存在或已停用: " + row.roleCode());
             if (row.expiresAt() != null && !row.expiresAt().isAfter(Instant.now())) throw ApiException.bad("到期时间应晚于当前时间");
             affectedRoles.add(role.id());
         }
         requireConsoleDelegation(admin, permissionIds(reachableRoles(affectedRoles, graph, false), graph));
-        var userIds = users.stream().collect(Collectors.toMap(IdentitySessionStore.UserRow::externalId, IdentitySessionStore.UserRow::id));
+        Map<String, Long> userIds = users.stream().collect(Collectors.toMap(IdentitySessionStore.UserRow::externalId, IdentitySessionStore.UserRow::id));
         Map<Long, Set<Long>> proposed = new HashMap<>();
         Map<Long, Set<Long>> current = dao.activeRoleIds(new HashSet<>(userIds.values()));
         for (GrantImportRow row : input.grants()) {
@@ -342,15 +348,15 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
         }
         proposed.forEach((uid, ids) -> validateConstraints(ConstraintScope.USER_ROLE,
                 new ConstraintContext(uid, 0L, ids, Set.of(), 0L, "import")));
-        var newGrants = new ArrayList<GlobalRoleGrant>();
-        var changedByUser = new HashMap<Long, Set<Long>>();
+        ArrayList<GlobalRoleGrant> newGrants = new ArrayList<GlobalRoleGrant>();
+        HashMap<Long, Set<Long>> changedByUser = new HashMap<Long, Set<Long>>();
         int created = 0;
         int updated = 0;
         int unchanged = 0;
-        for (var row : input.grants()) {
+        for (GrantImportRow row : input.grants()) {
             long userId = userIds.get(row.externalId());
             GlobalRole role = roles.get(row.roleCode());
-            var grant = dao.grant(userId, role.id()).orElseGet(() -> new GlobalRoleGrant(userId, role.id()));
+            GlobalRoleGrant grant = dao.grant(userId, role.id()).orElseGet(() -> new GlobalRoleGrant(userId, role.id()));
             boolean isNew = grant.id() == null;
             if (!isNew && Objects.equals(grant.expiresAt(), row.expiresAt())) {
                 unchanged++;
@@ -366,7 +372,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
             changedByUser.computeIfAbsent(userId, ignored -> new LinkedHashSet<>()).add(role.id());
         }
         dao.saveNewBatch(newGrants);
-        for (var entry : changedByUser.entrySet()) {
+        for (java.util.Map.Entry<Long, Set<Long>> entry : changedByUser.entrySet()) {
             notifyUserRolesChanged(entry.getKey(), entry.getValue(), applicationIds(entry.getValue(), graph));
         }
         if (!changedByUser.isEmpty()) rbac.audit(actor, "GLOBAL_ROLE_GRANTS_IMPORTED", "global role grants", null, null,
@@ -381,13 +387,13 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
         long userId = directory.lockEnabledUsersByExternalIds(List.of(input.externalId())).stream()
                 .findFirst().orElseThrow(() -> ApiException.missing("用户不存在或已停用")).id();
         dao.lockConfiguration();
-        var graph = roleGraph();
-        var role = requireRole(graph, input.roleId());
-        var applications = applicationIds(Set.of(role.id()), graph);
+        Map<Long, GlobalRole> graph = roleGraph();
+        GlobalRole role = requireRole(graph, input.roleId());
+        Set<Long> applications = applicationIds(Set.of(role.id()), graph);
         if (!role.enabled() || !applications.contains(caller.applicationId())) {
             throw ApiException.missing("该应用没有这个可申请的全局角色");
         }
-        var entry = new GlobalRoleGovernance(GovernanceKind.REQUEST, userId, role, applications,
+        GlobalRoleGovernance entry = new GlobalRoleGovernance(GovernanceKind.REQUEST, userId, role, applications,
                 caller.applicationId(), input.reason().strip(), input.durationDays(), null, caller.actor());
         dao.save(entry, true);
         rbac.audit(caller.actor(), "GLOBAL_ACCESS_REQUESTED", role.code(), null, caller.applicationId(), "申请 ID " + entry.id());
@@ -398,12 +404,12 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Transactional
     public GlobalGovernanceView openGlobalReview(GlobalReviewInput input, AdminPrincipal admin) {
         lockUserAndConfiguration(input.userId());
-        var graph = roleGraph();
-        var role = requireRole(graph, input.roleId());
-        var applications = applicationIds(Set.of(role.id()), graph);
+        Map<Long, GlobalRole> graph = roleGraph();
+        GlobalRole role = requireRole(graph, input.roleId());
+        Set<Long> applications = applicationIds(Set.of(role.id()), graph);
         requireGovernanceScope(admin, AdminFunction.REVIEW_MANAGE, applications);
-        var grant = dao.grant(input.userId(), input.roleId()).orElseThrow(() -> ApiException.missing("角色分配不存在"));
-        var entry = new GlobalRoleGovernance(GovernanceKind.REVIEW, input.userId(), role, applications,
+        GlobalRoleGrant grant = dao.grant(input.userId(), input.roleId()).orElseThrow(() -> ApiException.missing("角色分配不存在"));
+        GlobalRoleGovernance entry = new GlobalRoleGovernance(GovernanceKind.REVIEW, input.userId(), role, applications,
                 null, input.reason().strip(), null, grant, admin.actor());
         dao.save(entry, true);
         rbac.audit(admin.actor(), "GLOBAL_REVIEW_OPENED", role.code(), null, null, "复核 ID " + entry.id());
@@ -413,7 +419,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Override
     public Map<String, Object> globalGovernanceCases(GovernanceStatus status, int page, int size, AdminPrincipal admin) {
         requireGovernanceScope(admin, AdminFunction.GOVERNANCE_VIEW, Set.of());
-        var result = dao.governanceCases(status, admin.allApplications() ? null : admin.applicationIds(), page, size);
+        GovernancePage result = dao.governanceCases(status, admin.allApplications() ? null : admin.applicationIds(), page, size);
         return Map.of("items", result.items().stream().map(StructuredAuthorizationService::governanceView).toList(),
                 "total", result.total(), "page", page, "size", size);
     }
@@ -421,22 +427,22 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public GlobalGovernanceView decideGlobalGovernance(long id, GlobalDecisionInput input, AdminPrincipal admin) {
-        var original = dao.governanceCase(id, false).orElseThrow(() -> ApiException.missing("申请或复核不存在"));
+        GlobalRoleGovernance original = dao.governanceCase(id, false).orElseThrow(() -> ApiException.missing("申请或复核不存在"));
         long userId = original.userId();
         boolean userExists = !subjects.lockUsers(Set.of(userId)).isEmpty();
         dao.lockConfiguration();
-        var entry = governanceCase(id);
+        GlobalRoleGovernance entry = governanceCase(id);
         boolean request = entry.kind() == GovernanceKind.REQUEST;
         boolean approvalDecision = input.decision() == GovernanceDecision.APPROVE || input.decision() == GovernanceDecision.REJECT;
         if (request != approvalDecision) throw ApiException.bad("决定与申请或复核类型不匹配");
-        var function = request ? AdminFunction.REQUEST_APPROVE : AdminFunction.REVIEW_MANAGE;
+        AdminFunction function = request ? AdminFunction.REQUEST_APPROVE : AdminFunction.REVIEW_MANAGE;
         requireGovernanceScope(admin, function, entry.applicationIds());
         if (entry.status() != (request ? GovernanceStatus.PENDING : GovernanceStatus.OPEN)) {
             throw ApiException.conflict("申请或复核已经处理");
         }
         if (!entry.applicationIds().equals(input.applicationIds())) throw ApiException.conflict("请确认完整的应用影响范围");
-        var graph = roleGraph();
-        var role = graph.get(entry.roleId());
+        Map<Long, GlobalRole> graph = roleGraph();
+        GlobalRole role = graph.get(entry.roleId());
         Set<Long> currentApps = role == null ? Set.of() : applicationIds(Set.of(role.id()), graph);
         requireGovernanceScope(admin, function, currentApps);
         if ((input.decision() == GovernanceDecision.APPROVE || input.decision() == GovernanceDecision.REVOKE)
@@ -457,14 +463,14 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
                     throw ApiException.conflict("用户已获得该角色");
                 }
                 Instant expiresAt = entry.durationDays() == null ? null : Instant.now().plus(entry.durationDays(), ChronoUnit.DAYS);
-                var grant = grant(userId, role, new GrantInput(expiresAt), currentApps, admin.actor());
+                Grant grant = grant(userId, role, new GrantInput(expiresAt), currentApps, admin.actor());
                 entry.recordApproval(grant.grantId(), grant.expiresAt());
                 outcome = GovernanceStatus.APPROVED;
             }
             case REJECT -> outcome = GovernanceStatus.REJECTED;
             case KEEP -> outcome = GovernanceStatus.KEPT;
             case REVOKE -> {
-                var grant = role == null ? null : dao.grant(userId, role.id()).orElse(null);
+                GlobalRoleGrant grant = role == null ? null : dao.grant(userId, role.id()).orElse(null);
                 if (grant == null || !grant.grantId().equals(entry.grantId()) || !active(grant, Instant.now())) {
                     outcome = GovernanceStatus.SKIPPED;
                 } else {
@@ -507,7 +513,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
         if (!admin.canUse(AdminFunction.ROLE_MANAGE) || !admin.canAccessApplication(console)) {
             throw ApiException.forbidden("该角色包含平台管理权限");
         }
-        var tree = permissionTree(console);
+        Map<Long, ApplicationPermission> tree = permissionTree(console);
         for (long id : consoleIds) {
             ApplicationPermission node = tree.get(id);
             while (node != null) {
@@ -532,7 +538,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Override
     public Map<Long, List<String>> assignedRoleCodes(Set<Long> userIds, long applicationId) {
         if (userIds.isEmpty() || !dao.applicationEnabled(applicationId)) return Map.of();
-        var active = dao.activeRoleIds(userIds);
+        Map<Long, Set<Long>> active = dao.activeRoleIds(userIds);
         if (active.isEmpty()) return Map.of();
         Map<Long, GlobalRole> graph = roleGraph();
         Set<Long> applicationPermissions = dao.permissions(applicationId).stream()
@@ -556,9 +562,9 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     }
 
     private Snapshot computePermissions(long userId, long applicationId) {
-        var denied = new EffectivePermissions(userId, applicationId, false, List.of(), List.of());
+        EffectivePermissions denied = new EffectivePermissions(userId, applicationId, false, List.of(), List.of());
         if (!cache.enabled(applicationId, () -> dao.applicationEnabled(applicationId))) return new Snapshot(denied, null);
-        var active = dao.activeGrants(userId, Instant.now());
+        List<ActiveGrant> active = dao.activeGrants(userId, Instant.now());
         if (active.isEmpty()) return new Snapshot(denied, null);
         Map<Long, GlobalRole> graph = roleGraph();
         Set<Long> roleIds = reachableRoles(active.stream().map(AuthorizationStore.ActiveGrant::roleId).toList(), graph, true);
@@ -571,7 +577,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
                     .filter(tree::containsKey).collect(Collectors.toSet())));
         }
         for (long granted : effective) {
-            var path = enabledPath(tree, granted);
+            List<Long> path = enabledPath(tree, granted);
             if (path.isEmpty()) continue;
             direct.add(granted);
             inherited.addAll(path);
@@ -604,8 +610,8 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     private void notifyUserRolesChanged(long userId, Set<Long> roles, Set<Long> applications) {
         cache.touchUser(userId);
         if (applications.isEmpty()) return;
-        var user = subjects.user(userId).orElseThrow(() -> ApiException.missing("用户不存在"));
-        var roleIds = roles.stream().sorted().toList();
+        Map<String, Object> user = subjects.user(userId).orElseThrow(() -> ApiException.missing("用户不存在"));
+        List<Long> roleIds = roles.stream().sorted().toList();
         for (long applicationId : applications.stream().sorted().toList()) {
             webhooks.emit(applicationId, "user.roles.changed", Map.of("applicationId", applicationId,
                     "userId", userId, "externalId", user.get("externalId"), "roleIds", roleIds));
@@ -653,11 +659,11 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     }
 
     private static Set<Long> reachableRoles(Collection<Long> roots, Map<Long, GlobalRole> roles, boolean onlyEnabled) {
-        var result = new LinkedHashSet<Long>();
-        var queue = new ArrayDeque<>(roots);
+        LinkedHashSet<Long> result = new LinkedHashSet<Long>();
+        ArrayDeque<Long> queue = new ArrayDeque<>(roots);
         while (!queue.isEmpty()) {
             long id = queue.removeFirst();
-            var role = requireRole(roles, id);
+            GlobalRole role = requireRole(roles, id);
             if ((!onlyEnabled || role.enabled()) && result.add(id)) queue.addAll(role.parentIds());
         }
         return result;
@@ -673,9 +679,9 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     }
 
     private static List<Long> enabledPath(Map<Long, ApplicationPermission> tree, long leaf) {
-        var path = new ArrayList<Long>();
-        var visited = new HashSet<Long>();
-        for (var node = tree.get(leaf); node != null; node = tree.get(node.parentId())) {
+        ArrayList<Long> path = new ArrayList<Long>();
+        HashSet<Long> visited = new HashSet<Long>();
+        for (ApplicationPermission node = tree.get(leaf); node != null; node = tree.get(node.parentId())) {
             if (!node.enabled() || !visited.add(node.id())) return List.of();
             path.add(node.id());
             if (node.kind() == ApplicationPermission.Kind.LOGIN) return path;

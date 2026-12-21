@@ -1,5 +1,7 @@
 package com.melonhub.rbac.service.ddd.infrastructure;
 
+import com.melonhub.rbac.service.ddd.domain.model.IdentityAccountAggregate.CourseAuditRecord;
+
 import com.melonhub.rbac.dao.IdentityDao;
 import com.melonhub.rbac.service.ddd.domain.model.IdentityAccountAggregate;
 import com.melonhub.rbac.service.ddd.domain.repository.IdentityRepositoryPort;
@@ -75,8 +77,8 @@ public class JpaIdentityRepositoryAdapter implements IdentityRepositoryPort {
     @Override
     public CourseAuditPage courseAuditEvents(String systemCode, Collection<Long> departmentIds, String actor, Long actorId,
                                              String target, Instant from, Instant to, int page, int pageSize) {
-        var result = dao.courseAuditEvents(systemCode, List.copyOf(departmentIds), actor, actorId, target, from, to, page, pageSize);
-        var items = result.items().stream().map(row -> new IdentityAccountAggregate.CourseAuditRecord(
+        com.melonhub.rbac.service.port.identity.CourseAuditStore.AuditPage result = dao.courseAuditEvents(systemCode, List.copyOf(departmentIds), actor, actorId, target, from, to, page, pageSize);
+        List<CourseAuditRecord> items = result.items().stream().map(row -> new IdentityAccountAggregate.CourseAuditRecord(
                 ((Number) row.get("id")).longValue(),
                 ((Timestamp) row.get("at")).toInstant(),
                 (String) row.get("type"),

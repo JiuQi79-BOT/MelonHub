@@ -1,5 +1,11 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.service.port.common.Visibility;
+
+import com.melonhub.rbac.dao.Jpql.Where;
+import jakarta.persistence.Query;
+import jakarta.persistence.TypedQuery;
+
 import com.melonhub.rbac.entity.AccessRequest;
 import com.melonhub.rbac.entity.AccessReview;
 import com.melonhub.rbac.entity.AccessReviewItem;
@@ -30,14 +36,14 @@ public class GovernanceDao {
 
     private int update(String jpql, Object... namedValues) {
         em.flush();
-        var query = em.createQuery(jpql);
+        Query query = em.createQuery(jpql);
         for (int i = 0; i < namedValues.length; i += 2) query.setParameter((String) namedValues[i], namedValues[i + 1]);
         int changed = query.executeUpdate();
         em.clear();
         return changed;
     }
     private long count(String jpql, Object... namedValues) {
-        var query = em.createQuery(jpql, Long.class);
+        TypedQuery<Long> query = em.createQuery(jpql, Long.class);
         for (int i = 0; i < namedValues.length; i += 2) query.setParameter((String) namedValues[i], namedValues[i + 1]);
         return query.getSingleResult();
     }
@@ -51,7 +57,7 @@ public class GovernanceDao {
         User person = em.find(User.class, user);
         Role granted = em.find(Role.class, role);
         Department department = em.find(Department.class, dept);
-        var request = new AccessRequest().setUser(person).setDepartment(department).setApplication(em.getReference(Application.class, app))
+        AccessRequest request = new AccessRequest().setUser(person).setDepartment(department).setApplication(em.getReference(Application.class, app))
                 .setRole(granted).setPendingRoleId(role).setReason(reason).setDurationDays(durationDays).setStatus("PENDING")
                 .setRequestedBy(requestedBy).setDecisionComment("").setUserName(person.getName()).setExternalId(person.getExternalId())
                 .setRoleCode(granted.getCode()).setRoleName(granted.getName()).setDepartmentName(department.getName());
@@ -84,7 +90,7 @@ public class GovernanceDao {
                 .setParameter("id", id))).map(Jpql::row);
     }
     public RbacDao.Page requests(Long app, Visibility visible, String status, String keyword, int page, int size) {
-        var where = new Jpql.Where();
+        Where where = new Jpql.Where();
         if (app != null) where.and("r.application.id = ?", app);
         if (visible.applications() != null) where.in("r.application.id", visible.applications());
         if (visible.departments() != null) where.in("r.department.id", visible.departments());
@@ -114,7 +120,7 @@ public class GovernanceDao {
                 where r.id = :id and r.user.id = :user and r.status = 'PENDING'""", "id", id, "user", user);
     }
     public long pendingCount(Visibility visible) {
-        var where = new Jpql.Where().and("r.status = 'PENDING'");
+        Where where = new Jpql.Where().and("r.status = 'PENDING'");
         if (visible.applications() != null) where.in("r.application.id", visible.applications());
         if (visible.departments() != null) where.in("r.department.id", visible.departments());
         return where.bind(em.createQuery("select count(r) from AccessRequest r" + where.text, Long.class)).getSingleResult();
@@ -123,7 +129,7 @@ public class GovernanceDao {
     // ---- access reviews ----
     public long createReview(String name, long app, Long dept, Timestamp due, String createdBy) {
         Department department = dept == null ? null : em.find(Department.class, dept);
-        var review = new AccessReview().setName(name).setApplication(em.getReference(Application.class, app)).setDepartment(department)
+        AccessReview review = new AccessReview().setName(name).setApplication(em.getReference(Application.class, app)).setDepartment(department)
                 .setStatus("OPEN").setDueAt(Jpql.instant(due)).setCreatedBy(createdBy).setSummary("")
                 .setDepartmentName(department == null ? "" : department.getName());
         em.persist(review);
@@ -139,28 +145,28 @@ public class GovernanceDao {
     /** Item counts by decision, added to each review row. */
     private List<Map<String,Object>> withStats(List<Map<String,Object>> reviews) {
         if (reviews.isEmpty()) return reviews;
-        var stats = new HashMap<Long,Tuple>();
-        for (var tuple : em.createQuery("""
+        HashMap<Long, Tuple> stats = new HashMap<Long,Tuple>();
+        for (Tuple tuple : em.createQuery("""
                 select i.review.id as review, count(i) as items, sum(case when i.decision = 'PENDING' then 1 else 0 end) as pending,
                        sum(case when i.decision = 'KEEP' then 1 else 0 end) as kept, sum(case when i.decision = 'REVOKE' then 1 else 0 end) as revoked,
                        sum(case when i.skipped = true then 1 else 0 end) as skipped
                 from AccessReviewItem i where i.review.id in :ids group by i.review.id""", Tuple.class)
                 .setParameter("ids", reviews.stream().map(r -> (Long) r.get("id")).toList()).getResultList())
             stats.put(tuple.get("review", Long.class), tuple);
-        for (var review : reviews) {
-            var stat = stats.get((Long) review.get("id"));
+        for (Map<String, Object> review : reviews) {
+            Tuple stat = stats.get((Long) review.get("id"));
             for (String key : List.of("items", "pending", "kept", "revoked", "skipped"))
                 review.put(key, stat == null ? 0L : ((Number) stat.get(key)).longValue());
         }
         return reviews;
     }
     public Optional<Map<String,Object>> review(long id) {
-        var tuple = Jpql.tuple(em.createQuery(REVIEW_SELECT + ", v.summary as summary " + REVIEW_FROM + " where v.id = :id", Tuple.class).setParameter("id", id));
+        Tuple tuple = Jpql.tuple(em.createQuery(REVIEW_SELECT + ", v.summary as summary " + REVIEW_FROM + " where v.id = :id", Tuple.class).setParameter("id", id));
         return tuple == null ? Optional.empty() : Optional.of(withStats(new java.util.ArrayList<>(List.of(Jpql.row(tuple)))).get(0));
     }
     /** A review over every department of an application (no department) is only visible to unlimited operators. */
     public List<Map<String,Object>> reviews(Long app, Visibility visible, String status) {
-        var where = new Jpql.Where();
+        Where where = new Jpql.Where();
         if (app != null) where.and("a.id = ?", app);
         if (visible.applications() != null) where.in("a.id", visible.applications());
         if (visible.departments() != null) where.in("v.department.id", visible.departments());
@@ -173,15 +179,15 @@ public class GovernanceDao {
      * each with the grant it was taken from and the names needed to read it after deletions.
      */
     public int insertSnapshot(long review, long app, Long dept) {
-        var where = new Jpql.Where().and("ur.applicationId = ?", app).and("(ur.expiresAt is null or ur.expiresAt > current_timestamp)");
+        Where where = new Jpql.Where().and("ur.applicationId = ?", app).and("(ur.expiresAt is null or ur.expiresAt > current_timestamp)");
         if (dept != null) where.and("ur.departmentId = ?", dept);
-        var assignments = where.bind(em.createQuery("""
-                select u.id, r.id, ur.departmentId, ur.grantId, u, u.externalId, r.code, r.name, d.name
+        List<Tuple> assignments = where.bind(em.createQuery("""
+                select u.id, r.id, ur.departmentId, ur.grantId, u, u.externalId, r.code, r.name, d.name, ur
                 from UserRole ur join ur.user u join ur.role r join ur.department d""" + where.text + " order by ur.departmentId, u.id, r.id", Tuple.class))
                 .getResultList();
-        var owner = em.getReference(AccessReview.class, review);
+        AccessReview owner = em.getReference(AccessReview.class, review);
         int count = 0;
-        for (var t : assignments) {
+        for (Tuple t : assignments) {
             em.persist(new AccessReviewItem().setReview(owner).setUser(em.getReference(User.class, t.get(0, Long.class)))
                     .setRole(em.getReference(Role.class, t.get(1, Long.class))).setDepartmentId(t.get(2, Long.class)).setGrantId(t.get(3, String.class))
                     .setUserName(t.get(4, User.class).getName()).setExternalId(t.get(5, String.class)).setRoleCode(t.get(6, String.class))
@@ -192,7 +198,7 @@ public class GovernanceDao {
         return count;
     }
     public RbacDao.Page reviewItems(long review, String decision, int page, int size) {
-        var where = new Jpql.Where().and("i.review.id = ?", review);
+        Where where = new Jpql.Where().and("i.review.id = ?", review);
         if (decision != null && !decision.isBlank()) where.and("i.decision = ?", decision.strip());
         return Jpql.page(em, """
                 select i.id as id, u.id as userId, u as userName, i.userName as historicalName, coalesce(u.externalId, i.externalId) as externalId,
@@ -245,7 +251,7 @@ public class GovernanceDao {
                 where v.id = :review and v.status = 'OPEN'""", "by", by, "summary", summary, "review", review);
     }
     public long openReviewCount(Visibility visible) {
-        var where = new Jpql.Where().and("v.status = 'OPEN'");
+        Where where = new Jpql.Where().and("v.status = 'OPEN'");
         if (visible.applications() != null) where.in("v.application.id", visible.applications());
         if (visible.departments() != null) where.in("v.department.id", visible.departments());
         return where.bind(em.createQuery("select count(v) from AccessReview v" + where.text, Long.class)).getSingleResult();

@@ -1,5 +1,14 @@
 package com.melonhub.rbac.service.structured.governance;
 
+import com.melonhub.rbac.dto.Requests.ManifestDepartment;
+import com.melonhub.rbac.dto.Requests.ManifestPermission;
+import com.melonhub.rbac.dto.Requests.ManifestRole;
+import com.melonhub.rbac.dto.Requests.UserImportRow;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Path.Node;
+import java.util.Iterator;
+import java.util.Optional;
+
 import com.melonhub.rbac.service.port.constraint.*;
 
 import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
@@ -10,9 +19,9 @@ import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.ContextDao;
 import com.melonhub.rbac.dao.GovernanceDao;
 import com.melonhub.rbac.dao.RbacDao;
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -83,7 +92,7 @@ public class StructuredGovernanceService implements GovernanceUseCase {
     }
 
     @Transactional public Map<String,Object> approve(long id, Requests.RequestApprove body, String actor) {
-        var request = request(id);
+        Map<String, Object> request = request(id);
         if (!"PENDING".equals(request.get("status"))) throw ApiException.conflict("申请已被处理");
         if (request.get("userId") == null || request.get("roleId") == null || request.get("departmentId") == null)
             throw ApiException.conflict("申请涉及的用户、角色或部门已删除");
@@ -110,11 +119,11 @@ public class StructuredGovernanceService implements GovernanceUseCase {
     }
 
     @Transactional public Map<String,Object> reject(long id, Requests.RequestReject body, String actor) {
-        var request = request(id);
+        Map<String, Object> request = request(id);
         if (!"PENDING".equals(request.get("status"))) throw ApiException.conflict("申请已被处理");
         if (gov.decide(id, "REJECTED", actor, text(body.comment()), null) == 0) throw ApiException.conflict("申请已被并发处理");
         long app = number(request.get("applicationId"));
-        var data = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> data = new LinkedHashMap<String,Object>();
         data.put("userId", request.get("userId"));
         data.put("externalId", request.get("externalId"));
         data.put("departmentId", request.get("departmentId"));
@@ -128,7 +137,7 @@ public class StructuredGovernanceService implements GovernanceUseCase {
 
     @Transactional public void cancelOwn(long app, long id, String externalId, String actor) {
         long user = dao.userIdByExternal(externalId).orElseThrow(() -> ApiException.missing("用户不存在"));
-        var request = request(id);
+        Map<String, Object> request = request(id);
         if (number(request.get("applicationId")) != app || !Long.valueOf(user).equals(request.get("userId"))) throw ApiException.missing("申请不存在");
         if (gov.cancelOwn(id, user) == 0) throw ApiException.conflict("申请已被处理，无法撤回");
         rbac.audit(actor, "ACCESS_REQUEST_CANCELLED", externalId, (Long) request.get("departmentId"), app, "角色 " + request.get("roleCode"));
@@ -145,12 +154,12 @@ public class StructuredGovernanceService implements GovernanceUseCase {
         long user = dao.userIdByExternal(externalId).orElseThrow(() -> ApiException.missing("用户不存在"));
         rbac.domain(dept, app);
         if (!dao.member(user, dept)) throw ApiException.forbidden("用户不属于目标部门");
-        var roles = dao.userRolesInDomain(user, dept, app);
-        var usable = new ArrayList<Long>();
-        var view = new ArrayList<Map<String,Object>>();
-        for (var role : roles) {
+        List<Map<String, Object>> roles = dao.userRolesInDomain(user, dept, app);
+        ArrayList<Long> usable = new ArrayList<Long>();
+        ArrayList<Map<String, Object>> view = new ArrayList<Map<String,Object>>();
+        for (Map<String, Object> role : roles) {
             boolean expired = role.get("expiresAt") != null && ((Timestamp) role.get("expiresAt")).toInstant().isBefore(Instant.now());
-            var item = new LinkedHashMap<String,Object>();
+            LinkedHashMap<String, Object> item = new LinkedHashMap<String,Object>();
             item.put("id", number(role.get("id")));
             item.put("name", role.get("name"));
             item.put("code", role.get("code"));
@@ -159,9 +168,9 @@ public class StructuredGovernanceService implements GovernanceUseCase {
             if (Boolean.TRUE.equals(role.get("enabled")) && !expired) usable.add(number(role.get("id")));
             view.add(item);
         }
-        var permissions = new LinkedHashSet<String>();
-        for (var grant : dao.grants(usable)) permissions.add((String) grant.get("code"));
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashSet<String> permissions = new LinkedHashSet<String>();
+        for (Map<String, Object> grant : dao.grants(usable)) permissions.add((String) grant.get("code"));
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("userId", user);
         result.put("departmentId", dept);
         result.put("applicationId", app);
@@ -208,19 +217,19 @@ public class StructuredGovernanceService implements GovernanceUseCase {
      */
     @Transactional public Map<String,Object> closeReview(long reviewId, String actor) {
         lockOpenReview(reviewId);
-        var review = review(reviewId);
+        Map<String, Object> review = review(reviewId);
         long app = number(review.get("applicationId"));
-        var revocations = gov.revocations(reviewId);
-        var users = new TreeSet<Long>();
-        for (var item : revocations) if (item.get("userId") != null) users.add(number(item.get("userId")));
+        List<Map<String, Object>> revocations = gov.revocations(reviewId);
+        TreeSet<Long> users = new TreeSet<Long>();
+        for (Map<String, Object> item : revocations) if (item.get("userId") != null) users.add(number(item.get("userId")));
         dao.lockUsers(users);
         rules.review(app, revocations.stream().filter(item -> item.get("userId") != null && item.get("roleId") != null)
                 .map(item -> new ConstraintUseCase.ReviewGrant(number(item.get("userId")), number(item.get("departmentId")),
                         number(item.get("roleId")), (String) item.get("grantId"))).toList());
-        var domains = new LinkedHashMap<Long, List<Long>>();
-        var touched = new LinkedHashSet<Long>();
+        LinkedHashMap<Long, List<Long>> domains = new LinkedHashMap<Long, List<Long>>();
+        LinkedHashSet<Long> touched = new LinkedHashSet<Long>();
         int revoked = 0, skipped = 0;
-        for (var item : revocations) {
+        for (Map<String, Object> item : revocations) {
             boolean applied = item.get("userId") != null && item.get("roleId") != null
                     && gov.revokeGrant(number(item.get("userId")), number(item.get("roleId")), (String) item.get("grantId")) > 0;
 
@@ -231,7 +240,7 @@ public class StructuredGovernanceService implements GovernanceUseCase {
             touched.add(user);
             domains.computeIfAbsent(number(item.get("departmentId")), k -> new ArrayList<>()).add(user);
         }
-        for (var entry : domains.entrySet()) contexts.revokeDomain(entry.getValue(), entry.getKey(), app);
+        for (java.util.Map.Entry<Long, List<Long>> entry : domains.entrySet()) contexts.revokeDomain(entry.getValue(), entry.getKey(), app);
         for (long user : touched) cache.touchUser(user);
         String summary = "回收 " + revoked + " 条授权" + (skipped == 0 ? "" : "，" + skipped + " 条在复核期间已变更或移除，未回收") + "，未决条目视为保留";
         if (gov.closeReview(reviewId, actor, summary) == 0) throw ApiException.conflict("复核已被并发关闭");
@@ -246,14 +255,14 @@ public class StructuredGovernanceService implements GovernanceUseCase {
      * expiry once per user and domain, even when several instances run the job at the same time.
      */
     @Transactional public int expireAssignments(int limit) {
-        var lapsed = new LinkedHashMap<String, List<Map<String,Object>>>();
-        for (var row : dao.lapsedAssignments(limit)) {
+        LinkedHashMap<String, List<Map<String, Object>>> lapsed = new LinkedHashMap<String, List<Map<String,Object>>>();
+        for (Map<String, Object> row : dao.lapsedAssignments(limit)) {
             if (dao.deleteLapsedAssignment(number(row.get("userId")), number(row.get("roleId"))) == 0) continue;
             lapsed.computeIfAbsent(row.get("userId") + ":" + row.get("departmentId") + ":" + row.get("applicationId"), k -> new ArrayList<>()).add(row);
         }
         int expired = 0;
-        for (var rows : lapsed.values()) {
-            var first = rows.get(0);
+        for (List<Map<String, Object>> rows : lapsed.values()) {
+            Map<String, Object> first = rows.get(0);
             long user = number(first.get("userId")), dept = number(first.get("departmentId")), app = number(first.get("applicationId"));
             String external = (String) first.get("externalId");
             cache.touchUser(user);
@@ -273,26 +282,26 @@ public class StructuredGovernanceService implements GovernanceUseCase {
      * existing user's external id is never rewritten, so a concurrent console change of it is not undone.
      */
     @Transactional public Map<String,Object> importUsers(Requests.UserImport body, String actor) {
-        var codes = new LinkedHashSet<String>();
-        for (var row : body.users()) if (row != null && row.departmentCodes() != null) codes.addAll(row.departmentCodes());
+        LinkedHashSet<String> codes = new LinkedHashSet<String>();
+        for (UserImportRow row : body.users()) if (row != null && row.departmentCodes() != null) codes.addAll(row.departmentCodes());
         codes.removeIf(Objects::isNull);
-        var departmentByCode = new HashMap<String,Long>();
-        for (var row : dao.departmentIdsByCodes(codes)) departmentByCode.put((String) row.get("code"), number(row.get("id")));
+        HashMap<String, Long> departmentByCode = new HashMap<String,Long>();
+        for (Map<String, Object> row : dao.departmentIdsByCodes(codes)) departmentByCode.put((String) row.get("code"), number(row.get("id")));
         int created = 0, updated = 0;
-        var failures = new ArrayList<Map<String,Object>>();
+        ArrayList<Map<String, Object>> failures = new ArrayList<Map<String,Object>>();
         int line = 0;
-        for (var row : body.users()) {
+        for (UserImportRow row : body.users()) {
             line++;
             try {
                 invalid(row);
-                var wanted = new LinkedHashSet<Long>();
+                LinkedHashSet<Long> wanted = new LinkedHashSet<Long>();
                 for (String code : row.departmentCodes()) {
                     Long dept = departmentByCode.get(code);
                     if (dept == null) throw ApiException.missing("部门编码不存在: " + code);
                     wanted.add(dept);
                 }
                 String email = row.email() == null ? null : row.email().strip();
-                var existing = dao.lockUserByExternal(row.externalId());
+                Optional<Long> existing = dao.lockUserByExternal(row.externalId());
                 long userId;
                 if (existing.isPresent()) {
                     userId = existing.get();
@@ -303,10 +312,10 @@ public class StructuredGovernanceService implements GovernanceUseCase {
                             row.position(), row.telephone());
                     created++;
                 }
-                var current = new HashSet<>(dao.lockedUserDepartments(userId));
+                HashSet<Long> current = new HashSet<>(dao.lockedUserDepartments(userId));
                 for (long dept : wanted) if (!current.contains(dept)) dao.addMembership(userId, dept);
             } catch (ApiException | DataIntegrityViolationException e) {
-                var failure = new LinkedHashMap<String,Object>();
+                LinkedHashMap<String, Object> failure = new LinkedHashMap<String,Object>();
                 failure.put("line", line);
                 failure.put("externalId", row == null ? null : row.externalId());
                 failure.put("error", e instanceof ApiException ? e.getMessage() : "外部标识已存在或关联数据冲突");
@@ -314,7 +323,7 @@ public class StructuredGovernanceService implements GovernanceUseCase {
             }
         }
         rbac.audit(actor, "USER_IMPORTED", "users", null, null, "新建 " + created + "，更新 " + updated + "，失败 " + failures.size());
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("created", created);
         result.put("updated", updated);
         result.put("failed", failures);
@@ -323,9 +332,9 @@ public class StructuredGovernanceService implements GovernanceUseCase {
 
     private void invalid(Requests.UserImportRow row) {
         if (row == null) throw ApiException.bad("该行为空");
-        var fields = new TreeSet<String>();
-        for (var violation : validator.validate(row)) {
-            var node = violation.getPropertyPath().iterator();
+        TreeSet<String> fields = new TreeSet<String>();
+        for (ConstraintViolation<UserImportRow> violation : validator.validate(row)) {
+            Iterator<Node> node = violation.getPropertyPath().iterator();
             fields.add(node.hasNext() ? node.next().getName() : "row");
         }
         if (!fields.isEmpty()) throw ApiException.bad("字段 " + String.join("、", fields) + " 缺失或格式不正确");
@@ -334,34 +343,34 @@ public class StructuredGovernanceService implements GovernanceUseCase {
     // ---- permission manifest ----
     /** visibleDepartments limits an export of every department to the operator's departments; null exports them all. */
     @Transactional(readOnly=true) public Map<String,Object> exportManifest(long app, Long departmentFilter, Collection<Long> visibleDepartments) {
-        var application = dao.applicationRow(app).orElseThrow(() -> ApiException.missing("软件不存在"));
-        var departmentsById = new HashMap<Long,Map<String,Object>>();
-        for (var department : rbac.departments(null)) departmentsById.put(number(department.get("id")), department);
+        Map<String, Object> application = dao.applicationRow(app).orElseThrow(() -> ApiException.missing("软件不存在"));
+        HashMap<Long, Map<String, Object>> departmentsById = new HashMap<Long,Map<String,Object>>();
+        for (Map<String, Object> department : rbac.departments(null)) departmentsById.put(number(department.get("id")), department);
         List<Long> departmentIds = departmentFilter != null ? List.of(departmentFilter) : dao.manifestDepartmentIds(app).stream()
                 .filter(id -> visibleDepartments == null || visibleDepartments.contains(id)).toList();
-        var sections = new ArrayList<Map<String,Object>>();
+        ArrayList<Map<String, Object>> sections = new ArrayList<Map<String,Object>>();
         for (long dept : departmentIds) {
-            var department = departmentsById.get(dept);
+            Map<String, Object> department = departmentsById.get(dept);
             if (department == null) continue;
-            var permissions = new ArrayList<Map<String,Object>>();
-            var codesById = new HashMap<Long,String>();
-            for (var p : dao.permissions(dept, app)) {
+            ArrayList<Map<String, Object>> permissions = new ArrayList<Map<String,Object>>();
+            HashMap<Long, String> codesById = new HashMap<Long,String>();
+            for (Map<String, Object> p : dao.permissions(dept, app)) {
                 codesById.put(number(p.get("id")), (String) p.get("code"));
-                var item = new LinkedHashMap<String,Object>();
+                LinkedHashMap<String, Object> item = new LinkedHashMap<String,Object>();
                 item.put("code", p.get("code"));
                 item.put("name", p.get("name"));
                 item.put("resource", p.get("resource"));
                 item.put("action", p.get("action"));
                 permissions.add(item);
             }
-            var grantsByRole = new HashMap<Long,List<String>>();
-            for (var pair : dao.rolePermissions(dept, app)) {
+            HashMap<Long, List<String>> grantsByRole = new HashMap<Long,List<String>>();
+            for (Map<String, Object> pair : dao.rolePermissions(dept, app)) {
                 String code = codesById.get(number(pair.get("permission_id")));
                 if (code != null) grantsByRole.computeIfAbsent(number(pair.get("role_id")), k -> new ArrayList<>()).add(code);
             }
-            var roles = new ArrayList<Map<String,Object>>();
-            for (var r : dao.roles(dept, app)) {
-                var item = new LinkedHashMap<String,Object>();
+            ArrayList<Map<String, Object>> roles = new ArrayList<Map<String,Object>>();
+            for (Map<String, Object> r : dao.roles(dept, app)) {
+                LinkedHashMap<String, Object> item = new LinkedHashMap<String,Object>();
                 item.put("code", r.get("code"));
                 item.put("name", r.get("name"));
                 item.put("description", r.get("description"));
@@ -369,14 +378,14 @@ public class StructuredGovernanceService implements GovernanceUseCase {
                 item.put("permissions", grantsByRole.getOrDefault(number(r.get("id")), List.of()));
                 roles.add(item);
             }
-            var section = new LinkedHashMap<String,Object>();
+            LinkedHashMap<String, Object> section = new LinkedHashMap<String,Object>();
             section.put("code", department.get("code"));
             section.put("name", department.get("name"));
             section.put("permissions", permissions);
             section.put("roles", roles);
             sections.add(section);
         }
-        var manifest = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> manifest = new LinkedHashMap<String,Object>();
         manifest.put("version", 1);
         manifest.put("application", Map.of("code", application.get("code"), "name", application.get("name")));
         manifest.put("exportedAt", Instant.now().toString());
@@ -391,19 +400,19 @@ public class StructuredGovernanceService implements GovernanceUseCase {
     /** scope: the departments an operator limited to some departments may import into; null allows every department. */
     @Transactional public Map<String,Object> importManifest(long app, Requests.Manifest manifest, String actor, Collection<Long> scope) {
         if (!dao.applicationExists(app)) throw ApiException.missing("软件不存在");
-        var codes = manifest.departments().stream().map(Requests.ManifestDepartment::code).toList();
-        var departmentByCode = new HashMap<String,Long>();
-        for (var row : dao.departmentIdsByCodes(codes)) departmentByCode.put((String) row.get("code"), number(row.get("id")));
+        List<String> codes = manifest.departments().stream().map(Requests.ManifestDepartment::code).toList();
+        HashMap<String, Long> departmentByCode = new HashMap<String,Long>();
+        for (Map<String, Object> row : dao.departmentIdsByCodes(codes)) departmentByCode.put((String) row.get("code"), number(row.get("id")));
         for (String code : codes) if (!departmentByCode.containsKey(code)) throw ApiException.missing("部门编码不存在: " + code);
         if (scope != null && !scope.containsAll(departmentByCode.values())) throw ApiException.forbidden("清单中包含你管理范围以外的部门");
         int permissionsCreated = 0, permissionsUpdated = 0, rolesCreated = 0, rolesUpdated = 0;
-        for (var section : manifest.departments()) {
+        for (ManifestDepartment section : manifest.departments()) {
             long dept = departmentByCode.get(section.code());
-            var wasEnabled = new HashMap<Long,Boolean>();
-            for (var role : dao.roles(dept, app)) wasEnabled.put(number(role.get("id")), Boolean.TRUE.equals(role.get("enabled")));
-            var permissionIds = new HashMap<String,Long>();
-            for (var p : section.permissions()) {
-                var existing = dao.scopedIdByCode("permissions", dept, app, p.code());
+            HashMap<Long, Boolean> wasEnabled = new HashMap<Long,Boolean>();
+            for (Map<String, Object> role : dao.roles(dept, app)) wasEnabled.put(number(role.get("id")), Boolean.TRUE.equals(role.get("enabled")));
+            HashMap<String, Long> permissionIds = new HashMap<String,Long>();
+            for (ManifestPermission p : section.permissions()) {
+                Optional<Long> existing = dao.scopedIdByCode("permissions", dept, app, p.code());
                 if (existing.isPresent()) {
                     dao.updatePermission(existing.get(), p.name(), p.code(), p.resource(), p.action());
                     permissionIds.put(p.code(), existing.get());
@@ -413,8 +422,8 @@ public class StructuredGovernanceService implements GovernanceUseCase {
                     permissionsCreated++;
                 }
             }
-            for (var r : section.roles()) {
-                var grants = new LinkedHashSet<Long>();
+            for (ManifestRole r : section.roles()) {
+                LinkedHashSet<Long> grants = new LinkedHashSet<Long>();
                 for (String code : r.permissions()) {
                     Long permissionId = permissionIds.get(code);
                     if (permissionId == null)
@@ -429,7 +438,7 @@ public class StructuredGovernanceService implements GovernanceUseCase {
                     dao.replaceRolePermissions(dao.createRole(dept, app, r.name(), r.code(), text(r.description()), enabled), dept, app, grants);
                     rolesCreated++;
                 } else {
-                    var before = new HashSet<>(dao.rolePermissionIds(roleId));
+                    HashSet<Long> before = new HashSet<>(dao.rolePermissionIds(roleId));
                     dao.updateRole(roleId, r.name(), r.code(), text(r.description()));
                     dao.roleStatus(roleId, enabled);
                     dao.replaceRolePermissions(roleId, dept, app, grants);
@@ -444,7 +453,7 @@ public class StructuredGovernanceService implements GovernanceUseCase {
         }
         rbac.audit(actor, "MANIFEST_IMPORTED", "application:" + app, null, app,
                 "新建权限 " + permissionsCreated + "、更新权限 " + permissionsUpdated + "、新建角色 " + rolesCreated + "、更新角色 " + rolesUpdated);
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("permissionsCreated", permissionsCreated);
         result.put("permissionsUpdated", permissionsUpdated);
         result.put("rolesCreated", rolesCreated);
@@ -456,10 +465,10 @@ public class StructuredGovernanceService implements GovernanceUseCase {
     /** visibleDepartments limits the holders to those departments; null shows every department. */
     public Map<String,Object> permissionHolders(long app, String code, Long department, Collection<Long> visibleDepartments) {
         if (!dao.applicationExists(app)) throw ApiException.missing("软件不存在");
-        var grouped = new LinkedHashMap<String,Map<String,Object>>();
-        for (var row : dao.permissionHolders(app, code, department, visibleDepartments, HOLDER_LIMIT)) {
-            var holder = grouped.computeIfAbsent(row.get("userId") + ":" + row.get("departmentId"), k -> {
-                var h = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Map<String, Object>> grouped = new LinkedHashMap<String,Map<String,Object>>();
+        for (Map<String, Object> row : dao.permissionHolders(app, code, department, visibleDepartments, HOLDER_LIMIT)) {
+            Map<String, Object> holder = grouped.computeIfAbsent(row.get("userId") + ":" + row.get("departmentId"), k -> {
+                LinkedHashMap<String, Object> h = new LinkedHashMap<String,Object>();
                 h.put("userId", number(row.get("userId")));
                 h.put("userName", row.get("userName"));
                 h.put("externalId", row.get("externalId"));
@@ -468,14 +477,14 @@ public class StructuredGovernanceService implements GovernanceUseCase {
                 h.put("roles", new ArrayList<Map<String,Object>>());
                 return h;
             });
-            var role = new LinkedHashMap<String,Object>();
+            LinkedHashMap<String, Object> role = new LinkedHashMap<String,Object>();
             role.put("id", number(row.get("roleId")));
             role.put("name", row.get("roleName"));
             role.put("code", row.get("roleCode"));
             role.put("expiresAt", row.get("expiresAt"));
             rows(holder.get("roles")).add(role);
         }
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("code", code);
         result.put("applicationId", app);
         long total = dao.permissionHolderCount(app, code, department, visibleDepartments);

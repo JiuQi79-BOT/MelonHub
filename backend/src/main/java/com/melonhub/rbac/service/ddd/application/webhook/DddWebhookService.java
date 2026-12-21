@@ -1,5 +1,8 @@
 package com.melonhub.rbac.service.ddd.application.webhook;
 
+import com.melonhub.rbac.service.ddd.domain.repository.PageSlice;
+import com.melonhub.rbac.service.ddd.domain.repository.WebhookRepositoryPort.DueDelivery;
+
 import com.melonhub.rbac.service.ddd.application.common.DddBoundary;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.service.ddd.domain.model.WebhookEndpointAggregate;
@@ -78,10 +81,10 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
         this.deliveryEnabled = deliveryEnabled;
         this.timeoutMillis = timeoutMillis;
         this.maxAttempts = maxAttempts;
-        var threads = new AtomicInteger();
+        AtomicInteger threads = new AtomicInteger();
         int size = Math.max(1, concurrency);
         this.senders = new ThreadPoolExecutor(size, size, 60, TimeUnit.SECONDS, new ArrayBlockingQueue<>(BATCH), task -> {
-            var thread = new Thread(task, "ddd-webhook-sender-" + threads.incrementAndGet());
+            Thread thread = new Thread(task, "ddd-webhook-sender-" + threads.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         });
@@ -97,8 +100,8 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
 
     @Override
     public List<Map<String, Object>> webhooks(long app) {
-        var rows = repository.webhooks(app);
-        for (var row : rows) {
+        List<Map<String, Object>> rows = repository.webhooks(app);
+        for (Map<String, Object> row : rows) {
             row.put("events", List.of(((String) row.get("events")).split(",")));
         }
         return rows;
@@ -119,7 +122,7 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
             long id = repository.createWebhook(app, body.name().strip(), body.url().strip(), secret, events,
                     !Boolean.FALSE.equals(body.enabled()), actor);
             audit(actor, "WEBHOOK_CREATED", body.name(), app, body.url());
-            var result = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
             result.put("id", id);
             result.put("secret", secret);
             return result;
@@ -130,7 +133,7 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
     @Transactional
     public void update(long id, Requests.Webhook body, String actor) {
         DddBoundary.run(() -> {
-            var existing = repository.findWebhook(id).orElseThrow(() -> DomainException.missing("Webhook 不存在"));
+            WebhookEndpointAggregate existing = repository.findWebhook(id).orElseThrow(() -> DomainException.missing("Webhook 不存在"));
             String events = WebhookEndpointAggregate.validateAndJoinEvents(body.events());
             if (repository.updateWebhook(id, body.name().strip(), body.url().strip(), events, !Boolean.FALSE.equals(body.enabled())) == 0) {
                 throw DomainException.missing("Webhook 不存在");
@@ -147,7 +150,7 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
     @Transactional
     public void delete(long id, String actor) {
         DddBoundary.run(() -> {
-            var existing = repository.findWebhook(id).orElseThrow(() -> DomainException.missing("Webhook 不存在"));
+            WebhookEndpointAggregate existing = repository.findWebhook(id).orElseThrow(() -> DomainException.missing("Webhook 不存在"));
             repository.deleteWebhook(id);
             audit(actor, "WEBHOOK_DELETED", existing.name(), existing.applicationId(), existing.url());
         });
@@ -156,7 +159,7 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
     @Override
     public Map<String, Object> deliveries(long id, int page, int size) {
         webhook(id);
-        var slice = repository.deliveries(id, page, size);
+        PageSlice slice = repository.deliveries(id, page, size);
         return RbacUseCase.page(slice.items(), slice.total(), page, size);
     }
 
@@ -164,7 +167,7 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
     @Transactional
     public void test(long id, String actor) {
         DddBoundary.run(() -> {
-            var hook = repository.findWebhook(id).orElseThrow(() -> DomainException.missing("Webhook 不存在"));
+            WebhookEndpointAggregate hook = repository.findWebhook(id).orElseThrow(() -> DomainException.missing("Webhook 不存在"));
             hook.assertTestAllowed();
             repository.enqueueTest(id, payload(hook.applicationId(), "webhook.test",
                     Map.of("webhookId", id, "message", "MelonHub 测试事件")));
@@ -196,7 +199,7 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
     }
 
     private String payload(long app, String type, Map<String, Object> data) {
-        var body = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("type", type);
         body.put("applicationId", app);
         body.put("occurredAt", Instant.now().toString());
@@ -207,7 +210,7 @@ public class DddWebhookService implements WebhookUseCase, DomainEventPublisher {
     private void dispatch(int limit, Consumer<WebhookRepositoryPort.DueDelivery> sender) {
         try {
             repository.requeueStale(maxAttempts);
-            for (var delivery : repository.dueDeliveries(limit)) {
+            for (DueDelivery delivery : repository.dueDeliveries(limit)) {
                 if (repository.claimDelivery(delivery.id(), delivery.attempts()) == 0) continue;
                 sender.accept(delivery);
             }

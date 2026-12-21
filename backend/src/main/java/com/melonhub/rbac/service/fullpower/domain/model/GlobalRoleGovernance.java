@@ -1,7 +1,9 @@
 package com.melonhub.rbac.service.fullpower.domain.model;
 
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceKind;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.fullpower.domain.repository.AuthorizationStore;
+
+import com.melonhub.rbac.service.port.authorization.GovernanceKind;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
@@ -34,11 +36,22 @@ public final class GlobalRoleGovernance {
 
     private Set<Long> applicationIds = new HashSet<>();
 
-    protected GlobalRoleGovernance() {}
+    @lombok.Getter(lombok.AccessLevel.NONE)
+    private final AuthorizationStore repository;
 
-    public GlobalRoleGovernance(GovernanceKind kind, long userId, GlobalRole role, Set<Long> applications,
+    public static GlobalRoleGovernance create(AuthorizationStore repository, GovernanceKind kind, long userId, GlobalRole role, Set<Long> applications,
                                 Long sourceApplicationId, String reason, Integer durationDays,
                                 GlobalRoleGrant grant, String openedBy) {
+        return new GlobalRoleGovernance(repository, kind, userId, role, applications, sourceApplicationId, reason, durationDays, grant, openedBy);
+    }
+
+    /** 领域对象负责选择创建或更新，复用调用方事务。 */
+    public void save() { repository.save(this, id == null); }
+
+    private GlobalRoleGovernance(AuthorizationStore repository, GovernanceKind kind, long userId, GlobalRole role, Set<Long> applications,
+                                Long sourceApplicationId, String reason, Integer durationDays,
+                                GlobalRoleGrant grant, String openedBy) {
+        this.repository = java.util.Objects.requireNonNull(repository);
         this.kind = kind;
         this.status = kind == GovernanceKind.REQUEST ? GovernanceStatus.PENDING : GovernanceStatus.OPEN;
         this.userId = userId;

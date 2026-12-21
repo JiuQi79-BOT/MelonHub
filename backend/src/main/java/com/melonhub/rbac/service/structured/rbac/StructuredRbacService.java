@@ -1,5 +1,8 @@
 package com.melonhub.rbac.service.structured.rbac;
 
+import com.melonhub.rbac.dao.RbacDao.AuditFilter;
+import com.melonhub.rbac.dto.Requests.RoleExpiry;
+
 import com.melonhub.rbac.service.port.constraint.*;
 
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
@@ -10,9 +13,9 @@ import com.melonhub.rbac.dao.ContextDao;
 import com.melonhub.rbac.dao.GovernanceDao;
 import com.melonhub.rbac.dao.IdentityDao;
 import com.melonhub.rbac.dao.RbacDao;
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.ClientAddress;
 import com.melonhub.rbac.security.Credentials;
 import java.sql.Timestamp;
@@ -69,7 +72,7 @@ public class StructuredRbacService implements RbacUseCase {
     public Map<String,Object> health() {
         boolean database;
         try { database = dao.healthy(); } catch (RuntimeException e) { database = false; }
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("status", database ? "UP" : "DOWN");
         result.put("database", database ? "UP" : "DOWN");
         result.put("storage", "mysql");
@@ -119,7 +122,7 @@ public class StructuredRbacService implements RbacUseCase {
         audit(actor, "DEPARTMENT_DELETED", label[0], null, null, "编码 " + label[1]);
     }
     private static String remaining(Object... countUnitPairs) {
-        var parts = new ArrayList<String>();
+        ArrayList<String> parts = new ArrayList<String>();
         for (int i = 0; i < countUnitPairs.length; i += 2) {
             long n = (Long) countUnitPairs[i];
             if (n > 0) parts.add(n + " " + countUnitPairs[i + 1]);
@@ -131,9 +134,9 @@ public class StructuredRbacService implements RbacUseCase {
     public List<Map<String,Object>> applications(Collection<Long> visible) { return dao.applications(visible); }
     @Transactional public Map<String,Object> application(Requests.Application body, String actor) {
         long id = dao.createApplication(body.name(), body.code(), text(body.description()), text(body.owner()));
-        var key = newKey(id, "默认密钥", null, actor);
+        Map<String, Object> key = newKey(id, "默认密钥", null, actor);
         audit(actor, "APPLICATION_CREATED", body.name(), null, id, "编码 " + body.code() + "，已生成默认密钥 " + key.get("prefix"));
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("id", id);
         result.put("apiKey", key.get("apiKey"));
         result.put("keyId", key.get("id"));
@@ -168,7 +171,7 @@ public class StructuredRbacService implements RbacUseCase {
     @Transactional public Map<String,Object> createKey(long app, Requests.ApiKey body, String actor) {
         if (!dao.lockApplication(app)) throw ApiException.missing("软件不存在");
         if (dao.lockedActiveKeyCount(app) >= MAX_ACTIVE_KEYS) throw ApiException.conflict("每个软件最多保留 " + MAX_ACTIVE_KEYS + " 个有效密钥，请先吊销不用的密钥");
-        var key = newKey(app, body.name().strip(), body.expiresInDays(), actor);
+        Map<String, Object> key = newKey(app, body.name().strip(), body.expiresInDays(), actor);
         audit(actor, "API_KEY_CREATED", body.name(), null, app,
                 key.get("prefix") + (body.expiresInDays() == null ? "，永不过期" : "，" + body.expiresInDays() + " 天后过期"));
         return key;
@@ -184,7 +187,7 @@ public class StructuredRbacService implements RbacUseCase {
     @Transactional public String rotateKey(long app, String actor) {
         if (!dao.lockApplication(app)) throw ApiException.missing("软件不存在");
         int revoked = dao.revokeAllKeys(app);
-        var key = newKey(app, "轮换密钥 " + LocalDate.now(ZONE), null, actor);
+        Map<String, Object> key = newKey(app, "轮换密钥 " + LocalDate.now(ZONE), null, actor);
         cache.touchKeys(app);
         webhooks.emit(app, "apikey.revoked", Map.of("rotated", true, "revoked", revoked));
         audit(actor, "API_KEY_ROTATED", "application:" + app, null, app, "吊销 " + revoked + " 个旧密钥，新密钥 " + key.get("prefix"));
@@ -194,7 +197,7 @@ public class StructuredRbacService implements RbacUseCase {
         String key = Credentials.apiKey();
         Instant expires = days == null ? null : Instant.now().truncatedTo(ChronoUnit.SECONDS).plus(days, ChronoUnit.DAYS);
         long id = dao.createKey(app, name, Credentials.prefix(key), Credentials.hash(key), actor, expires == null ? null : Timestamp.from(expires));
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("id", id);
         result.put("name", name);
         result.put("prefix", Credentials.prefix(key));
@@ -206,7 +209,7 @@ public class StructuredRbacService implements RbacUseCase {
     // ---- users ----
     @Transactional(readOnly=true) public Map<String,Object> users(String keyword, Long department, Boolean enabled, Collection<Long> visibleDepartments,
                                                                  int page, int size) {
-        var result = dao.users(keyword, department, enabled, visibleDepartments, page, size);
+        com.melonhub.rbac.dao.RbacDao.Page result = dao.users(keyword, department, enabled, visibleDepartments, page, size);
         attach(result.items(), dao.memberships(ids(result.items())), "user_id", "department_id", "departmentIds");
         return page(result, page, size);
     }
@@ -221,7 +224,7 @@ public class StructuredRbacService implements RbacUseCase {
      * only add or remove memberships within its own departments.
      */
     @Transactional public long user(Requests.User body, Long id, String actor, Collection<Long> scope) {
-        var departments = new LinkedHashSet<>(body.departmentIds());
+        LinkedHashSet<Long> departments = new LinkedHashSet<>(body.departmentIds());
         if (scope != null && id == null && (departments.isEmpty() || !scope.containsAll(departments)))
             throw ApiException.forbidden("只能在自己管理的部门中创建用户");
         for (long dept : departments) if (!dao.departmentExists(dept)) throw ApiException.missing("部门不存在");
@@ -235,12 +238,12 @@ public class StructuredRbacService implements RbacUseCase {
         }
         String previous = dao.lockUser(id).orElseThrow(() -> ApiException.missing("用户不存在"));
         if (scope != null) {
-            var current = dao.lockedUserDepartments(id);
+            List<Long> current = dao.lockedUserDepartments(id);
             if (current.stream().noneMatch(scope::contains)) throw ApiException.forbidden("该用户不在你管理的部门中");
-            var outside = current.stream().filter(d -> !scope.contains(d)).collect(Collectors.toSet());
-            var wantedOutside = departments.stream().filter(d -> !scope.contains(d)).collect(Collectors.toSet());
+            Set<Long> outside = current.stream().filter(d -> !scope.contains(d)).collect(Collectors.toSet());
+            Set<Long> wantedOutside = departments.stream().filter(d -> !scope.contains(d)).collect(Collectors.toSet());
             if (!outside.equals(wantedOutside)) throw ApiException.forbidden("不能调整自己管理范围以外的部门成员关系");
-            var user = dao.user(id).orElseThrow();
+            Map<String, Object> user = dao.user(id).orElseThrow();
             boolean profileChanged = !previous.equals(body.externalId()) || !body.name().equals(user.get("name")) || !text(body.email()).equals(user.get("email"));
             if (!outside.isEmpty() && profileChanged) throw ApiException.forbidden("该用户还属于你管理范围以外的部门，只能调整所管部门内的成员关系");
         }
@@ -251,27 +254,27 @@ public class StructuredRbacService implements RbacUseCase {
             identity.renameCredential(id, body.externalId());
             identity.revokeUserSessions(id);
         }
-        var removed = dao.lockedUserDepartments(id).stream().filter(d -> !departments.contains(d)).toList();
-        var removedAssignments = dao.userRoleAssignments(id, removed);
+        List<Long> removed = dao.lockedUserDepartments(id).stream().filter(d -> !departments.contains(d)).toList();
+        List<Map<String, Object>> removedAssignments = dao.userRoleAssignments(id, removed);
         dao.removeUserRolesInDepartments(id, removed);
         for (long dept : removed) dao.removeMembership(id, dept);
         for (long dept : departments) dao.addMembership(id, dept);
         dao.clearInactiveDepartment(id);
         cache.touchUser(id);
         webhooks.emitAll("user.updated", Map.of("userId", id, "externalId", body.externalId()));
-        for (var group : removedAssignments.stream().collect(java.util.stream.Collectors.groupingBy(row ->
+        for (java.util.Map.Entry<String, List<Map<String, Object>>> group : removedAssignments.stream().collect(java.util.stream.Collectors.groupingBy(row ->
                 number(row.get("department_id")) + ":" + number(row.get("application_id")), LinkedHashMap::new, Collectors.toList())).entrySet()) {
-            var first = group.getValue().get(0);
+            Map<String, Object> first = group.getValue().get(0);
             long dept = number(first.get("department_id"));
             long app = number(first.get("application_id"));
-            var roleIds = group.getValue().stream().map(row -> number(row.get("role_id"))).toList();
-            var roleCodes = group.getValue().stream().map(row -> String.valueOf(row.get("role_code"))).toList();
+            List<Long> roleIds = group.getValue().stream().map(row -> number(row.get("role_id"))).toList();
+            List<String> roleCodes = group.getValue().stream().map(row -> String.valueOf(row.get("role_code"))).toList();
             contexts.revokeDomain(id, dept, app);
             webhooks.emit(app, "user.roles.changed", Map.of("userId", id, "externalId", body.externalId(),
                     "departmentId", dept, "removed", roleIds.size()));
             audit(actor, "USER_ROLES_UPDATED", body.externalId(), dept, app, "移除角色 " + String.join(", ", roleCodes));
         }
-        var detail = new ArrayList<String>();
+        ArrayList<String> detail = new ArrayList<String>();
         if (identityChanged) detail.add("外部标识由 " + previous + " 变更，原有上下文已失效");
         if (!removed.isEmpty()) detail.add("移出部门 " + removed.size() + " 个，相关角色已解除");
         audit(actor, "USER_UPDATED", label, null, null, String.join("；", detail));
@@ -298,7 +301,7 @@ public class StructuredRbacService implements RbacUseCase {
     /** A user an operator limited to some departments (scope) may disable, delete or sign out belongs only to those departments. */
     private void requireOwned(long user, Collection<Long> scope) {
         if (scope == null) return;
-        var departments = dao.lockedUserDepartments(user);
+        List<Long> departments = dao.lockedUserDepartments(user);
         if (departments.isEmpty() || !scope.containsAll(departments)) throw ApiException.forbidden("只能操作完全属于你所管部门的用户");
     }
     /** 现有事务内锁定用户，并校验其全部部门归属。 */
@@ -308,16 +311,16 @@ public class StructuredRbacService implements RbacUseCase {
         return external;
     }
     public Map<String,Object> userAccess(long id, Visibility visible) {
-        var user = dao.user(id).orElseThrow(() -> ApiException.missing("用户不存在"));
-        var memberOf = dao.userDepartments(id);
+        Map<String, Object> user = dao.user(id).orElseThrow(() -> ApiException.missing("用户不存在"));
+        List<Long> memberOf = dao.userDepartments(id);
         if (visible.departments() != null && memberOf.stream().noneMatch(visible::department)) throw ApiException.forbidden("该用户不在你管理的部门中");
         user.put("departmentIds", memberOf);
-        var domains = new LinkedHashMap<String,Map<String,Object>>();
-        for (var row : dao.accessRoles(id)) {
+        LinkedHashMap<String, Map<String, Object>> domains = new LinkedHashMap<String,Map<String,Object>>();
+        for (Map<String, Object> row : dao.accessRoles(id)) {
             long app = number(row.get("application_id"));
             if (!visible.application(app) || !visible.department(number(row.get("department_id")))) continue;
-            var domain = domains.computeIfAbsent(row.get("department_id") + ":" + app, k -> {
-                var d = new LinkedHashMap<String,Object>();
+            Map<String, Object> domain = domains.computeIfAbsent(row.get("department_id") + ":" + app, k -> {
+                LinkedHashMap<String, Object> d = new LinkedHashMap<String,Object>();
                 d.put("departmentId", number(row.get("department_id")));
                 d.put("departmentName", row.get("department_name"));
                 d.put("applicationId", app);
@@ -327,7 +330,7 @@ public class StructuredRbacService implements RbacUseCase {
                 d.put("permissions", new ArrayList<String>());
                 return d;
             });
-            var role = new LinkedHashMap<String,Object>();
+            LinkedHashMap<String, Object> role = new LinkedHashMap<String,Object>();
             role.put("id", number(row.get("id")));
             role.put("name", row.get("name"));
             role.put("code", row.get("code"));
@@ -336,11 +339,11 @@ public class StructuredRbacService implements RbacUseCase {
             role.put("grantedBy", row.get("granted_by"));
             rows(domain.get("roles")).add(role);
         }
-        for (var row : dao.accessPermissions(id)) {
-            var domain = domains.get(row.get("department_id") + ":" + number(row.get("application_id")));
+        for (Map<String, Object> row : dao.accessPermissions(id)) {
+            Map<String, Object> domain = domains.get(row.get("department_id") + ":" + number(row.get("application_id")));
             if (domain != null) strings(domain.get("permissions")).add((String) row.get("code"));
         }
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("user", user);
         result.put("domains", new ArrayList<>(domains.values()));
         result.put("contexts", contexts.activeContexts(id).stream()
@@ -361,14 +364,14 @@ public class StructuredRbacService implements RbacUseCase {
     // ---- roles and permissions in one isolation domain ----
     public List<Map<String,Object>> roles(long dept, long app) {
         domain(dept, app);
-        var roles = dao.roles(dept, app);
+        List<Map<String, Object>> roles = dao.roles(dept, app);
         attach(roles, dao.rolePermissions(dept, app), "role_id", "permission_id", "permissionIds");
         return roles;
     }
 
     @Transactional public void roleParents(long role, long dept, long app, List<Long> parents, String actor) {
         scoped("roles", role, dept, app);
-        var wanted = new LinkedHashSet<>(parents);
+        LinkedHashSet<Long> wanted = new LinkedHashSet<>(parents);
         if (wanted.contains(role) || dao.scopedCount("roles", wanted, dept, app) != wanted.size())
             throw ApiException.forbidden("继承角色必须属于当前隔离域且不能包含自身");
         for (long parent : wanted) {
@@ -436,10 +439,10 @@ public class StructuredRbacService implements RbacUseCase {
     }
     @Transactional public void rolePermissions(long role, long dept, long app, List<Long> permissions, String actor) {
         scoped("roles", role, dept, app);
-        var wanted = new LinkedHashSet<>(permissions);
+        LinkedHashSet<Long> wanted = new LinkedHashSet<>(permissions);
         if (dao.scopedCount("permissions", wanted, dept, app) != wanted.size()) throw ApiException.forbidden("关联记录不属于当前隔离域");
         if (!dao.lockRole(role)) throw ApiException.missing("角色不存在");
-        var before = new HashSet<>(dao.lockedRolePermissionIds(role));
+        HashSet<Long> before = new HashSet<>(dao.lockedRolePermissionIds(role));
         checkPermissions(role, app, wanted);
         dao.replaceRolePermissions(role, dept, app, wanted);
         cache.touchDomain(dept, app);
@@ -459,7 +462,7 @@ public class StructuredRbacService implements RbacUseCase {
      * attempt rolls back, releasing every lock, and the next attempt locks that user up front.
      */
     public void roleMembers(long role, long dept, long app, List<Long> users, String actor) {
-        var late = new TreeSet<Long>();
+        TreeSet<Long> late = new TreeSet<Long>();
         for (int attempt = 1; ; attempt++) {
             try {
                 memberAttempt.executeWithoutResult(status -> replaceRoleMembers(role, dept, app, users, late, actor));
@@ -477,24 +480,24 @@ public class StructuredRbacService implements RbacUseCase {
     }
     private void replaceRoleMembers(long role, long dept, long app, List<Long> users, Set<Long> known, String actor) {
         scoped("roles", role, dept, app);
-        var wanted = new LinkedHashSet<>(users);
-        var affected = new TreeSet<Long>(wanted);
+        LinkedHashSet<Long> wanted = new LinkedHashSet<>(users);
+        TreeSet<Long> affected = new TreeSet<Long>(wanted);
         affected.addAll(known);
         affected.addAll(dao.roleMemberIds(role));
         if (!dao.lockUsers(affected).containsAll(wanted)) throw ApiException.missing("用户不存在");
         if (!dao.lockRole(role)) throw ApiException.missing("角色不存在");
-        var before = new LinkedHashSet<>(dao.lockedRoleMemberIds(role));
-        var late = new TreeSet<Long>(before);
+        LinkedHashSet<Long> before = new LinkedHashSet<>(dao.lockedRoleMemberIds(role));
+        TreeSet<Long> late = new TreeSet<Long>(before);
         late.removeAll(affected);
         if (!late.isEmpty()) throw new LateMembers(late);
         if (dao.lockedMembers(wanted, dept) != wanted.size()) throw ApiException.forbidden("用户不属于当前部门");
-        var added = wanted.stream().filter(u -> !before.contains(u)).toList();
-        var removed = before.stream().filter(u -> !wanted.contains(u)).toList();
+        List<Long> added = wanted.stream().filter(u -> !before.contains(u)).toList();
+        List<Long> removed = before.stream().filter(u -> !wanted.contains(u)).toList();
         for (long id : added) rules.domainRoles(id, dept, app, List.of(role), List.of());
         for (long id : removed) rules.domainRoles(id, dept, app, List.of(), List.of(role));
         dao.removeRoleMembers(role, removed);
         dao.addRoleMembers(role, dept, app, added, actor);
-        var changed = new ArrayList<>(added);
+        ArrayList<Long> changed = new ArrayList<>(added);
         changed.addAll(removed);
         contexts.revokeDomain(changed, dept, app);
         cache.touchDomain(dept, app);
@@ -505,29 +508,29 @@ public class StructuredRbacService implements RbacUseCase {
     }
     public Map<String,Object> assignments(long user, long dept, long app) {
         domain(dept, app);
-        var current = dao.assignmentExpiries(user, dept, app);
-        var timed = new LinkedHashMap<Long,Object>();
+        Map<Long, Timestamp> current = dao.assignmentExpiries(user, dept, app);
+        LinkedHashMap<Long, Object> timed = new LinkedHashMap<Long,Object>();
         current.forEach((role, at) -> { if (at != null) timed.put(role, at); });
         return Map.of("roleIds", List.copyOf(current.keySet()), "roleExpiries", timed);
     }
     public Map<String,Object> domainAssignments(long dept, long app, String keyword, int page, int size) {
         domain(dept, app);
-        var result = dao.departmentMembers(dept, keyword, page, size);
-        var pairs = dao.domainRolePairs(dept, app, ids(result.items()));
+        com.melonhub.rbac.dao.RbacDao.Page result = dao.departmentMembers(dept, keyword, page, size);
+        List<Map<String, Object>> pairs = dao.domainRolePairs(dept, app, ids(result.items()));
         attach(result.items(), pairs, "user_id", "role_id", "roleIds");
-        var expiries = new HashMap<Long,Map<Long,Object>>();
-        for (var pair : pairs) {
+        HashMap<Long, Map<Long, Object>> expiries = new HashMap<Long,Map<Long,Object>>();
+        for (Map<String, Object> pair : pairs) {
             if (pair.get("expires_at") != null)
                 expiries.computeIfAbsent(number(pair.get("user_id")), k -> new LinkedHashMap<>()).put(number(pair.get("role_id")), pair.get("expires_at"));
         }
-        for (var item : result.items()) item.put("roleExpiries", expiries.getOrDefault(number(item.get("id")), Map.of()));
+        for (Map<String, Object> item : result.items()) item.put("roleExpiries", expiries.getOrDefault(number(item.get("id")), Map.of()));
         return page(result, page, size);
     }
     /** Adds selected roles to department members, keeping every existing active grant and its expiry. */
     @Transactional public Map<String,Object> addUserRoles(long dept, long app, Requests.BatchUserRoles body, String actor) {
         domain(dept, app);
-        var users = new TreeSet<>(body.userIds());
-        var roles = new TreeSet<>(body.roleIds());
+        TreeSet<Long> users = new TreeSet<>(body.userIds());
+        TreeSet<Long> roles = new TreeSet<>(body.roleIds());
         if (dao.lockUsers(users).size() != users.size()) throw ApiException.missing("用户不存在");
         if (dao.lockedMembers(users, dept) != users.size()) throw ApiException.forbidden("用户不属于当前部门");
         for (long role : roles) {
@@ -538,9 +541,9 @@ public class StructuredRbacService implements RbacUseCase {
         Timestamp expires = body.expiresInDays() == null ? null : Timestamp.from(now.plus(body.expiresInDays(), ChronoUnit.DAYS));
         int changedUsers = 0, grants = 0;
         for (long user : users) {
-            var current = dao.lockedAssignments(user, dept, app);
+            Map<Long, Timestamp> current = dao.lockedAssignments(user, dept, app);
             rules.domainRoles(user, dept, app, roles, List.of());
-            var added = new ArrayList<Long>();
+            ArrayList<Long> added = new ArrayList<Long>();
             for (long role : roles) {
                 Timestamp held = current.get(role);
                 if (current.containsKey(role) && (held == null || held.toInstant().isAfter(now))) continue;
@@ -576,17 +579,17 @@ public class StructuredRbacService implements RbacUseCase {
         domain(dept, app);
         String external = dao.lockUser(user).orElseThrow(() -> ApiException.missing("用户不存在"));
         if (!dao.lockedMember(user, dept)) throw ApiException.forbidden("用户不属于当前部门");
-        var wanted = new LinkedHashSet<>(roles);
+        LinkedHashSet<Long> wanted = new LinkedHashSet<>(roles);
         if (dao.scopedCount("roles", wanted, dept, app) != wanted.size()) throw ApiException.forbidden("关联记录不属于当前隔离域");
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-        var explicit = new HashMap<Long,Instant>();
-        for (var entry : expiries == null ? List.<Requests.RoleExpiry>of() : expiries) {
+        HashMap<Long, Instant> explicit = new HashMap<Long,Instant>();
+        for (RoleExpiry entry : expiries == null ? List.<Requests.RoleExpiry>of() : expiries) {
             if (!wanted.contains(entry.roleId())) throw ApiException.bad("只能为本次分配的角色设置到期时间");
             explicit.put(entry.roleId(), expiry(entry.expiresAt(), now));
         }
         Instant uniform = expiresInDays == null ? null : now.plus(expiresInDays, ChronoUnit.DAYS);
-        var current = dao.lockedAssignments(user, dept, app);
-        var removed = current.keySet().stream().filter(role -> !wanted.contains(role)).toList();
+        Map<Long, Timestamp> current = dao.lockedAssignments(user, dept, app);
+        List<Long> removed = current.keySet().stream().filter(role -> !wanted.contains(role)).toList();
         rules.validate(ConstraintScope.USER_ROLE, new ConstraintContext(user, 0, wanted, Set.of(), app, "domain"));
         dao.removeUserRoles(user, removed);
         int expiryChanges = 0;
@@ -629,11 +632,11 @@ public class StructuredRbacService implements RbacUseCase {
         if (source == target) throw ApiException.bad("源部门与目标部门不能相同");
         domain(source, app);
         domain(target, app);
-        var existingPermissions = new HashMap<String,Long>();
-        for (var p : dao.permissions(target, app)) existingPermissions.put((String) p.get("code"), number(p.get("id")));
-        var permissionMap = new HashMap<Long,Long>();
+        HashMap<String, Long> existingPermissions = new HashMap<String,Long>();
+        for (Map<String, Object> p : dao.permissions(target, app)) existingPermissions.put((String) p.get("code"), number(p.get("id")));
+        HashMap<Long, Long> permissionMap = new HashMap<Long,Long>();
         int permissionsCreated = 0;
-        for (var p : dao.permissions(source, app)) {
+        for (Map<String, Object> p : dao.permissions(source, app)) {
             String code = (String) p.get("code");
             Long mapped = existingPermissions.get(code);
             if (mapped == null) {
@@ -642,14 +645,14 @@ public class StructuredRbacService implements RbacUseCase {
             }
             permissionMap.put(number(p.get("id")), mapped);
         }
-        var existingRoles = new HashSet<String>();
-        for (var r : dao.roles(target, app)) existingRoles.add((String) r.get("code"));
-        var grants = new HashMap<Long,List<Long>>();
-        for (var pair : dao.rolePermissions(source, app)) {
+        HashSet<String> existingRoles = new HashSet<String>();
+        for (Map<String, Object> r : dao.roles(target, app)) existingRoles.add((String) r.get("code"));
+        HashMap<Long, List<Long>> grants = new HashMap<Long,List<Long>>();
+        for (Map<String, Object> pair : dao.rolePermissions(source, app)) {
             grants.computeIfAbsent(number(pair.get("role_id")), k -> new ArrayList<>()).add(permissionMap.get(number(pair.get("permission_id"))));
         }
         int rolesCreated = 0, rolesSkipped = 0;
-        for (var r : dao.roles(source, app)) {
+        for (Map<String, Object> r : dao.roles(source, app)) {
             if (existingRoles.contains((String) r.get("code"))) { rolesSkipped++; continue; }
             long created = dao.createRole(target, app, (String) r.get("name"), (String) r.get("code"), text((String) r.get("description")), Boolean.TRUE.equals(r.get("enabled")));
             checkPermissions(created, app, grants.getOrDefault(number(r.get("id")), List.of()));
@@ -659,7 +662,7 @@ public class StructuredRbacService implements RbacUseCase {
         int permissionsSkipped = permissionMap.size() - permissionsCreated;
         audit(actor, "DOMAIN_COPIED", "department:" + source + " -> department:" + target, target, app,
                 "新建权限 " + permissionsCreated + " 个、角色 " + rolesCreated + " 个；同编码跳过权限 " + permissionsSkipped + " 个、角色 " + rolesSkipped + " 个");
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("permissionsCreated", permissionsCreated);
         result.put("permissionsSkipped", permissionsSkipped);
         result.put("rolesCreated", rolesCreated);
@@ -674,24 +677,24 @@ public class StructuredRbacService implements RbacUseCase {
     public Map<String,Object> simulate(Requests.Simulation body) {
         long dept = body.departmentId(), app = body.applicationId();
         domain(dept, app);
-        var user = dao.user(body.userId()).orElseThrow(() -> ApiException.missing("用户不存在"));
-        var issues = new ArrayList<String>();
-        var notices = new ArrayList<String>();
+        Map<String, Object> user = dao.user(body.userId()).orElseThrow(() -> ApiException.missing("用户不存在"));
+        ArrayList<String> issues = new ArrayList<String>();
+        ArrayList<String> notices = new ArrayList<String>();
         if (!Boolean.TRUE.equals(user.get("enabled"))) issues.add("用户已停用");
         boolean applicationEnabled = dao.applicationEnabled(app);
         if (!applicationEnabled) issues.add("软件已停用");
         boolean member = dao.member(body.userId(), dept);
         if (!member) issues.add("用户不属于该部门");
-        var assigned = dao.userRolesInDomain(body.userId(), dept, app);
-        var usable = new LinkedHashSet<Long>();
-        for (var role : assigned) {
+        List<Map<String, Object>> assigned = dao.userRolesInDomain(body.userId(), dept, app);
+        LinkedHashSet<Long> usable = new LinkedHashSet<Long>();
+        for (Map<String, Object> role : assigned) {
             boolean expired = role.get("expiresAt") != null && ((Timestamp) role.get("expiresAt")).toInstant().isBefore(Instant.now());
             role.put("expired", expired);
             if (Boolean.TRUE.equals(role.get("enabled")) && !expired) usable.add(number(role.get("id")));
             else if (expired) notices.add("角色 " + role.get("code") + " 的授权已到期，不计入权限");
             else notices.add("角色 " + role.get("code") + " 已停用，不计入权限");
         }
-        var active = new LinkedHashSet<Long>();
+        LinkedHashSet<Long> active = new LinkedHashSet<Long>();
         if (body.activeRoleIds() == null) active.addAll(usable);
         else {
             for (long role : body.activeRoleIds()) {
@@ -699,11 +702,11 @@ public class StructuredRbacService implements RbacUseCase {
                 else issues.add("角色 " + role + " 不是该用户在此隔离域内已分配且启用的角色，业务系统创建上下文会被拒绝");
             }
         }
-        for (var role : assigned) role.put("active", active.contains(number(role.get("id"))));
-        var permissions = new LinkedHashMap<String,Map<String,Object>>();
-        for (var grant : dao.grants(active)) {
-            var permission = permissions.computeIfAbsent((String) grant.get("code"), code -> {
-                var p = new LinkedHashMap<String,Object>();
+        for (Map<String, Object> role : assigned) role.put("active", active.contains(number(role.get("id"))));
+        LinkedHashMap<String, Map<String, Object>> permissions = new LinkedHashMap<String,Map<String,Object>>();
+        for (Map<String, Object> grant : dao.grants(active)) {
+            Map<String, Object> permission = permissions.computeIfAbsent((String) grant.get("code"), code -> {
+                LinkedHashMap<String, Object> p = new LinkedHashMap<String,Object>();
                 p.put("id", number(grant.get("id")));
                 p.put("code", code);
                 p.put("name", grant.get("name"));
@@ -716,7 +719,7 @@ public class StructuredRbacService implements RbacUseCase {
         }
         boolean eligible = issues.isEmpty();
         Object currentDepartment = user.get("activeDepartmentId");
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("eligible", eligible);
         result.put("issues", issues);
         result.put("notices", notices);
@@ -727,7 +730,7 @@ public class StructuredRbacService implements RbacUseCase {
         result.put("roles", assigned);
         result.put("permissions", eligible ? new ArrayList<>(permissions.values()) : List.of());
         if (body.permissions() != null && !body.permissions().isEmpty()) {
-            var decisions = new LinkedHashMap<String,Boolean>();
+            LinkedHashMap<String, Boolean> decisions = new LinkedHashMap<String,Boolean>();
             for (String code : body.permissions()) decisions.put(code, eligible && permissions.containsKey(code));
             result.put("decisions", decisions);
             result.put("allowed", decisions.values().stream().allMatch(Boolean::booleanValue));
@@ -740,7 +743,7 @@ public class StructuredRbacService implements RbacUseCase {
                                      LocalDate from, LocalDate to, int page, int size) {
         Timestamp start = from == null ? null : Timestamp.from(from.atStartOfDay(ZONE).toInstant());
         Timestamp end = to == null ? null : Timestamp.from(to.plusDays(1).atStartOfDay(ZONE).toInstant());
-        var filter = new RbacDao.AuditFilter(dept, app, visible, actor, action, keyword, start, end);
+        AuditFilter filter = new RbacDao.AuditFilter(dept, app, visible, actor, action, keyword, start, end);
         return page(dao.events(filter, page, size), page, size);
     }
     public Map<String,Object> overview(long dept, long app) { domain(dept, app); return dao.overview(dept, app); }
@@ -748,18 +751,18 @@ public class StructuredRbacService implements RbacUseCase {
     // ---- helpers ----
     private String code(String table, long id) { return dao.codes(table, List.of(id)).stream().findFirst().orElse(table + ":" + id); }
     private String diff(String table, Set<Long> before, Set<Long> after) {
-        var added = after.stream().filter(id -> !before.contains(id)).toList();
-        var removed = before.stream().filter(id -> !after.contains(id)).toList();
+        List<Long> added = after.stream().filter(id -> !before.contains(id)).toList();
+        List<Long> removed = before.stream().filter(id -> !after.contains(id)).toList();
         if (added.isEmpty() && removed.isEmpty()) return "未变化";
-        var parts = new ArrayList<String>();
+        ArrayList<String> parts = new ArrayList<String>();
         if (!added.isEmpty()) parts.add("新增 " + String.join(", ", dao.codes(table, added)));
         if (!removed.isEmpty()) parts.add("移除 " + String.join(", ", dao.codes(table, removed)));
         return String.join("；", parts);
     }
     private static void attach(List<Map<String,Object>> items, List<Map<String,Object>> pairs, String ownerColumn, String valueColumn, String field) {
-        var grouped = new HashMap<Long,List<Long>>();
-        for (var pair : pairs) grouped.computeIfAbsent(number(pair.get(ownerColumn)), k -> new ArrayList<>()).add(number(pair.get(valueColumn)));
-        for (var item : items) item.put(field, grouped.getOrDefault(number(item.get("id")), List.of()));
+        HashMap<Long, List<Long>> grouped = new HashMap<Long,List<Long>>();
+        for (Map<String, Object> pair : pairs) grouped.computeIfAbsent(number(pair.get(ownerColumn)), k -> new ArrayList<>()).add(number(pair.get(valueColumn)));
+        for (Map<String, Object> item : items) item.put(field, grouped.getOrDefault(number(item.get("id")), List.of()));
     }
     private static List<Long> ids(List<Map<String,Object>> items) { return items.stream().map(item -> number(item.get("id"))).toList(); }
     private static long number(Object value) { return ((Number) value).longValue(); }
@@ -771,5 +774,15 @@ public class StructuredRbacService implements RbacUseCase {
     private void checkPermissions(long role, long app, java.util.Collection<Long> ids) {
         rules.validate(ConstraintScope.ROLE_PERMISSION,
                 new ConstraintContext(0, role, java.util.Set.of(), java.util.Set.copyOf(ids), app, "domain"));
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public com.melonhub.rbac.service.port.rbac.RbacUseCase.Contact contact(long id, Visibility visible) {
+        java.util.List<Long> departments = dao.userDepartments(id);
+        if (visible.departments() != null && (departments.isEmpty() || !visible.departments().containsAll(departments)))
+            throw com.melonhub.rbac.service.port.error.ApiException.forbidden("不能查看范围外用户的联系方式");
+        String name = (String) dao.user(id).orElseThrow(com.melonhub.rbac.service.port.error.ApiException::missing).get("name");
+        return new com.melonhub.rbac.service.port.rbac.RbacUseCase.Contact(name, dao.telephone(id).orElse(""));
     }
 }

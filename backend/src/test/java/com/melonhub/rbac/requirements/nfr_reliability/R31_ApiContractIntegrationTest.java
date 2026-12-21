@@ -188,7 +188,7 @@ public class R31_ApiContractIntegrationTest {
         JsonNode node = mapper.readTree(text);
         JsonNode kept = node;
         if (keep != null && node.isArray()) {
-            var rows = NODES.arrayNode();
+            ArrayNode rows = NODES.arrayNode();
             node.forEach(row -> { if (keep.test(row)) rows.add(row); });
             kept = rows;
         }
@@ -196,7 +196,7 @@ public class R31_ApiContractIntegrationTest {
         return node;
     }
     private static Predicate<JsonNode> ids(long... ids) {
-        var wanted = new TreeSet<Long>();
+        TreeSet<Long> wanted = new TreeSet<Long>();
         for (long id : ids) wanted.add(id);
         return row -> wanted.contains(row.path("id").asLong());
     }
@@ -213,20 +213,20 @@ public class R31_ApiContractIntegrationTest {
             return TextNode.valueOf(DATE.matcher(text).matches() ? "datetime:" + text.replaceAll("\\d", "d") : "string");
         }
         if (node.isArray()) {
-            var array = NODES.arrayNode();
+            ArrayNode array = NODES.arrayNode();
             JsonNode merged = null;
             for (JsonNode item : node) merged = merged == null ? shape(item) : merge(merged, shape(item));
             if (merged != null) array.add(merged);
             return array;
         }
-        var fields = new TreeMap<String, JsonNode>();
+        TreeMap<String, JsonNode> fields = new TreeMap<String, JsonNode>();
         node.fields().forEachRemaining(e -> {
             String key = NUMERIC_KEY.matcher(e.getKey()).matches() ? "<number>" : e.getKey();
             JsonNode value = key.equals("exportedAt") && e.getValue().isTextual()
                     ? instantShape(e.getValue()) : shape(e.getValue());
             fields.merge(key, value, R31_ApiContractIntegrationTest::merge);
         });
-        var object = NODES.objectNode();
+        ObjectNode object = NODES.objectNode();
         fields.forEach(object::set);
         return object;
     }
@@ -245,10 +245,10 @@ public class R31_ApiContractIntegrationTest {
     static JsonNode merge(JsonNode a, JsonNode b) {
         if (a.equals(b)) return a;
         if (a.isObject() && b.isObject()) {
-            var names = new TreeSet<String>();
+            TreeSet<String> names = new TreeSet<String>();
             a.fieldNames().forEachRemaining(names::add);
             b.fieldNames().forEachRemaining(names::add);
-            var object = NODES.objectNode();
+            ObjectNode object = NODES.objectNode();
             for (String name : names) {
                 JsonNode left = a.has(name) ? a.get(name) : TextNode.valueOf("absent");
                 JsonNode right = b.has(name) ? b.get(name) : TextNode.valueOf("absent");
@@ -262,12 +262,12 @@ public class R31_ApiContractIntegrationTest {
             return NODES.arrayNode().add(merge(a.get(0), b.get(0)));
         }
         if (a.isTextual() && b.isTextual()) {
-            var kinds = new TreeSet<String>(List.of(a.asText().split("\\|")));
+            TreeSet<String> kinds = new TreeSet<String>(List.of(a.asText().split("\\|")));
             kinds.addAll(List.of(b.asText().split("\\|")));
             return TextNode.valueOf(String.join("|", kinds));
         }
         // A container that is sometimes null or a scalar.
-        var choices = new ArrayList<JsonNode>();
+        ArrayList<JsonNode> choices = new ArrayList<JsonNode>();
         for (JsonNode side : new JsonNode[] {a, b}) {
             if (side.has("oneOf")) side.get("oneOf").forEach(choices::add); else choices.add(side);
         }
@@ -294,8 +294,8 @@ public class R31_ApiContractIntegrationTest {
         JsonNode expected = mapper.readTree(Files.readString(RECORDED));
         // 同一快照里的统一身份 HTTP 契约由 R39 在两套网络栈上校验。
         ((ObjectNode) expected).remove("identityContracts");
-        var problems = new ArrayList<String>();
-        var labels = new TreeSet<String>();
+        ArrayList<String> problems = new ArrayList<String>();
+        TreeSet<String> labels = new TreeSet<String>();
         expected.fieldNames().forEachRemaining(labels::add);
         actual.fieldNames().forEachRemaining(labels::add);
         for (String label : labels) {
@@ -311,7 +311,7 @@ public class R31_ApiContractIntegrationTest {
     private static void differences(String path, JsonNode want, JsonNode got, List<String> problems) {
         if (want.equals(got)) return;
         if (want.isObject() && got.isObject() && !want.has("oneOf") && !got.has("oneOf")) {
-            var names = new TreeSet<String>();
+            TreeSet<String> names = new TreeSet<String>();
             want.fieldNames().forEachRemaining(names::add);
             got.fieldNames().forEachRemaining(names::add);
             for (String name : names) {

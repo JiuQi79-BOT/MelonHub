@@ -1,6 +1,6 @@
 package com.melonhub.rbac.service.ddd.infrastructure;
 
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import com.melonhub.rbac.service.ddd.domain.model.ApplicationApi;
 import com.melonhub.rbac.service.ddd.domain.model.ApplicationPermission;
 import com.melonhub.rbac.service.ddd.domain.model.ConsoleOperatorScope;

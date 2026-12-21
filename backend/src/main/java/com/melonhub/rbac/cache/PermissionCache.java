@@ -186,7 +186,7 @@ public class PermissionCache implements com.melonhub.rbac.service.port.common.Au
 
     @SuppressWarnings("unchecked")
     private Set<String> touchedInTransaction() {
-        var touched = (Set<String>) TransactionSynchronizationManager.getResource(this);
+        Set<String> touched = (Set<String>) TransactionSynchronizationManager.getResource(this);
         if (touched != null) return touched;
         Set<String> created = new HashSet<>();
         TransactionSynchronizationManager.bindResource(this, created);

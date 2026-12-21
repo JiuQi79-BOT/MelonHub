@@ -1,7 +1,7 @@
 package com.melonhub.rbac.controller;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase;
 import jakarta.validation.Valid;
 import java.time.OffsetDateTime;

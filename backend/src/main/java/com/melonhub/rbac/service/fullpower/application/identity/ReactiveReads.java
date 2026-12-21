@@ -1,6 +1,6 @@
 package com.melonhub.rbac.service.fullpower.application.identity;
 
-import com.melonhub.rbac.service.fullpower.domain.gateway.IdentityGateway;
+import com.melonhub.rbac.service.port.identity.IdentityGateway;
 import org.springframework.cache.annotation.Cacheable;
 import reactor.core.publisher.Mono;
 

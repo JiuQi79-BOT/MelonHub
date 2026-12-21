@@ -3,7 +3,7 @@ package com.melonhub.rbac.controller;
 import static com.melonhub.rbac.security.AdminFunction.*;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.RequiresFunction;
 import com.melonhub.rbac.service.port.admin.AdminRoleUseCase;

@@ -1,11 +1,13 @@
 package com.melonhub.rbac.requirements.b_rbac_domain;
 
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.RbacIntegrationSupport;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -20,7 +22,7 @@ class R05_R08_DomainRbacIntegrationTest extends RbacIntegrationSupport {
     @Test void roleHierarchyInheritsPermissionsAndRejectsInvalidEdges() {
         r.roleParents(r2, d1, a1, List.of(r1), "test");
         r.userRoles(u1, d1, a1, List.of(r2), "test");
-        var token = issue(a1, d1);
+        String token = issue(a1, d1);
         assertThat(c.effective(a1, token).get("permissions")).isEqualTo(List.of("item:read", "item:write"));
         assertThat(r.roles(d1, a1).stream().filter(row -> ((Number) row.get("id")).longValue() == r2)
                 .findFirst().orElseThrow().get("parentRoleIds")).isEqualTo(List.of(r1));
@@ -37,7 +39,7 @@ class R05_R08_DomainRbacIntegrationTest extends RbacIntegrationSupport {
 
     @DisplayName("R5 数据库复合外键物理拒绝跨域关联")
     @Test void databaseForeignKeysAlsoRejectCrossDomainRelationships() {
-        assertThatThrownBy(() -> db.update("INSERT INTO role_permissions VALUES (?,?,?,?)", r1, pOther, d1, a1)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> db.update("INSERT INTO role_permissions(role_id,permission_id,department_id,application_id) VALUES (?,?,?,?)", r1, pOther, d1, a1)).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> db.update("INSERT INTO user_roles(user_id,role_id,department_id,application_id) VALUES (?,?,?,?)", u2, rOther, d1, a1)).isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -79,10 +81,10 @@ class R05_R08_DomainRbacIntegrationTest extends RbacIntegrationSupport {
 
     @DisplayName("R8 跨部门复制跳过已存在编码并复制角色权限绑定")
     @Test void domainCopySkipsExistingCodesAndCopiesGrants() {
-        var result = r.copyDomain(new Requests.DomainCopy(a1, d1, d2), "test");
+        Map<String, Object> result = r.copyDomain(new Requests.DomainCopy(a1, d1, d2), "test");
         assertThat(result).containsEntry("permissionsCreated", 1).containsEntry("permissionsSkipped", 1).containsEntry("rolesCreated", 1).containsEntry("rolesSkipped", 1);
-        var writer = r.roles(d2, a1).stream().filter(x -> "writer".equals(x.get("code"))).findFirst().orElseThrow();
-        var write = r.permissions(d2, a1).stream().filter(x -> "item:write".equals(x.get("code"))).findFirst().orElseThrow();
+        Map<String, Object> writer = r.roles(d2, a1).stream().filter(x -> "writer".equals(x.get("code"))).findFirst().orElseThrow();
+        Map<String, Object> write = r.permissions(d2, a1).stream().filter(x -> "item:write".equals(x.get("code"))).findFirst().orElseThrow();
         assertThat(writer.get("permissionIds")).isEqualTo(List.of(((Number) write.get("id")).longValue()));
         assertThatThrownBy(() -> r.copyDomain(new Requests.DomainCopy(a1, d1, d1), "test")).isInstanceOf(ApiException.class);
     }

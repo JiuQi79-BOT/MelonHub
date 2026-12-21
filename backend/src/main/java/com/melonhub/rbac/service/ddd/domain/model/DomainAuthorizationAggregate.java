@@ -94,7 +94,7 @@ public final class DomainAuthorizationAggregate {
     public IsolationDomain domain() { return domain; }
 
     public static String formatRemaining(Object... countUnitPairs) {
-        var parts = new ArrayList<String>();
+        ArrayList<String> parts = new ArrayList<String>();
         for (int i = 0; i < countUnitPairs.length; i += 2) {
             long n = (Long) countUnitPairs[i];
             if (n > 0) parts.add(n + " " + countUnitPairs[i + 1]);
@@ -124,11 +124,11 @@ public final class DomainAuthorizationAggregate {
             Instant now
     ) {
         Instant base = now.truncatedTo(ChronoUnit.SECONDS);
-        var wanted = new LinkedHashSet<>(requestedRoles);
-        var explicit = GrantDuration.resolveExplicitMap(wanted, overrides, base);
+        LinkedHashSet<Long> wanted = new LinkedHashSet<>(requestedRoles);
+        Map<Long, Instant> explicit = GrantDuration.resolveExplicitMap(wanted, overrides, base);
         Instant uniform = GrantDuration.fromDays(expiresInDays, base);
-        var removed = currentExpiries.keySet().stream().filter(role -> !wanted.contains(role)).toList();
-        var grants = new ArrayList<GrantChange>();
+        List<Long> removed = currentExpiries.keySet().stream().filter(role -> !wanted.contains(role)).toList();
+        ArrayList<GrantChange> grants = new ArrayList<GrantChange>();
         int expiryChanges = 0;
         for (long role : wanted) {
             boolean held = currentExpiries.containsKey(role);
@@ -154,11 +154,11 @@ public final class DomainAuthorizationAggregate {
     ) {
         Instant base = fixedNow.truncatedTo(ChronoUnit.SECONDS);
         Instant expires = GrantDuration.fromDays(expiresInDays, base);
-        var toAddByUser = new LinkedHashMap<Long, List<Long>>();
+        LinkedHashMap<Long, List<Long>> toAddByUser = new LinkedHashMap<Long, List<Long>>();
         int changedUsers = 0, grantsAdded = 0;
         for (long userId : orderedUsers) {
-            var current = currentAssignmentsByUser.getOrDefault(userId, Map.of());
-            var added = new ArrayList<Long>();
+            Map<Long, Instant> current = currentAssignmentsByUser.getOrDefault(userId, Map.of());
+            ArrayList<Long> added = new ArrayList<Long>();
             for (long roleId : orderedRoles) {
                 Instant held = current.get(roleId);
                 if (current.containsKey(roleId) && (held == null || held.isAfter(base))) continue;
@@ -178,13 +178,13 @@ public final class DomainAuthorizationAggregate {
             Set<Long> lockedUsers,
             Set<Long> currentMembers
     ) {
-        var late = new TreeSet<Long>(currentMembers);
+        TreeSet<Long> late = new TreeSet<Long>(currentMembers);
         late.removeAll(lockedUsers);
         if (!late.isEmpty()) {
             return new MemberSyncPlan(late, List.of(), List.of());
         }
-        var added = wantedUsers.stream().filter(u -> !currentMembers.contains(u)).toList();
-        var removed = currentMembers.stream().filter(u -> !wantedUsers.contains(u)).toList();
+        List<Long> added = wantedUsers.stream().filter(u -> !currentMembers.contains(u)).toList();
+        List<Long> removed = currentMembers.stream().filter(u -> !wantedUsers.contains(u)).toList();
         return new MemberSyncPlan(Set.of(), added, removed);
     }
 
@@ -199,20 +199,20 @@ public final class DomainAuthorizationAggregate {
         if (domain.departmentId() == targetDepartmentId) {
             throw DomainException.bad("源部门与目标部门不能相同");
         }
-        var targetPermByCode = new HashMap<String, Long>();
-        for (var p : targetPermissions) targetPermByCode.put(p.code(), p.id());
-        var permsToCreate = new ArrayList<PermissionSpec>();
-        var existingMap = new HashMap<Long, Long>();
-        for (var p : sourcePermissions) {
+        HashMap<String, Long> targetPermByCode = new HashMap<String, Long>();
+        for (PermissionSpec p : targetPermissions) targetPermByCode.put(p.code(), p.id());
+        ArrayList<PermissionSpec> permsToCreate = new ArrayList<PermissionSpec>();
+        HashMap<Long, Long> existingMap = new HashMap<Long, Long>();
+        for (PermissionSpec p : sourcePermissions) {
             Long mapped = targetPermByCode.get(p.code());
             if (mapped == null) permsToCreate.add(p);
             else existingMap.put(p.id(), mapped);
         }
-        var existingRoleCodes = new HashSet<String>();
-        for (var r : targetRoles) existingRoleCodes.add(r.code());
-        var rolesToCreate = new ArrayList<RoleCopyItem>();
+        HashSet<String> existingRoleCodes = new HashSet<String>();
+        for (RoleSpec r : targetRoles) existingRoleCodes.add(r.code());
+        ArrayList<RoleCopyItem> rolesToCreate = new ArrayList<RoleCopyItem>();
         int rolesSkipped = 0;
-        for (var r : sourceRoles) {
+        for (RoleSpec r : sourceRoles) {
             if (existingRoleCodes.contains(r.code())) {
                 rolesSkipped++;
             } else {
@@ -223,11 +223,11 @@ public final class DomainAuthorizationAggregate {
     }
 
     public SelfAccessPreparation prepareSelfAccess(List<AssignedDomainRole> assignedRoles, Instant now) {
-        var usable = new ArrayList<Long>();
-        var views = new ArrayList<Map<String, Object>>();
-        for (var role : assignedRoles) {
+        ArrayList<Long> usable = new ArrayList<Long>();
+        ArrayList<Map<String, Object>> views = new ArrayList<Map<String, Object>>();
+        for (AssignedDomainRole role : assignedRoles) {
             if (role.isEffectiveAt(now)) usable.add(role.id());
-            var item = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("id", role.id());
             item.put("name", role.name());
             item.put("code", role.code());
@@ -239,9 +239,9 @@ public final class DomainAuthorizationAggregate {
     }
 
     public Map<String, Object> buildSelfAccessResult(long userId, SelfAccessPreparation prep, List<PermissionGrant> grants) {
-        var permissionCodes = new LinkedHashSet<String>();
-        for (var grant : grants) permissionCodes.add(grant.code());
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashSet<String> permissionCodes = new LinkedHashSet<String>();
+        for (PermissionGrant grant : grants) permissionCodes.add(grant.code());
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("userId", userId);
         result.put("departmentId", domain.departmentId());
         result.put("applicationId", domain.applicationId());
@@ -258,14 +258,14 @@ public final class DomainAuthorizationAggregate {
             Collection<Long> requestedActiveRoleIds,
             Instant now
     ) {
-        var issues = new ArrayList<String>();
-        var notices = new ArrayList<String>();
+        ArrayList<String> issues = new ArrayList<String>();
+        ArrayList<String> notices = new ArrayList<String>();
         if (!userEnabled) issues.add("用户已停用");
         if (!applicationEnabled) issues.add("软件已停用");
         if (!member) issues.add("用户不属于该部门");
 
-        var usable = new LinkedHashSet<Long>();
-        for (var role : assignedRoles) {
+        LinkedHashSet<Long> usable = new LinkedHashSet<Long>();
+        for (AssignedDomainRole role : assignedRoles) {
             boolean expired = role.isExpiredAt(now);
             if (role.enabled() && !expired) {
                 usable.add(role.id());
@@ -275,7 +275,7 @@ public final class DomainAuthorizationAggregate {
                 notices.add("角色 " + role.code() + " 已停用，不计入权限");
             }
         }
-        var active = new LinkedHashSet<Long>();
+        LinkedHashSet<Long> active = new LinkedHashSet<Long>();
         if (requestedActiveRoleIds == null) {
             active.addAll(usable);
         } else {
@@ -287,9 +287,9 @@ public final class DomainAuthorizationAggregate {
                 }
             }
         }
-        var views = new ArrayList<Map<String, Object>>();
-        for (var role : assignedRoles) {
-            var item = new LinkedHashMap<String, Object>();
+        ArrayList<Map<String, Object>> views = new ArrayList<Map<String, Object>>();
+        for (AssignedDomainRole role : assignedRoles) {
+            LinkedHashMap<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("id", role.id());
             item.put("name", role.name());
             item.put("code", role.code());
@@ -311,9 +311,9 @@ public final class DomainAuthorizationAggregate {
             List<PermissionGrant> activeGrants,
             List<String> requestedPermissions
     ) {
-        var permissions = aggregateGrants(activeGrants);
+        Map<String, Map<String, Object>> permissions = aggregateGrants(activeGrants);
         boolean eligible = assessment.issues().isEmpty();
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("eligible", eligible);
         result.put("issues", assessment.issues());
         result.put("notices", assessment.notices());
@@ -324,7 +324,7 @@ public final class DomainAuthorizationAggregate {
         result.put("roles", assessment.roleViews());
         result.put("permissions", eligible ? new ArrayList<>(permissions.values()) : List.of());
         if (requestedPermissions != null && !requestedPermissions.isEmpty()) {
-            var decisions = new LinkedHashMap<String, Boolean>();
+            LinkedHashMap<String, Boolean> decisions = new LinkedHashMap<String, Boolean>();
             for (String code : requestedPermissions) {
                 decisions.put(code, eligible && permissions.containsKey(code));
             }
@@ -336,7 +336,7 @@ public final class DomainAuthorizationAggregate {
 
     public static String describeSetDiff(Collection<String> added, Collection<String> removed) {
         if (added.isEmpty() && removed.isEmpty()) return "未变化";
-        var parts = new ArrayList<String>();
+        ArrayList<String> parts = new ArrayList<String>();
         if (!added.isEmpty()) parts.add("新增 " + String.join(", ", added));
         if (!removed.isEmpty()) parts.add("移除 " + String.join(", ", removed));
         return String.join("；", parts);
@@ -344,10 +344,10 @@ public final class DomainAuthorizationAggregate {
 
     @SuppressWarnings("unchecked")
     private static Map<String, Map<String, Object>> aggregateGrants(List<PermissionGrant> grants) {
-        var permissions = new LinkedHashMap<String, Map<String, Object>>();
-        for (var grant : grants) {
-            var permission = permissions.computeIfAbsent(grant.code(), code -> {
-                var p = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Map<String, Object>> permissions = new LinkedHashMap<String, Map<String, Object>>();
+        for (PermissionGrant grant : grants) {
+            Map<String, Object> permission = permissions.computeIfAbsent(grant.code(), code -> {
+                LinkedHashMap<String, Object> p = new LinkedHashMap<String, Object>();
                 p.put("id", grant.permissionId());
                 p.put("code", code);
                 p.put("name", grant.name());

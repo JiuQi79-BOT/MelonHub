@@ -16,7 +16,7 @@ public interface AuthUseCase extends ApplicationKeyAuthenticator {
     int PASSWORD_MAX_BYTES = 72;
 
     static Map<String, Object> view(AdminPrincipal principal) {
-        var view = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> view = new LinkedHashMap<String, Object>();
         view.put("id", principal.id());
         view.put("username", principal.username());
         view.put("displayName", principal.displayName());

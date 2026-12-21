@@ -1,5 +1,10 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.service.port.common.Visibility;
+
+import com.melonhub.rbac.dao.Jpql.Where;
+import jakarta.persistence.Query;
+
 import com.melonhub.rbac.service.port.authorization.AuthorizationSubjects;
 
 import com.melonhub.rbac.entity.Application;
@@ -66,19 +71,19 @@ public class RbacDao implements AuthorizationSubjects {
     // ---- helpers ----
     private int update(String jpql, Object... namedValues) {
         em.flush();
-        var query = em.createQuery(jpql);
+        Query query = em.createQuery(jpql);
         for (int i = 0; i < namedValues.length; i += 2) query.setParameter((String) namedValues[i], namedValues[i + 1]);
         int changed = query.executeUpdate();
         em.clear();
         return changed;
     }
     private long count(String jpql, Object... namedValues) {
-        var query = em.createQuery(jpql, Long.class);
+        TypedQuery<Long> query = em.createQuery(jpql, Long.class);
         for (int i = 0; i < namedValues.length; i += 2) query.setParameter((String) namedValues[i], namedValues[i + 1]);
         return query.getSingleResult();
     }
     private <T> TypedQuery<T> query(String jpql, Class<T> type, Object... namedValues) {
-        var query = em.createQuery(jpql, type);
+        TypedQuery<T> query = em.createQuery(jpql, type);
         for (int i = 0; i < namedValues.length; i += 2) query.setParameter((String) namedValues[i], namedValues[i + 1]);
         return query;
     }
@@ -101,10 +106,10 @@ public class RbacDao implements AuthorizationSubjects {
     /** Adds a count per id, read with one grouped query, to each row under the given key. */
     private void attachCounts(List<Map<String,Object>> rows, String key, String groupedJpql) {
         if (rows.isEmpty()) return;
-        var counts = new HashMap<Long,Long>();
-        for (var tuple : query(groupedJpql, Tuple.class, "ids", rows.stream().map(r -> (Long) r.get("id")).toList()).getResultList())
+        HashMap<Long, Long> counts = new HashMap<Long,Long>();
+        for (Tuple tuple : query(groupedJpql, Tuple.class, "ids", rows.stream().map(r -> (Long) r.get("id")).toList()).getResultList())
             counts.put(tuple.get(0, Long.class), tuple.get(1, Long.class));
-        for (var row : rows) row.put(key, counts.getOrDefault((Long) row.get("id"), 0L));
+        for (Map<String, Object> row : rows) row.put(key, counts.getOrDefault((Long) row.get("id"), 0L));
     }
     /** A LIKE pattern for the search methods; they match it with escape '!'. */
     public static String like(String keyword) { return Jpql.like(keyword); }
@@ -169,9 +174,9 @@ public class RbacDao implements AuthorizationSubjects {
 
     // ---- departments ----
     public List<Map<String,Object>> departments(Collection<Long> visible) {
-        var where = new Jpql.Where();
+        Where where = new Jpql.Where();
         if (visible != null) where.in("d.id", visible);
-        var rows = Jpql.rows(where.bind(em.createQuery("select d.id as id, d.name as name, d.code as code, d.createdAt as createdAt from Department d"
+        List<Map<String, Object>> rows = Jpql.rows(where.bind(em.createQuery("select d.id as id, d.name as name, d.code as code, d.createdAt as createdAt from Department d"
                 + where.text + " order by d.id", Tuple.class)).getResultList());
         attachCounts(rows, "memberCount", "select m.department.id, count(m) from Membership m where m.department.id in :ids group by m.department.id");
         attachCounts(rows, "roleCount", "select r.department.id, count(r) from Role r where r.department.id in :ids group by r.department.id");
@@ -185,9 +190,9 @@ public class RbacDao implements AuthorizationSubjects {
 
     // ---- applications and keys ----
     public List<Map<String,Object>> applications(Collection<Long> visible) {
-        var where = new Jpql.Where();
+        Where where = new Jpql.Where();
         if (visible != null) where.in("a.id", visible);
-        var rows = Jpql.rows(where.bind(em.createQuery("""
+        List<Map<String, Object>> rows = Jpql.rows(where.bind(em.createQuery("""
                 select a.id as id, a.name as name, a.code as code, a.description as description, a.owner as owner, a.enabled as enabled,
                        a.rateLimit as rateLimit, a.createdAt as createdAt from Application a""" + where.text + " order by a.id", Tuple.class)).getResultList());
         attachCounts(rows, "roleCount", "select r.application.id, count(r) from Role r where r.application.id in :ids group by r.application.id");
@@ -252,7 +257,7 @@ public class RbacDao implements AuthorizationSubjects {
     }
     /** visibleDepartments limits the list to members of those departments; null lists every user. */
     public Page users(String keyword, Long department, Boolean enabled, Collection<Long> visibleDepartments, int page, int size) {
-        var where = new Jpql.Where();
+        Where where = new Jpql.Where();
         if (visibleDepartments != null) members(where, visibleDepartments);
         if (enabled != null) where.and("u.enabled = ?", enabled);
         if (department != null) where.and("exists (select 1 from Membership m where m.user.id = u.id and m.department.id = ?)", department);
@@ -351,7 +356,7 @@ public class RbacDao implements AuthorizationSubjects {
     }
     /** Adds the membership unless it exists; callers hold the user row, so no concurrent insert races this one. */
     public void addMembership(long user, long dept) {
-        var id = new MembershipId(user, dept);
+        MembershipId id = new MembershipId(user, dept);
         if (em.find(Membership.class, id) != null) return;
         persisted(new Membership().setId(id).setUser(em.getReference(User.class, user)).setDepartment(em.getReference(Department.class, dept)));
     }
@@ -373,25 +378,25 @@ public class RbacDao implements AuthorizationSubjects {
     }
     public List<Map<String,Object>> accessRoles(long user) {
         return rows("""
-                select ur.departmentId as department_id, d.name as department_name, ur.applicationId as application_id, a.name as application_name,
+                select ur as verifiedRelation, ur.departmentId as department_id, d.name as department_name, ur.applicationId as application_id, a.name as application_name,
                        a.enabled as application_enabled, r.id as id, r.name as name, r.code as code, r.enabled as enabled, ur.expiresAt as expires_at,
                        ur.grantedBy as granted_by
                 from UserRole ur join ur.role r join ur.department d join ur.application a
                 where ur.user.id = :user order by ur.departmentId, ur.applicationId, r.id""", "user", user);
     }
     public List<Map<String,Object>> accessPermissions(long user) {
-        var direct = rows("""
-select ur.role.id as role_id, ur.departmentId as department_id, ur.applicationId as application_id
+        List<Map<String, Object>> direct = rows("""
+select ur as verifiedRelation, ur.role.id as role_id, ur.departmentId as department_id, ur.applicationId as application_id
                 from UserRole ur where ur.user.id = :user and """ + CURRENT, "user", user);
-        var result = new ArrayList<Map<String,Object>>();
-        var grouped = new LinkedHashMap<String, List<Long>>();
-        for (var row : direct) grouped.computeIfAbsent(row.get("department_id") + ":" + row.get("application_id"), k -> new ArrayList<>())
+        ArrayList<Map<String, Object>> result = new ArrayList<Map<String,Object>>();
+        LinkedHashMap<String, List<Long>> grouped = new LinkedHashMap<String, List<Long>>();
+        for (Map<String, Object> row : direct) grouped.computeIfAbsent(row.get("department_id") + ":" + row.get("application_id"), k -> new ArrayList<>())
                 .add(number(row.get("role_id")));
-        for (var entry : grouped.entrySet()) {
+        for (java.util.Map.Entry<String, List<Long>> entry : grouped.entrySet()) {
             String[] domain = entry.getKey().split(":");
             long dept = Long.parseLong(domain[0]), app = Long.parseLong(domain[1]);
             for (String code : permissionCodes(inheritedRoleIds(entry.getValue(), dept, app))) {
-                var row = new LinkedHashMap<String,Object>();
+                LinkedHashMap<String, Object> row = new LinkedHashMap<String,Object>();
                 row.put("department_id", dept); row.put("application_id", app); row.put("code", code); result.add(row);
             }
         }
@@ -400,12 +405,12 @@ select ur.role.id as role_id, ur.departmentId as department_id, ur.applicationId
 
     // ---- roles and permissions of one domain ----
     public List<Map<String,Object>> roles(long dept, long app) {
-        var rows = rows("""
+        List<Map<String, Object>> rows = rows("""
                 select r.id as id, r.name as name, r.code as code, r.description as description, r.enabled as enabled, r.createdAt as createdAt
                 from Role r where r.department.id = :dept and r.application.id = :app order by r.id""", "dept", dept, "app", app);
         attachCounts(rows, "memberCount", "select ur.role.id, count(ur) from UserRole ur where ur.role.id in :ids group by ur.role.id");
-        var parents = roleInheritancePairs(dept, app);
-        for (var row : rows) {
+        List<Map<String, Object>> parents = roleInheritancePairs(dept, app);
+        for (Map<String, Object> row : rows) {
             long id = number(row.get("id"));
             row.put("parentRoleIds", parents.stream().filter(p -> number(p.get("child_role_id")) == id)
                     .map(p -> number(p.get("parent_role_id"))).toList());
@@ -414,11 +419,11 @@ select ur.role.id as role_id, ur.departmentId as department_id, ur.applicationId
     }
     public List<Map<String,Object>> rolePermissions(long dept, long app) {
         return rows("""
-                select rp.role.id as role_id, rp.permission.id as permission_id from RolePermission rp
+                select rp as verifiedRelation, rp.role.id as role_id, rp.permission.id as permission_id from RolePermission rp
                 where rp.departmentId = :dept and rp.applicationId = :app order by rp.permission.id""", "dept", dept, "app", app);
     }
     public List<Map<String,Object>> permissions(long dept, long app) {
-        var rows = rows("""
+        List<Map<String, Object>> rows = rows("""
                 select p.id as id, p.name as name, p.code as code, p.resource as resource, p.action as action, p.createdAt as createdAt
                 from Permission p where p.department.id = :dept and p.application.id = :app order by p.id""", "dept", dept, "app", app);
         attachCounts(rows, "roleCount", "select rp.permission.id, count(rp) from RolePermission rp where rp.permission.id in :ids group by rp.permission.id");
@@ -446,7 +451,8 @@ select ur.role.id as role_id, ur.departmentId as department_id, ur.applicationId
     }
     public int deletePermission(long id) { return update("delete from Permission p where p.id = :id", "id", id); }
     public List<Long> rolePermissionIds(long role) {
-        return query("select rp.permission.id from RolePermission rp where rp.role.id = :role", Long.class, "role", role).getResultList();
+        return query("select rp from RolePermission rp where rp.role.id = :role", RolePermission.class, "role", role).getResultList()
+                .stream().map(link -> link.getId().getPermissionId()).toList();
     }
     /** Serializes whole-set edits of one role's permissions or members. */
     public boolean lockRole(long role) {
@@ -462,7 +468,7 @@ select ur.role.id as role_id, ur.departmentId as department_id, ur.applicationId
     }
     public void replaceRolePermissions(long role, long dept, long app, Collection<Long> permissions) {
         update("delete from RolePermission rp where rp.role.id = :role", "role", role);
-        var owner = em.getReference(Role.class, role);
+        Role owner = em.getReference(Role.class, role);
         for (long permission : permissions)
             em.persist(new RolePermission().setId(new RolePermissionId(role, permission)).setRole(owner)
                     .setPermission(em.getReference(Permission.class, permission)).setDepartmentId(dept).setApplicationId(app));
@@ -495,11 +501,11 @@ select ri.id.parentRoleId from RoleInheritance ri where ri.id.childRoleId = :chi
 
     /** Returns the selected roles and every transitive parent role in this isolation domain. */
     public List<Long> inheritedRoleIds(Collection<Long> roots, long dept, long app) {
-        var parents = new LinkedHashMap<Long, List<Long>>();
-        for (var pair : roleInheritancePairs(dept, app))
+        LinkedHashMap<Long, List<Long>> parents = new LinkedHashMap<Long, List<Long>>();
+        for (Map<String, Object> pair : roleInheritancePairs(dept, app))
             parents.computeIfAbsent(number(pair.get("child_role_id")), k -> new ArrayList<>()).add(number(pair.get("parent_role_id")));
-        var result = new LinkedHashSet<Long>();
-        var pending = new ArrayList<Long>(roots);
+        LinkedHashSet<Long> result = new LinkedHashSet<Long>();
+        ArrayList<Long> pending = new ArrayList<Long>(roots);
         while (!pending.isEmpty()) {
             long role = pending.remove(pending.size() - 1);
             if (!result.add(role)) continue;
@@ -510,11 +516,11 @@ select ri.id.parentRoleId from RoleInheritance ri where ri.id.childRoleId = :chi
 
     private List<Long> expandRoleIds(Collection<Long> roots) {
         if (roots.isEmpty()) return List.of();
-        var grouped = new LinkedHashMap<String, List<Long>>();
-        for (var row : rows("select r.id as id, r.department.id as dept, r.application.id as app from Role r where r.id in :ids", "ids", roots))
+        LinkedHashMap<String, List<Long>> grouped = new LinkedHashMap<String, List<Long>>();
+        for (Map<String, Object> row : rows("select r.id as id, r.department.id as dept, r.application.id as app from Role r where r.id in :ids", "ids", roots))
             grouped.computeIfAbsent(row.get("dept") + ":" + row.get("app"), k -> new ArrayList<>()).add(number(row.get("id")));
-        var result = new LinkedHashSet<Long>();
-        for (var e : grouped.entrySet()) {
+        LinkedHashSet<Long> result = new LinkedHashSet<Long>();
+        for (java.util.Map.Entry<String, List<Long>> e : grouped.entrySet()) {
             String[] domain = e.getKey().split(":");
             result.addAll(inheritedRoleIds(e.getValue(), Long.parseLong(domain[0]), Long.parseLong(domain[1])));
         }
@@ -524,25 +530,27 @@ select ri.id.parentRoleId from RoleInheritance ri where ri.id.childRoleId = :chi
     private List<String> permissionCodes(Collection<Long> roles) {
         if (roles.isEmpty()) return List.of();
         return query("""
-select distinct p.code from RolePermission rp join rp.permission p join rp.role r
-                where rp.role.id in :roles and r.enabled = true order by p.code""", String.class, "roles", roles).getResultList();
+select p.code, rp from RolePermission rp join rp.permission p join rp.role r
+                where rp.role.id in :roles and r.enabled = true order by p.code""", Tuple.class, "roles", roles).getResultList()
+                .stream().map(row -> row.get(0, String.class)).distinct().toList();
     }
 
     // ---- assignments ----
     private static final String DOMAIN_ASSIGNMENTS = "from UserRole ur where ur.user.id = :user and ur.departmentId = :dept and ur.applicationId = :app";
     public List<Long> assignedRoles(long user, long dept, long app) {
-        return query("select ur.role.id " + DOMAIN_ASSIGNMENTS + " order by ur.role.id", Long.class, "user", user, "dept", dept, "app", app).getResultList();
+        return query("select ur " + DOMAIN_ASSIGNMENTS + " order by ur.role.id", UserRole.class, "user", user, "dept", dept, "app", app)
+                .getResultList().stream().map(grant -> grant.getId().getRoleId()).toList();
     }
     /** The user's current assignments in one domain (role id to expiry, null when permanent), without locking. */
     public Map<Long,Timestamp> assignmentExpiries(long user, long dept, long app) {
-        var result = new LinkedHashMap<Long,Timestamp>();
-        for (var t : query("select ur.role.id, ur.expiresAt " + DOMAIN_ASSIGNMENTS + " order by ur.role.id", Tuple.class, "user", user, "dept", dept, "app", app)
+        LinkedHashMap<Long, Timestamp> result = new LinkedHashMap<Long,Timestamp>();
+        for (Tuple t : query("select ur.role.id, ur.expiresAt, ur " + DOMAIN_ASSIGNMENTS + " order by ur.role.id", Tuple.class, "user", user, "dept", dept, "app", app)
                 .getResultList()) result.put(t.get(0, Long.class), t.get(1) == null ? null : Timestamp.from(t.get(1, Instant.class)));
         return result;
     }
     /** The user's current assignments in one domain (role id to expiry, null when permanent), locked for replacement. */
     public Map<Long,Timestamp> lockedAssignments(long user, long dept, long app) {
-        var result = new LinkedHashMap<Long,Timestamp>();
+        LinkedHashMap<Long, Timestamp> result = new LinkedHashMap<Long,Timestamp>();
         for (UserRole assignment : lockedRead(query("select ur " + DOMAIN_ASSIGNMENTS + " order by ur.role.id", UserRole.class, "user", user, "dept", dept, "app", app),
                 LockModeType.PESSIMISTIC_WRITE))
             result.put(assignment.getId().getRoleId(), assignment.getExpiresAt() == null ? null : Timestamp.from(assignment.getExpiresAt()));
@@ -555,7 +563,7 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
     public List<Map<String,Object>> userRoleAssignments(long user, Collection<Long> departments) {
         if (departments.isEmpty()) return List.of();
         return rows("""
-                select ur.departmentId as department_id, ur.applicationId as application_id,
+                select ur as verifiedRelation, ur.departmentId as department_id, ur.applicationId as application_id,
                        ur.role.id as role_id, ur.role.code as role_code
                 from UserRole ur where ur.user.id = :user and ur.departmentId in :departments
                 order by ur.departmentId, ur.applicationId, ur.role.id""", "user", user, "departments", departments);
@@ -567,11 +575,12 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
     }
     public List<Map<String,Object>> roleMembers(long role) {
         return rows("""
-                select u.id as id, u as name, u.externalId as externalId, u.email as email, u.enabled as enabled
+                select ur as verifiedRelation, u.id as id, u as name, u.externalId as externalId, u.email as email, u.enabled as enabled
                 from UserRole ur join ur.user u where ur.role.id = :role order by u.id""", "role", role);
     }
     public List<Long> roleMemberIds(long role) {
-        return query("select ur.user.id from UserRole ur where ur.role.id = :role order by ur.user.id", Long.class, "role", role).getResultList();
+        return query("select ur from UserRole ur where ur.role.id = :role order by ur.user.id", UserRole.class, "role", role).getResultList()
+                .stream().map(grant -> grant.getId().getUserId()).toList();
     }
     public List<Long> lockedRoleMemberIds(long role) {
         return lockedRead(query("select ur from UserRole ur where ur.role.id = :role order by ur.user.id", UserRole.class, "role", role),
@@ -592,7 +601,7 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
                 .setGrantId(UUID.randomUUID().toString());
     }
     public Page departmentMembers(long dept, String keyword, int page, int size) {
-        var where = new Jpql.Where().and("m.department.id = ?", dept);
+        Where where = new Jpql.Where().and("m.department.id = ?", dept);
         if (keyword != null && !keyword.isBlank()) {
             String pattern = like(keyword.strip());
             where.and("(u.nameIndex = ? or u.externalId like ? escape '!' or u.email like ? escape '!')", exact(pattern), pattern, pattern);
@@ -603,26 +612,26 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
     public List<Map<String,Object>> domainRolePairs(long dept, long app, Collection<Long> users) {
         if (users.isEmpty()) return List.of();
         return rows("""
-                select ur.user.id as user_id, ur.role.id as role_id, ur.expiresAt as expires_at from UserRole ur
+                select ur as verifiedRelation, ur.user.id as user_id, ur.role.id as role_id, ur.expiresAt as expires_at from UserRole ur
                 where ur.departmentId = :dept and ur.applicationId = :app and ur.user.id in :users order by ur.role.id""",
                 "dept", dept, "app", app, "users", users);
     }
     public List<Map<String,Object>> userRolesInDomain(long user, long dept, long app) {
         return rows("""
-                select r.id as id, r.name as name, r.code as code, r.enabled as enabled, ur.expiresAt as expiresAt
+                select ur as verifiedRelation, r.id as id, r.name as name, r.code as code, r.enabled as enabled, ur.expiresAt as expiresAt
                 from UserRole ur join ur.role r where ur.user.id = :user and r.department.id = :dept and r.application.id = :app order by r.id""",
                 "user", user, "dept", dept, "app", app);
     }
     public List<Map<String,Object>> grants(Collection<Long> roles) {
         if (roles.isEmpty()) return List.of();
         return rows("""
-                select p.id as id, p.code as code, p.name as name, p.resource as resource, p.action as action, rp.role.id as role_id
+                select rp as verifiedRelation, p.id as id, p.code as code, p.name as name, p.resource as resource, p.action as action, rp.role.id as role_id
                 from RolePermission rp join rp.permission p where rp.role.id in :roles order by p.code, rp.role.id""", "roles", expandRoleIds(roles));
     }
 
     // ---- audit ----
     public Page events(AuditFilter filter, int page, int size) {
-        var where = new Jpql.Where();
+        Where where = new Jpql.Where();
         if (filter.departmentId() != null) where.and("e.departmentId = ?", filter.departmentId());
         if (filter.applicationId() != null) where.and("e.applicationId = ?", filter.applicationId());
         if (filter.visible().applications() != null) where.in("e.applicationId", filter.visible().applications());
@@ -676,7 +685,7 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
                 Tuple.class, "app", app))).map(Jpql::row);
     }
     public List<Long> manifestDepartmentIds(long app) {
-        var ids = new TreeSet<Long>(query("select distinct p.department.id from Permission p where p.application.id = :app", Long.class, "app", app).getResultList());
+        TreeSet<Long> ids = new TreeSet<Long>(query("select distinct p.department.id from Permission p where p.application.id = :app", Long.class, "app", app).getResultList());
         ids.addAll(query("select distinct r.department.id from Role r where r.application.id = :app", Long.class, "app", app).getResultList());
         return new ArrayList<>(ids);
     }
@@ -687,10 +696,10 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
             where rp.role = r and u.enabled = true and r.enabled = true and p.application.id = :app and p.code = :code
               and r.department.id = p.department.id and\s""" + CURRENT;
     private TypedQuery<Tuple> holders(String select, Long dept, Collection<Long> visibleDepartments, long app, String code, String order) {
-        var text = new StringBuilder(select).append(' ').append(HOLDERS);
+        StringBuilder text = new StringBuilder(select).append(' ').append(HOLDERS);
         if (dept != null) text.append(" and ur.departmentId = :dept");
         if (visibleDepartments != null) text.append(visibleDepartments.isEmpty() ? " and 1=0" : " and ur.departmentId in :visible");
-        var query = query(text + order, Tuple.class, "app", app, "code", code);
+        TypedQuery<Tuple> query = query(text + order, Tuple.class, "app", app, "code", code);
         if (dept != null) query.setParameter("dept", dept);
         if (visibleDepartments != null && !visibleDepartments.isEmpty()) query.setParameter("visible", visibleDepartments);
         return query;
@@ -704,29 +713,30 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
      * first {@code limit} (user, department) holders, each with every role that grants the code.
      */
     public List<Map<String,Object>> permissionHolders(long app, String code, Long dept, Collection<Long> visibleDepartments, int limit) {
-        var first = holders("select distinct ur.departmentId, u.id", dept, visibleDepartments, app, code, " order by ur.departmentId, u.id")
+        List<Tuple> first = holders("select distinct ur.departmentId, u.id", dept, visibleDepartments, app, code, " order by ur.departmentId, u.id")
                 .setMaxResults(limit).getResultList();
         if (first.isEmpty()) return List.of();
-        var pairs = new LinkedHashSet<String>();
-        var users = new LinkedHashSet<Long>();
-        for (var t : first) {
+        LinkedHashSet<String> pairs = new LinkedHashSet<String>();
+        LinkedHashSet<Long> users = new LinkedHashSet<Long>();
+        for (Tuple t : first) {
             pairs.add(t.get(0) + ":" + t.get(1));
             users.add(t.get(1, Long.class));
         }
-        var query = holders("""
-                select u.id as userId, u as userName, u.externalId as externalId, ur.departmentId as departmentId, d.name as departmentName,
+        TypedQuery<Tuple> query = holders("""
+                select ur as verifiedRelation, rp as verifiedPermission, u.id as userId, u as userName, u.externalId as externalId,
+                       ur.departmentId as departmentId, d.name as departmentName,
                        r.id as roleId, r.name as roleName, r.code as roleCode, ur.expiresAt as expiresAt""",
                 dept, visibleDepartments, app, code, " and u.id in :users order by ur.departmentId, u.id, r.id");
         return Jpql.rows(query.setParameter("users", users).getResultList()).stream()
                 .filter(row -> pairs.contains(row.get("departmentId") + ":" + row.get("userId"))).toList();
     }
     public List<Map<String,Object>> expiringAssignments(Timestamp deadline, Visibility visible, Long app) {
-        var where = new Jpql.Where().and("ur.expiresAt is not null and ur.expiresAt <= ?", deadline.toInstant());
+        Where where = new Jpql.Where().and("ur.expiresAt is not null and ur.expiresAt <= ?", deadline.toInstant());
         if (visible.applications() != null) where.in("ur.applicationId", visible.applications());
         if (visible.departments() != null) where.in("ur.departmentId", visible.departments());
         if (app != null) where.and("ur.applicationId = ?", app);
         return Jpql.rows(where.bind(em.createQuery("""
-                select u.id as userId, u as userName, u.externalId as externalId, r.id as roleId, r.name as roleName, r.code as roleCode,
+                select ur as verifiedRelation, u.id as userId, u as userName, u.externalId as externalId, r.id as roleId, r.name as roleName, r.code as roleCode,
                        ur.departmentId as departmentId, d.name as departmentName, ur.applicationId as applicationId, a.name as applicationName,
                        ur.expiresAt as expiresAt, ur.grantedBy as grantedBy, ur.grantedAt as grantedAt
                 from UserRole ur join ur.user u join ur.role r join ur.department d join ur.application a""" + where.text + " order by ur.expiresAt", Tuple.class))
@@ -738,7 +748,7 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
     /** Lapsed assignments, oldest first, with what the expiry notice needs. */
     public List<Map<String,Object>> lapsedAssignments(int limit) {
         return Jpql.rows(query("""
-                select u.id as userId, u.externalId as externalId, r.id as roleId, r.code as roleCode, ur.departmentId as departmentId,
+                select ur as verifiedRelation, u.id as userId, u.externalId as externalId, r.id as roleId, r.code as roleCode, ur.departmentId as departmentId,
                        ur.applicationId as applicationId
                 from UserRole ur join ur.user u join ur.role r where ur.expiresAt <= current_timestamp order by ur.expiresAt, u.id, r.id""", Tuple.class)
                 .setMaxResults(limit).getResultList());
@@ -750,25 +760,25 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
 
     // ---- console search and status ----
     public List<Map<String,Object>> searchUsers(String pattern, Collection<Long> visibleDepartments) {
-        var where = new Jpql.Where().and("(u.nameIndex = ? or u.externalId like ? escape '!' or u.email like ? escape '!')", exact(pattern), pattern, pattern);
+        Where where = new Jpql.Where().and("(u.nameIndex = ? or u.externalId like ? escape '!' or u.email like ? escape '!')", exact(pattern), pattern, pattern);
         if (visibleDepartments != null) members(where, visibleDepartments);
         return Jpql.rows(where.bind(em.createQuery("select u.id as id, u as name, u.externalId as externalId, u.enabled as enabled from User u"
                 + where.text + " order by u.id", Tuple.class)).setMaxResults(5).getResultList());
     }
     public List<Map<String,Object>> searchDepartments(String pattern, Collection<Long> visibleDepartments) {
-        var where = new Jpql.Where().and("(d.name like ? escape '!' or d.code like ? escape '!')", pattern, pattern);
+        Where where = new Jpql.Where().and("(d.name like ? escape '!' or d.code like ? escape '!')", pattern, pattern);
         if (visibleDepartments != null) where.in("d.id", visibleDepartments);
         return Jpql.rows(where.bind(em.createQuery("select d.id as id, d.name as name, d.code as code from Department d" + where.text + " order by d.id", Tuple.class))
                 .setMaxResults(5).getResultList());
     }
     public List<Map<String,Object>> searchApplications(String pattern, Collection<Long> visible) {
-        var where = new Jpql.Where().and("(a.name like ? escape '!' or a.code like ? escape '!')", pattern, pattern);
+        Where where = new Jpql.Where().and("(a.name like ? escape '!' or a.code like ? escape '!')", pattern, pattern);
         if (visible != null) where.in("a.id", visible);
         return Jpql.rows(where.bind(em.createQuery("select a.id as id, a.name as name, a.code as code, a.enabled as enabled from Application a"
                 + where.text + " order by a.id", Tuple.class)).setMaxResults(5).getResultList());
     }
     public List<Map<String,Object>> searchRoles(String pattern, Visibility visible) {
-        var where = new Jpql.Where().and("(r.name like ? escape '!' or r.code like ? escape '!')", pattern, pattern);
+        Where where = new Jpql.Where().and("(r.name like ? escape '!' or r.code like ? escape '!')", pattern, pattern);
         if (visible.applications() != null) where.in("a.id", visible.applications());
         if (visible.departments() != null) where.in("d.id", visible.departments());
         return Jpql.rows(where.bind(em.createQuery("""
@@ -777,7 +787,7 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
                 .setMaxResults(5).getResultList());
     }
     public Map<String,Object> consoleCounts() {
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("users", count("select count(u) from User u"));
         result.put("enabledUsers", count("select count(u) from User u where u.enabled = true"));
         result.put("departments", count("select count(d) from Department d"));
@@ -790,7 +800,7 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
         return result;
     }
     public Map<String,Object> overview(long dept, long app) {
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("applications", count("select count(a) from Application a"));
         result.put("enabledApplications", count("select count(a) from Application a where a.enabled = true"));
         result.put("departments", count("select count(d) from Department d"));
@@ -808,5 +818,11 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
                   and c.expiresAt > current_timestamp and u.enabled = true and a.enabled = true""", "dept", dept, "app", app));
         result.put("auditLast24h", count("select count(e) from AuditEvent e where e.createdAt > :since", "since", Instant.now().minus(24, ChronoUnit.HOURS)));
         return result;
+    }
+
+    /** 查询完整实体，触发解密与 PostLoad 验签。 */
+    public Optional<String> telephone(long id) {
+        return Optional.ofNullable(em.find(com.melonhub.rbac.entity.User.class, id))
+                .map(com.melonhub.rbac.entity.User::getTelephone);
     }
 }

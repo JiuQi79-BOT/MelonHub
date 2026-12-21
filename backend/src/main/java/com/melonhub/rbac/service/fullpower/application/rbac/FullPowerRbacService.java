@@ -1,6 +1,6 @@
 package com.melonhub.rbac.service.fullpower.application.rbac;
 
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.service.fullpower.domain.model.DomainAuthorizationAggregate;
 import com.melonhub.rbac.service.fullpower.domain.model.UserMembershipAggregate;
@@ -300,4 +300,9 @@ public class FullPowerRbacService implements RbacUseCase {
         return catalog.overview(dept, app);
     }
 
+    @Override
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public com.melonhub.rbac.service.port.rbac.RbacUseCase.Contact contact(long id, Visibility visible) {
+        return catalog.contact(id, visible);
+    }
 }

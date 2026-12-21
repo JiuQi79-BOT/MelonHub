@@ -1,7 +1,7 @@
 package com.melonhub.rbac.entity;
 
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceKind;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceKind;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;

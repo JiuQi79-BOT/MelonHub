@@ -44,8 +44,8 @@ public class LayerLoggingAspect {
         }
         if (value instanceof reactor.core.publisher.Mono<?> result) {
             return result.transformDeferredContextual((mono, context) -> mono
-                    .doOnSuccess(ignored -> submit(signature, started, context.getOrDefault("requestId", request),
-                            actor, context.getOrDefault("route", route), null))
+                    .doOnSuccess(response -> submit(signature, started, context.getOrDefault("requestId", request),
+                            actor, context.getOrDefault("route", route), statusError(response)))
                     .doOnError(error -> submit(signature, started, context.getOrDefault("requestId", request),
                             actor, context.getOrDefault("route", route), error)));
         }
@@ -68,7 +68,7 @@ public class LayerLoggingAspect {
                         String route, Throwable failure) {
         String result = failure == null ? "OK" : failure.getClass().getSimpleName();
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof com.melonhub.rbac.exception.ApiException api) {
+            if (cause instanceof com.melonhub.rbac.service.port.error.ApiException api) {
                 result = api.code();
                 break;
             }
@@ -113,5 +113,15 @@ public class LayerLoggingAspect {
                 return Optional.empty();
             }
         }).orElse(null);
+    }
+
+    /** 函数式 HTTP 处理器已将异常转换为响应，保留失败状态而不采集响应体。 */
+    private static Throwable statusError(Object response) {
+        if (response instanceof org.springframework.web.reactive.function.server.ServerResponse http
+                && http.statusCode().isError()) {
+            return new com.melonhub.rbac.service.port.error.ApiException(org.springframework.http.HttpStatus.valueOf(
+                    http.statusCode().value()), "HTTP_" + http.statusCode().value(), "");
+        }
+        return null;
     }
 }

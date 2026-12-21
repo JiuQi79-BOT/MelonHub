@@ -1,5 +1,7 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.dao.Jpql.Where;
+
 import com.melonhub.rbac.entity.ApplicationPermission;
 import com.melonhub.rbac.entity.ApplicationApi;
 import com.melonhub.rbac.entity.ApplicationAuditDepartment;
@@ -9,7 +11,7 @@ import com.melonhub.rbac.entity.GlobalRole;
 import com.melonhub.rbac.entity.GlobalRoleGrant;
 import com.melonhub.rbac.entity.GlobalRoleGovernance;
 import com.melonhub.rbac.entity.RbacConstraint;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import com.melonhub.rbac.service.port.constraint.ConstraintScope;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -55,12 +57,12 @@ public class AuthorizationDao implements AuthorizationStore {
 
     /** 调用方持有用户行锁，按差异应用范围变更。 */
     public void saveAuditDepartments(long userId, long applicationId, Set<Long> departments) {
-        var remaining = new HashSet<>(departments);
-        var current = em.createQuery("""
+        HashSet<Long> remaining = new HashSet<>(departments);
+        List<ApplicationAuditDepartment> current = em.createQuery("""
                 select a from ApplicationAuditDepartment a
                 where a.userId = :user and a.applicationId = :app""", ApplicationAuditDepartment.class)
                 .setParameter("user", userId).setParameter("app", applicationId).getResultList();
-        for (var scope : current) {
+        for (ApplicationAuditDepartment scope : current) {
             if (!remaining.remove(scope.departmentId())) em.remove(scope);
         }
         for (long departmentId : remaining.stream().sorted().toList()) {
@@ -149,7 +151,7 @@ public class AuthorizationDao implements AuthorizationStore {
 
     public GovernancePage governanceCases(GovernanceStatus status, Set<Long> applications, int page, int size) {
         if (applications != null && applications.isEmpty()) return new GovernancePage(List.of(), 0);
-        var where = new Jpql.Where();
+        Where where = new Jpql.Where();
         if (status != null) where.and("g.status = ?", status);
         if (applications != null) {
             where.and("not exists (select 1 from GlobalRoleGovernance x join x.applicationIds app "
@@ -157,7 +159,7 @@ public class AuthorizationDao implements AuthorizationStore {
         }
         String source = "from GlobalRoleGovernance g" + where.text;
         long total = where.bind(em.createQuery("select count(g) " + source, Long.class)).getSingleResult();
-        var items = where.bind(em.createQuery("select g " + source + " order by g.id desc", GlobalRoleGovernance.class))
+        List<GlobalRoleGovernance> items = where.bind(em.createQuery("select g " + source + " order by g.id desc", GlobalRoleGovernance.class))
                 .setFirstResult((int) Math.min(Integer.MAX_VALUE, (long) (page - 1) * size))
                 .setMaxResults(size).getResultList();
         return new GovernancePage(items, total);

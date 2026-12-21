@@ -1,5 +1,8 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
+import java.util.ArrayList;
+import org.springframework.web.bind.annotation.RequestMethod;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.melonhub.rbac.CloudTestDatabaseGuard;
@@ -116,12 +119,12 @@ class R18_AdminFunctionGuardIntegrationTest {
     @Autowired JdbcTemplate db;
 
     private Map<String, HandlerMethod> consoleHandlers() {
-        var handlers = new TreeMap<String, HandlerMethod>();
+        TreeMap<String, HandlerMethod> handlers = new TreeMap<String, HandlerMethod>();
         for (Map.Entry<RequestMappingInfo, HandlerMethod> entry : mappings.getHandlerMethods().entrySet()) {
-            var info = entry.getKey();
+            RequestMappingInfo info = entry.getKey();
             for (String pattern : info.getPathPatternsCondition().getPatternValues()) {
                 if (!pattern.startsWith("/api/admin")) continue;
-                for (var method : info.getMethodsCondition().getMethods()) handlers.put(method + " " + pattern, entry.getValue());
+                for (RequestMethod method : info.getMethodsCondition().getMethods()) handlers.put(method + " " + pattern, entry.getValue());
             }
         }
         return handlers;
@@ -129,16 +132,16 @@ class R18_AdminFunctionGuardIntegrationTest {
 
     @DisplayName("R18 AdminFunction 19 项枚举与数据库 admin_functions 表一致")
     @Test void functionCatalogMatchesTheDatabase() {
-        var recorded = new TreeSet<>(db.queryForList("SELECT code FROM admin_functions", String.class));
-        var declared = Arrays.stream(AdminFunction.values()).map(AdminFunction::code).collect(Collectors.toCollection(TreeSet::new));
+        TreeSet<String> recorded = new TreeSet<>(db.queryForList("SELECT code FROM admin_functions", String.class));
+        TreeSet<String> declared = Arrays.stream(AdminFunction.values()).map(AdminFunction::code).collect(Collectors.toCollection(TreeSet::new));
         assertThat(declared).isEqualTo(recorded);
     }
 
     @DisplayName("R18 每个 /api/admin 控制台接口都声明 @RequiresFunction 管理功能")
     @Test void everyConsoleEndpointDeclaresAFunction() {
-        var handlers = consoleHandlers();
+        Map<String, HandlerMethod> handlers = consoleHandlers();
         assertThat(handlers).hasSizeGreaterThanOrEqualTo(73);
-        var undeclared = handlers.entrySet().stream()
+        List<String> undeclared = handlers.entrySet().stream()
                 .filter(e -> e.getValue().getMethodAnnotation(RequiresFunction.class) == null
                         || e.getValue().getMethodAnnotation(RequiresFunction.class).value().length == 0)
                 .map(Map.Entry::getKey).toList();
@@ -147,20 +150,20 @@ class R18_AdminFunctionGuardIntegrationTest {
 
     @DisplayName("R18 内置管理员角色权限与既有规则及 platformAdminOnly 一致")
     @Test void builtinRolesKeepTheAccessOfTheFormerFixedRoles() {
-        var granted = new HashMap<String, Set<String>>();
-        for (var row : db.queryForList("SELECT role_code,function_code FROM admin_role_functions WHERE role_code IN ('SUPER_ADMIN','ADMIN','APP_ADMIN','AUDITOR')"))
+        HashMap<String, Set<String>> granted = new HashMap<String, Set<String>>();
+        for (Map<String, Object> row : db.queryForList("SELECT role_code,function_code FROM admin_role_functions WHERE role_code IN ('SUPER_ADMIN','ADMIN','APP_ADMIN','AUDITOR')"))
             granted.computeIfAbsent((String) row.get("role_code"), k -> new TreeSet<>()).add((String) row.get("function_code"));
-        var handlers = consoleHandlers();
-        var mismatches = new java.util.ArrayList<String>();
+        Map<String, HandlerMethod> handlers = consoleHandlers();
+        ArrayList<String> mismatches = new java.util.ArrayList<String>();
         List<String> lines = FORMER_ACCESS.lines().map(String::strip).filter(l -> !l.isEmpty()).toList();
         assertThat(lines).hasSize(73);
         for (String line : lines) {
             String endpoint = line.substring(0, line.lastIndexOf(' '));
-            var expected = FORMER_CHECK.get(line.substring(line.lastIndexOf(' ') + 1));
-            var handler = handlers.get(endpoint);
+            Set<String> expected = FORMER_CHECK.get(line.substring(line.lastIndexOf(' ') + 1));
+            HandlerMethod handler = handlers.get(endpoint);
             if (handler == null) { mismatches.add(endpoint + ": endpoint no longer exists"); continue; }
-            var functions = Arrays.stream(handler.getMethodAnnotation(RequiresFunction.class).value()).map(AdminFunction::code).toList();
-            var allowed = ALL.stream().filter(role -> functions.stream().anyMatch(granted.getOrDefault(role, Set.of())::contains))
+            List<String> functions = Arrays.stream(handler.getMethodAnnotation(RequiresFunction.class).value()).map(AdminFunction::code).toList();
+            TreeSet<String> allowed = ALL.stream().filter(role -> functions.stream().anyMatch(granted.getOrDefault(role, Set.of())::contains))
                     .collect(Collectors.toCollection(TreeSet::new));
             if (!allowed.equals(new TreeSet<>(expected))) mismatches.add(endpoint + ": allowed " + allowed + ", formerly " + new TreeSet<>(expected));
         }

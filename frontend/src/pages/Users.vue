@@ -10,6 +10,7 @@ import { fmt } from '../labels'
 import { useHub } from '../store'
 import type { User, UserImportResult } from '../types'
 import PageHead from '../components/PageHead.vue'
+import UserContact from '../components/UserContact.vue'
 import UserAccessDrawer from '../components/UserAccessDrawer.vue'
 import UserRolesDrawer from '../components/UserRolesDrawer.vue'
 import UserPicker from '../components/UserPicker.vue'
@@ -154,8 +155,17 @@ function remove(row: User) {
     },
   })
 }
+const contact = ref<{ name: string; telephone: string }>()
+async function showContact(row: User) {
+  if (!hub.canManageUser(row.departmentIds)) return
+  try {
+    contact.value = await get<{ name: string; telephone: string }>('/admin/users/' + row.id + '/contact')
+  } catch (e) { message.error(errorText(e)) }
+}
+
 function more(row: User, key: string) {
-  if (key === 'password') openPassword(row)
+  if (key === 'contact') void showContact(row)
+  else if (key === 'password') openPassword(row)
   else if (key === 'toggle') toggle(row)
   else if (key === 'revoke') revoke(row)
   else if (key === 'delete') remove(row)
@@ -249,6 +259,7 @@ async function runImport() {
                              reason="当前账号没有可用于此用户的管理权限">更多 <DownOutlined /></GuardedLink>
                 <template #overlay>
                   <a-menu @click="(e: { key: string }) => more(record, e.key)">
+                    <a-menu-item key="contact" :disabled="!hub.canManageUser(record.departmentIds)">查看联系方式</a-menu-item>
                     <a-menu-item key="password" :disabled="!hub.canManageUser(record.departmentIds, 'user.credentials')"
                                  :title="hub.denial('user.credentials') || undefined">设置／重置登录密码</a-menu-item>
                     <a-menu-item key="toggle" :disabled="!hub.canManageUser(record.departmentIds)">{{ record.enabled ? '停用' : '启用' }}</a-menu-item>
@@ -286,6 +297,9 @@ async function runImport() {
       </a-form>
     </a-modal>
 
+    <a-modal :open="!!contact" title="用户联系方式" :footer="null" destroy-on-close @cancel="contact = undefined">
+      <UserContact v-if="contact" v-bind="contact" />
+    </a-modal>
     <a-modal v-model:open="passwordOpen" title="设置／重置登录密码" :confirm-loading="passwordSaving" ok-text="保存"
              destroy-on-close :mask-closable="false" @ok="savePassword" @after-close="passwordForm.password = ''">
       <p class="hint">{{ passwordTarget?.name }}（{{ passwordTarget?.externalId }}）的现有统一身份登录会话将在保存后结束。</p>

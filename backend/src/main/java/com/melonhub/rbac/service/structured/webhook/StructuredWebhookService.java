@@ -1,5 +1,7 @@
 package com.melonhub.rbac.service.structured.webhook;
 
+import java.util.concurrent.CompletableFuture;
+
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -8,7 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dao.WebhookDao;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.ClientAddress;
 import com.melonhub.rbac.security.Credentials;
 import java.net.URI;
@@ -76,10 +78,10 @@ public class StructuredWebhookService implements WebhookUseCase {
         this.dao = dao; this.rbacDao = rbacDao; this.json = json;
         this.deliveryEnabled = deliveryEnabled; this.timeoutMillis = timeoutMillis; this.maxAttempts = maxAttempts;
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).followRedirects(HttpClient.Redirect.NEVER).build();
-        var threads = new AtomicInteger();
+        AtomicInteger threads = new AtomicInteger();
         int size = Math.max(1, concurrency);
         this.senders = new ThreadPoolExecutor(size, size, 60, TimeUnit.SECONDS, new ArrayBlockingQueue<>(BATCH), task -> {
-            var thread = new Thread(task, "webhook-sender-" + threads.incrementAndGet());
+            Thread thread = new Thread(task, "webhook-sender-" + threads.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         });
@@ -92,8 +94,8 @@ public class StructuredWebhookService implements WebhookUseCase {
     }
 
     public List<Map<String,Object>> webhooks(long app) {
-        var rows = dao.webhooks(app);
-        for (var row : rows) row.put("events", List.of(((String) row.get("events")).split(",")));
+        List<Map<String, Object>> rows = dao.webhooks(app);
+        for (Map<String, Object> row : rows) row.put("events", List.of(((String) row.get("events")).split(",")));
         return rows;
     }
     public Map<String,Object> webhook(long id) { return dao.webhook(id).orElseThrow(() -> ApiException.missing("Webhook 不存在")); }
@@ -102,26 +104,26 @@ public class StructuredWebhookService implements WebhookUseCase {
         String secret = body.secret() == null ? Credentials.token() : body.secret().strip();
         long id = dao.create(app, body.name().strip(), body.url().strip(), secret, events(body.events()), !Boolean.FALSE.equals(body.enabled()), actor);
         audit(actor, "WEBHOOK_CREATED", body.name(), app, body.url());
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("id", id);
         result.put("secret", secret);
         return result;
     }
     @Transactional public void update(long id, Requests.Webhook body, String actor) {
-        var existing = webhook(id);
+        Map<String, Object> existing = webhook(id);
         if (dao.update(id, body.name().strip(), body.url().strip(), events(body.events()), !Boolean.FALSE.equals(body.enabled())) == 0)
             throw ApiException.missing("Webhook 不存在");
         if (body.secret() != null) dao.updateSecret(id, body.secret().strip());
         audit(actor, "WEBHOOK_UPDATED", body.name(), number(existing.get("applicationId")), body.url() + (body.secret() != null ? "，已更换签名密钥" : ""));
     }
     @Transactional public void delete(long id, String actor) {
-        var existing = webhook(id);
+        Map<String, Object> existing = webhook(id);
         dao.delete(id);
         audit(actor, "WEBHOOK_DELETED", (String) existing.get("name"), number(existing.get("applicationId")), (String) existing.get("url"));
     }
     public Map<String,Object> deliveries(long id, int page, int size) { webhook(id); return page(dao.deliveries(id, page, size), page, size); }
     @Transactional public void test(long id, String actor) {
-        var hook = webhook(id);
+        Map<String, Object> hook = webhook(id);
         if (!Boolean.TRUE.equals(hook.get("enabled"))) throw ApiException.conflict("Webhook 已停用，请先启用");
         dao.enqueueTest(id, payload(number(hook.get("applicationId")), "webhook.test", Map.of("webhookId", id, "message", "MelonHub 测试事件")));
         audit(actor, "WEBHOOK_TESTED", (String) hook.get("name"), number(hook.get("applicationId")), "");
@@ -138,7 +140,7 @@ public class StructuredWebhookService implements WebhookUseCase {
     }
 
     private String payload(long app, String type, Map<String,Object> data) {
-        var body = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> body = new LinkedHashMap<String,Object>();
         body.put("type", type);
         body.put("applicationId", app);
         body.put("occurredAt", Instant.now().toString());
@@ -163,7 +165,7 @@ public class StructuredWebhookService implements WebhookUseCase {
     private void dispatch(int limit, BiConsumer<Long, Map<String,Object>> sender) {
         try {
             dao.requeueStale(maxAttempts);
-            for (var delivery : dao.dueDeliveries(limit)) {
+            for (Map<String, Object> delivery : dao.dueDeliveries(limit)) {
                 long id = number(delivery.get("id"));
                 if (dao.claim(id, ((Number) delivery.get("attempts")).intValue()) == 0) continue;
                 sender.accept(id, delivery);
@@ -200,14 +202,14 @@ public class StructuredWebhookService implements WebhookUseCase {
         try {
             long timestamp = Instant.now().getEpochSecond();
             String signature = "t=" + timestamp + ",v1=" + hmacSha256((String) delivery.get("secret"), timestamp + "." + payload);
-            var request = HttpRequest.newBuilder(URI.create((String) delivery.get("url")))
+            HttpRequest request = HttpRequest.newBuilder(URI.create((String) delivery.get("url")))
                     .timeout(Duration.ofMillis(timeoutMillis))
                     .header("Content-Type", "application/json")
                     .header("MelonHub-Event", (String) delivery.get("eventType"))
                     .header("MelonHub-Delivery", (String) delivery.get("eventId"))
                     .header("MelonHub-Signature", signature)
                     .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8)).build();
-            var response = http.sendAsync(request, HttpResponse.BodyHandlers.discarding());
+            CompletableFuture<HttpResponse<Void>> response = http.sendAsync(request, HttpResponse.BodyHandlers.discarding());
             try {
                 status = response.get(timeoutMillis, TimeUnit.MILLISECONDS).statusCode();
             } finally {
@@ -240,7 +242,7 @@ public class StructuredWebhookService implements WebhookUseCase {
     }
 
     private static String events(List<String> events) {
-        var joined = new StringJoiner(",");
+        StringJoiner joined = new StringJoiner(",");
         for (String event : events) {
             String trimmed = event.strip();
             if (!trimmed.equals("*") && !EVENT_TYPES.contains(trimmed)) throw ApiException.bad("未知事件类型: " + trimmed + "，可用 * 或 " + String.join(", ", EVENT_TYPES));

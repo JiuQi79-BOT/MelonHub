@@ -55,7 +55,7 @@ public class DddAdminRoleService implements AdminRoleUseCase {
     @Transactional
     public void create(Requests.AdminRoleCreate input, AdminPrincipal actor) {
         DddBoundary.run(() -> {
-            var aggregate = AdminRoleAggregate.createCustom(
+            AdminRoleAggregate aggregate = AdminRoleAggregate.createCustom(
                     input.code(), input.name(), input.description(), input.functions(),
                     KNOWN_FUNCTIONS, heldFunctionCodes(actor), PLATFORM_ADMIN_ONLY_FUNCTIONS);
             if (repository.roleExists(aggregate.code())) {
@@ -71,8 +71,8 @@ public class DddAdminRoleService implements AdminRoleUseCase {
     public void update(String code, Requests.AdminRoleUpdate input, AdminPrincipal actor) {
         DddBoundary.run(() -> {
             accounts.lockTree();
-            var existing = repository.findRole(code).orElseThrow(() -> DomainException.missing("管理员角色不存在"));
-            var updated = existing.updateCustom(
+            AdminRoleAggregate existing = repository.findRole(code).orElseThrow(() -> DomainException.missing("管理员角色不存在"));
+            AdminRoleAggregate updated = existing.updateCustom(
                     input.name(), input.description(), input.functions(),
                     KNOWN_FUNCTIONS, heldFunctionCodes(actor), PLATFORM_ADMIN_ONLY_FUNCTIONS);
             accounts.requireConsistentWithRole(code, updated.functions());
@@ -86,7 +86,7 @@ public class DddAdminRoleService implements AdminRoleUseCase {
     public void delete(String code, AdminPrincipal actor) {
         DddBoundary.run(() -> {
             accounts.lockTree();
-            var existing = repository.findRole(code).orElseThrow(() -> DomainException.missing("管理员角色不存在"));
+            AdminRoleAggregate existing = repository.findRole(code).orElseThrow(() -> DomainException.missing("管理员角色不存在"));
             existing.assertDeletable(repository.countAccountsUsingRole(code));
             if (repository.deleteRole(code) == 0) {
                 throw DomainException.missing("管理员角色不存在");

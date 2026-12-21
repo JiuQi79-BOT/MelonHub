@@ -1,5 +1,7 @@
 package com.melonhub.rbac.controller;
 
+import com.melonhub.rbac.dto.ContextContracts.IssueCommand;
+
 import cn.edu.xmu.clonefactory.util.CloneFactory;
 import com.melonhub.rbac.dto.ContextContracts;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalRequestInput;
@@ -90,7 +92,7 @@ public class BusinessController {
         return governance.myAccess(app(q), externalId, departmentId);
     }
     @PostMapping("/contexts") ContextContracts.ContextResponse issue(@Valid @RequestBody Requests.Context b, HttpServletRequest q) {
-        var command = CloneFactory.copy(new ContextContracts.IssueCommand(), b);
+        IssueCommand command = CloneFactory.copy(new ContextContracts.IssueCommand(), b);
         return CloneFactory.copy(new ContextContracts.ContextResponse(), contexts.issueContext(app(q), command, actor(q)));
     }
     @GetMapping("/contexts/effective") ContextContracts.ContextResponse effective(@RequestHeader("X-Context-Token") String token, HttpServletRequest q) {

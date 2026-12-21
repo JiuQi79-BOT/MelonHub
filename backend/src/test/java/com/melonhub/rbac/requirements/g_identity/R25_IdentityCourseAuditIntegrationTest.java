@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.g_identity;
 
+import org.springframework.mock.web.MockHttpServletResponse;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -126,7 +128,7 @@ class R25_IdentityCourseAuditIntegrationTest {
         Long otherEventId = db.queryForObject("SELECT MAX(id) FROM audit_events WHERE application_id=?", Long.class, other);
         db.update("UPDATE audit_events SET request_id=? WHERE id=?", requestId, otherEventId);
 
-        var first = mvc.perform(post(AUDIT_PATH).header("Authorization", token).header("X-API-Key", courseKey)
+        MockHttpServletResponse first = mvc.perform(post(AUDIT_PATH).header("Authorization", token).header("X-API-Key", courseKey)
                         .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(body)))
                 .andExpect(status().isCreated()).andReturn().getResponse();
         long eventId = mapper.readTree(first.getContentAsByteArray()).get("id").asLong();

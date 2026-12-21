@@ -2,9 +2,9 @@ package com.melonhub.rbac.controller;
 
 import static com.melonhub.rbac.security.AdminFunction.*;
 
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.RequiresFunction;
@@ -66,7 +66,7 @@ public class AdminController {
     @GetMapping("/applications") Object applications(HttpServletRequest req) { return r.applications(AdminAccess.of(req).visibleApplications()); }
     @RequiresFunction(APPLICATION_MANAGE)
     @PostMapping("/applications") Object application(@Valid @RequestBody Requests.Application b, HttpServletRequest req) {
-        var operator = AdminAccess.of(req);
+        AdminPrincipal operator = AdminAccess.of(req);
         if (!operator.allApplications()) throw ApiException.forbidden("接入软件需要全部软件的管理范围");
         return r.application(b, operator.actor());
     }
@@ -102,19 +102,19 @@ public class AdminController {
     @GetMapping("/users") Object users(@RequestParam(required=false) String keyword, @RequestParam(required=false) Long departmentId,
                                        @RequestParam(required=false) Boolean enabled, @RequestParam(defaultValue="1") int page,
                                        @RequestParam(defaultValue="20") int size, HttpServletRequest req) {
-        var principal = departmentId == null ? AdminAccess.of(req) : AdminAccess.department(req, departmentId);
+        AdminPrincipal principal = departmentId == null ? AdminAccess.of(req) : AdminAccess.department(req, departmentId);
         return r.users(keyword, departmentId, enabled, principal.visibleDepartments(), page(page), size(size));
     }
     @RequiresFunction(ORG_VIEW)
     @GetMapping("/users/export") Object exportUsers(@RequestParam(required=false) String keyword,
                                                      @RequestParam(required=false) Long departmentId,
                                                      @RequestParam(required=false) Boolean enabled, HttpServletRequest req) {
-        var principal = departmentId == null ? AdminAccess.of(req) : AdminAccess.department(req, departmentId);
+        AdminPrincipal principal = departmentId == null ? AdminAccess.of(req) : AdminAccess.department(req, departmentId);
         return r.users(keyword, departmentId, enabled, principal.visibleDepartments(), 1, Integer.MAX_VALUE);
     }
     @RequiresFunction(USER_MANAGE)
     @PostMapping("/users") Object user(@Valid @RequestBody Requests.UserCreate b, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         return Map.of("id", identity.createUser(b, principal));
     }
     @RequiresFunction(USER_CREDENTIALS)
@@ -125,24 +125,24 @@ public class AdminController {
     }
     @RequiresFunction(USER_MANAGE)
     @PutMapping("/users/{id}") Object user(@PathVariable long id, @Valid @RequestBody Requests.User b, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         return Map.of("id", r.user(b, id, principal.actor(), principal.visibleDepartments()));
     }
     @RequiresFunction(USER_STATUS)
     @PatchMapping("/users/{id}/status") Object userStatus(@PathVariable long id, @Valid @RequestBody Requests.Enabled b, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         r.userStatus(id, b.enabled(), principal.actor(), principal.visibleDepartments()); return ok();
     }
     @RequiresFunction(USER_DELETE)
     @DeleteMapping("/users/{id}") Object deleteUser(@PathVariable long id, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         r.deleteUser(id, principal.actor(), principal.visibleDepartments()); return ok();
     }
     @RequiresFunction(ORG_VIEW)
     @GetMapping("/users/{id}/access") Object access(@PathVariable long id, HttpServletRequest req) { return r.userAccess(id, visible(AdminAccess.of(req))); }
     @RequiresFunction(USER_STATUS)
     @DeleteMapping("/users/{id}/contexts") Object revokeContexts(@PathVariable long id, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         return Map.of("revoked", r.revokeUserContexts(id, principal.actor(), principal.visibleDepartments()));
     }
 
@@ -257,7 +257,7 @@ public class AdminController {
                                        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
                                        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,
                                        @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         return r.events(departmentId, applicationId, visible(principal), actor, action, keyword, from, to, page(page), size(size));
     }
 
@@ -284,5 +284,13 @@ public class AdminController {
             log.warn("MongoDB 运行日志查询失败，异常类型={}", failure.getClass().getSimpleName());
             return Map.of("available", false, "items", java.util.List.of());
         }
+    }
+
+    @RequiresFunction(USER_MANAGE)
+    @GetMapping("/users/{id}/contact")
+    public org.springframework.http.ResponseEntity<com.melonhub.rbac.service.port.rbac.RbacUseCase.Contact> contact(
+            @PathVariable long id, HttpServletRequest req) {
+        return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(r.contact(id, visible(AdminAccess.of(req))));
     }
 }

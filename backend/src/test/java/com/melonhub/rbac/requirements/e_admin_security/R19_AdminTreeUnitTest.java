@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
+import com.melonhub.rbac.service.ddd.domain.model.AdminHierarchy.AdminNode;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.melonhub.rbac.dao.AuthDao.AccountNode;
@@ -28,7 +30,7 @@ class R19_AdminTreeUnitTest {
     }
 
     private static AdminHierarchy toHierarchy(List<AccountNode> nodes) {
-        var domainNodes = nodes.stream()
+        List<AdminNode> domainNodes = nodes.stream()
                 .map(n -> new AdminHierarchy.AdminNode(n.id(), n.username(), n.parentId(), n.kind(), n.role(), n.enabled(),
                         new AdminScope(n.allDepartments(), n.departments(), n.allApplications(), n.applications())))
                 .toList();
@@ -37,12 +39,12 @@ class R19_AdminTreeUnitTest {
 
     @DisplayName("R19 顶级管理员管全部账号且普通管理员仅管子树（结构化与 DDD 双策略一致）")
     @Test void rootsManageEveryoneAndManagersTheirSubtree() {
-        var nodes = List.of(
+        List<AccountNode> nodes = List.of(
                 manager(1L, "root", null, "SUPER_ADMIN", null),
                 manager(2L, "east", 1L, "MANAGER_ROLE", Set.of(1L, 2L)),
                 department(3L, "sales", 2L, "DEPT_ROLE", Set.of(1L)),
                 manager(4L, "west", 1L, "MANAGER_ROLE", Set.of(3L)));
-        var tree = toHierarchy(nodes);
+        AdminHierarchy tree = toHierarchy(nodes);
         assertThat(tree.violations()).isEmpty();
         assertThat(StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES)).isEmpty();
         assertThat(tree.descendants(1L)).containsExactlyInAnyOrder(2L, 3L, 4L);
@@ -61,14 +63,14 @@ class R19_AdminTreeUnitTest {
 
     @DisplayName("R19 下级管理员的功能、部门与软件范围不得超出上级（结构化与 DDD 双策略一致）")
     @Test void aChildNeverExceedsItsParent() {
-        var nodes = List.of(
+        List<AccountNode> nodes = List.of(
                 manager(1L, "root", null, "SUPER_ADMIN", null),
                 manager(2L, "east", 1L, "MANAGER_ROLE", Set.of(1L, 2L)),
                 department(5L, "wide", 2L, "DEPT_ROLE", Set.of(1L, 3L)),
                 manager(6L, "everywhere", 2L, "DEPT_ROLE", null),
                 manager(7L, "stronger", 2L, "SUPER_ADMIN", Set.of(1L)));
-        var dddViolations = toHierarchy(nodes).violations();
-        var structuredViolations = StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES);
+        List<String> dddViolations = toHierarchy(nodes).violations();
+        List<String> structuredViolations = StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES);
         assertThat(dddViolations).isEqualTo(structuredViolations).hasSize(3)
                 .anyMatch(p -> p.startsWith("wide：部门范围超出上级"))
                 .anyMatch(p -> p.startsWith("everywhere：部门范围超出上级"))
@@ -77,14 +79,14 @@ class R19_AdminTreeUnitTest {
 
     @DisplayName("R19 部门管理员为限定部门的叶子节点且无账号角色管理功能（结构化与 DDD 双策略一致）")
     @Test void departmentAdministratorsAreLimitedLeavesWithoutAccountManagement() {
-        var nodes = List.of(
+        List<AccountNode> nodes = List.of(
                 manager(1L, "root", null, "SUPER_ADMIN", null),
                 department(8L, "unlimited", 1L, "DEPT_ROLE", Set.of()),
                 department(9L, "delegating", 1L, "MANAGER_ROLE", Set.of(1L)),
                 department(10L, "parent", 1L, "DEPT_ROLE", Set.of(1L)),
                 department(11L, "child", 10L, "DEPT_ROLE", Set.of(1L)));
-        var dddViolations = toHierarchy(nodes).violations();
-        var structuredViolations = StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES);
+        List<String> dddViolations = toHierarchy(nodes).violations();
+        List<String> structuredViolations = StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES);
         assertThat(dddViolations).isEqualTo(structuredViolations)
                 .anyMatch(p -> p.startsWith("unlimited：部门管理员必须指定所管理的部门"))
                 .anyMatch(p -> p.startsWith("delegating：部门管理员不能拥有管理管理员账号或角色的功能"))
@@ -93,12 +95,12 @@ class R19_AdminTreeUnitTest {
 
     @DisplayName("R19 管理员上下级链不得成环且须终止于根节点（结构化与 DDD 双策略一致）")
     @Test void parentChainsMustEndAtARoot() {
-        var nodes = List.of(
+        List<AccountNode> nodes = List.of(
                 manager(12L, "a", 13L, "DEPT_ROLE", null),
                 manager(13L, "b", 12L, "DEPT_ROLE", null),
                 manager(14L, "orphan", 15L, "DEPT_ROLE", null));
-        var dddViolations = toHierarchy(nodes).violations();
-        var structuredViolations = StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES);
+        List<String> dddViolations = toHierarchy(nodes).violations();
+        List<String> structuredViolations = StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES);
         assertThat(dddViolations).isEqualTo(structuredViolations)
                 .contains("a：上级关系形成循环", "b：上级关系形成循环", "orphan：上级管理员不存在");
     }

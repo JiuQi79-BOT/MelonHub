@@ -2,7 +2,7 @@ package com.melonhub.rbac.service.fullpower.application.webhook;
 
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.service.fullpower.domain.model.WebhookEndpointAggregate;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.DomainEventPublisher;
+import com.melonhub.rbac.service.fullpower.domain.gateway.PlatformGatewayPorts.DomainEventPublisher;
 import com.melonhub.rbac.service.fullpower.domain.value.WebhookSignature;
 import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
 import jakarta.annotation.PreDestroy;

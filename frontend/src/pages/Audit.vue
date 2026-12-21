@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { runtimeError } from '../runtimeFilter'
+import RuntimeFilterStatus from '../components/RuntimeFilterStatus.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { message, type TableColumnsType } from 'ant-design-vue'
 import { DownloadOutlined, ReloadOutlined, SafetyCertificateOutlined, FileSearchOutlined } from '@ant-design/icons-vue'
@@ -85,9 +87,8 @@ type RuntimeLog = { timestamp: string; level: string; layer: string; className: 
 const runtimeOpen = ref(false), runtimeLoading = ref(false), runtimeAvailable = ref(false), runtimeRows = ref<RuntimeLog[]>([])
 const runtimeFilters = reactive<{ requestId: string; actorId?: number; range?: [string, string] }>({ requestId: '' })
 async function loadRuntimeLogs() {
-  const id = runtimeFilters.requestId.trim()
-  if (id && !/^[A-Za-z0-9._:-]{1,128}$/.test(id)) return message.warning('请求编号格式不正确，最多 128 个字符')
-  if (runtimeFilters.actorId != null && (!Number.isSafeInteger(runtimeFilters.actorId) || runtimeFilters.actorId < 1)) return message.warning('请输入正整数操作人 ID')
+  const problem = runtimeError(runtimeFilters)
+  if (problem) return message.warning(problem)
   runtimeLoading.value = true
   try {
     const from = runtimeFilters.range?.[0] ? `${runtimeFilters.range[0]}T00:00:00+08:00` : undefined
@@ -165,8 +166,8 @@ function openRuntimeLogs() { runtimeOpen.value = true; void loadRuntimeLogs() }
         <a-form-item label="时间范围"><a-range-picker v-model:value="runtimeFilters.range" value-format="YYYY-MM-DD" /></a-form-item>
         <a-form-item><a-button type="primary" html-type="submit" :loading="runtimeLoading">查询</a-button></a-form-item>
       </a-form>
-      <a-alert v-if="!runtimeAvailable" type="info" show-icon message="独立日志库未启用或暂时不可用，业务审计日志仍可正常使用。" class="block-gap" />
-      <a-table v-else size="small" :loading="runtimeLoading" :data-source="runtimeRows" :pagination="false" :scroll="{ x: 760 }" row-key="timestamp">
+      <RuntimeFilterStatus :filters="runtimeFilters" :available="runtimeAvailable" :busy="runtimeLoading" />
+      <a-table v-if="runtimeAvailable" size="small" :loading="runtimeLoading" :data-source="runtimeRows" :pagination="false" :scroll="{ x: 760 }" row-key="timestamp">
         <a-table-column title="时间" data-index="timestamp" />
         <a-table-column title="层" data-index="layer" />
         <a-table-column title="类" data-index="className" />

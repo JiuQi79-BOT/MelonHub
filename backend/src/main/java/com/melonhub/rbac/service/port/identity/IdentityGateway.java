@@ -1,4 +1,4 @@
-package com.melonhub.rbac.service.fullpower.domain.gateway;
+package com.melonhub.rbac.service.port.identity;
 
 import java.time.Instant;
 import java.util.List;

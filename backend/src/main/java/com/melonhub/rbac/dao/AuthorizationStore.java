@@ -1,6 +1,6 @@
 package com.melonhub.rbac.dao;
 
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import com.melonhub.rbac.entity.ApplicationApi;
 import com.melonhub.rbac.entity.ApplicationPermission;
 import com.melonhub.rbac.entity.ConsoleOperatorScope;
@@ -8,7 +8,7 @@ import com.melonhub.rbac.entity.GlobalRole;
 import com.melonhub.rbac.entity.GlobalRoleGovernance;
 import com.melonhub.rbac.entity.GlobalRoleGrant;
 import com.melonhub.rbac.entity.RbacConstraint;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;

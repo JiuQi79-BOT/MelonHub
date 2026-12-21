@@ -2,7 +2,7 @@ package com.melonhub.rbac.controller;
 
 import static com.melonhub.rbac.security.AdminFunction.*;
 
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.AdminPrincipal;
@@ -54,7 +54,7 @@ public class GovernanceController {
     @GetMapping("/access-requests") Object requests(@RequestParam(required=false) Long applicationId, @RequestParam(required=false) String status,
                                                     @RequestParam(required=false) String keyword, @RequestParam(defaultValue="1") int page,
                                                     @RequestParam(defaultValue="20") int size, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         if (applicationId != null) AdminAccess.application(req, applicationId);
         return g.requests(applicationId, visible(principal), status, keyword, page(page), size(size));
     }
@@ -75,7 +75,7 @@ public class GovernanceController {
     @RequiresFunction(GOVERNANCE_VIEW)
     @GetMapping("/reviews") Object reviews(@RequestParam(required=false) Long applicationId, @RequestParam(required=false) String status,
                                            HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         if (applicationId != null) AdminAccess.application(req, applicationId);
         return g.reviews(applicationId, visible(principal), status);
     }
@@ -85,7 +85,7 @@ public class GovernanceController {
     }
     @RequiresFunction(GOVERNANCE_VIEW)
     @GetMapping("/reviews/{id}") Object review(@PathVariable long id, HttpServletRequest req) {
-        var review = g.review(id);
+        Map<String, Object> review = g.review(id);
         requireDomain(req, review);
         return review;
     }
@@ -149,13 +149,13 @@ public class GovernanceController {
     @RequiresFunction(DOMAIN_VIEW)
     @GetMapping("/manifest") Object exportManifest(@RequestParam long applicationId, @RequestParam(required=false) Long departmentId,
                                                    HttpServletRequest req) {
-        var principal = departmentId == null ? AdminAccess.application(req, applicationId) : AdminAccess.domain(req, departmentId, applicationId);
+        AdminPrincipal principal = departmentId == null ? AdminAccess.application(req, applicationId) : AdminAccess.domain(req, departmentId, applicationId);
         return g.exportManifest(applicationId, departmentId, principal.visibleDepartments());
     }
     @RequiresFunction(DOMAIN_TRANSFER)
     @PostMapping("/manifest/import") Object importManifest(@RequestParam long applicationId, @Valid @RequestBody Requests.Manifest body,
                                                            HttpServletRequest req) {
-        var principal = AdminAccess.application(req, applicationId);
+        AdminPrincipal principal = AdminAccess.application(req, applicationId);
         return g.importManifest(applicationId, body, principal.actor(), principal.visibleDepartments());
     }
 
@@ -167,14 +167,14 @@ public class GovernanceController {
     @RequiresFunction(DOMAIN_VIEW)
     @GetMapping("/permissions/who") Object permissionHolders(@RequestParam long applicationId, @RequestParam String code,
                                                              @RequestParam(required=false) Long departmentId, HttpServletRequest req) {
-        var principal = departmentId == null ? AdminAccess.application(req, applicationId) : AdminAccess.domain(req, departmentId, applicationId);
+        AdminPrincipal principal = departmentId == null ? AdminAccess.application(req, applicationId) : AdminAccess.domain(req, departmentId, applicationId);
         return g.permissionHolders(applicationId, code, departmentId, principal.visibleDepartments());
     }
     @RequiresFunction(DOMAIN_VIEW)
     @GetMapping("/assignments/expiring") Object expiring(@RequestParam(defaultValue="7") int days, @RequestParam(required=false) Long applicationId,
                                                          HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
-        if (days < 1 || days > 365) throw com.melonhub.rbac.exception.ApiException.bad("天数需在 1-365 之间");
+        AdminPrincipal principal = AdminAccess.of(req);
+        if (days < 1 || days > 365) throw com.melonhub.rbac.service.port.error.ApiException.bad("天数需在 1-365 之间");
         if (applicationId != null) AdminAccess.application(req, applicationId);
         return g.expiringAssignments(days, visible(principal), applicationId);
     }

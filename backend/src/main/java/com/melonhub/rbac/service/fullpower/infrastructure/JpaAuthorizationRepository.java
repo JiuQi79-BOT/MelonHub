@@ -1,6 +1,6 @@
 package com.melonhub.rbac.service.fullpower.infrastructure;
 
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import com.melonhub.rbac.service.fullpower.domain.model.ApplicationApi;
 import com.melonhub.rbac.service.fullpower.domain.model.ApplicationPermission;
 import com.melonhub.rbac.service.fullpower.domain.model.ConsoleOperatorScope;
@@ -228,7 +228,7 @@ public class JpaAuthorizationRepository implements AuthorizationStore {
                 row.getGrantId(),
                 row.getGrantedBy(),
                 row.getExpiresAt(),
-                row.getSignature());
+                row.getSignature(), this);
     }
 
     private com.melonhub.rbac.entity.GlobalRoleGrant entity(GlobalRoleGrant row) {
@@ -252,7 +252,7 @@ public class JpaAuthorizationRepository implements AuthorizationStore {
                 ApplicationPermission.Kind.valueOf(row.getKind().name()),
                 row.getRoute(),
                 row.getSortOrder(),
-                row.isEnabled());
+                row.isEnabled(), this);
     }
 
     private com.melonhub.rbac.entity.ApplicationPermission entity(ApplicationPermission row) {
@@ -280,7 +280,7 @@ public class JpaAuthorizationRepository implements AuthorizationStore {
                 row.getAuthorityCode(),
                 row.isEnabled(),
                 row.getVersion(),
-                new java.util.HashSet<>(row.getPermissionIds()));
+                new java.util.HashSet<>(row.getPermissionIds()), this);
     }
 
     private com.melonhub.rbac.entity.ApplicationApi entity(ApplicationApi row) {
@@ -335,7 +335,7 @@ public class JpaAuthorizationRepository implements AuthorizationStore {
                 row.getDecidedAt(),
                 row.getDecisionComment(),
                 row.getOpenSlot(),
-                new java.util.HashSet<>(row.getApplicationIds()));
+                new java.util.HashSet<>(row.getApplicationIds()), this);
     }
 
     private com.melonhub.rbac.entity.GlobalRoleGovernance entity(GlobalRoleGovernance row) {

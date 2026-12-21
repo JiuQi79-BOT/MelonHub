@@ -1,5 +1,12 @@
 package com.melonhub.rbac.service.ddd.application.identity;
 
+import com.melonhub.rbac.service.ddd.domain.model.IdentityAccountAggregate.IdentityCredentialSnapshot;
+import com.melonhub.rbac.service.ddd.domain.model.IdentityAccountAggregate.IdentityUser;
+import com.melonhub.rbac.service.ddd.domain.repository.IdentityRepositoryPort.CourseAuditPage;
+import com.melonhub.rbac.service.ddd.domain.repository.IdentityRepositoryPort.DepartmentRecord;
+import com.melonhub.rbac.service.ddd.domain.repository.IdentityRepositoryPort.DepartmentUserRecord;
+import com.melonhub.rbac.service.ddd.domain.repository.PlatformGatewayPorts.IdentityTokenGateway.VerifiedToken;
+
 import com.melonhub.rbac.service.ddd.application.common.DddBoundary;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.AdminFunction;
@@ -50,18 +57,18 @@ public class DddIdentityService implements IdentityUseCase {
     public Map<String, Object> login(String username, String password, List<String> systems) {
         return DddBoundary.execute(() -> {
             IdentityAccountAggregate.validateLoginSystems(systems);
-            var credential = repository.findCredential(username)
+            IdentityCredentialSnapshot credential = repository.findCredential(username)
                     .orElseThrow(() -> DomainException.unauthorized("UNAUTHORIZED", "账号或密码错误。"));
             if (!crypto.matchesIdentityPassword(password, credential.passwordHash())) {
                 throw DomainException.unauthorized("UNAUTHORIZED", "账号或密码错误。");
             }
             Instant issuedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
             String token = tokens.issue(credential.username(), systems, issuedAt);
-            var claims = tokens.verify(token, CoursePermissionCatalog.COURSE_SYSTEM);
+            VerifiedToken claims = tokens.verify(token, CoursePermissionCatalog.COURSE_SYSTEM);
             if (!repository.createSession(crypto.hashToken(token), credential, CoursePermissionCatalog.COURSE_SYSTEM, claims.expiresAt())) {
                 throw DomainException.unauthorized("UNAUTHORIZED", "账号或密码错误。");
             }
-            var response = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> response = new LinkedHashMap<String, Object>();
             response.put("accessToken", token);
             response.put("tokenType", "Bearer");
             response.put("expiresIn", claims.expiresAt().getEpochSecond() - issuedAt.getEpochSecond());
@@ -74,16 +81,16 @@ public class DddIdentityService implements IdentityUseCase {
     public Map<String, Object> auditLogs(String authorization, String actor, Long actorId, String target,
                                          OffsetDateTime from, OffsetDateTime to, int page, int pageSize) {
         return DddBoundary.execute(() -> {
-            var user = authenticatedUser(authorization);
-            var departments = repository.permissionDepartments(user.id(), CoursePermissionCatalog.COURSE_SYSTEM,
+            IdentityUser user = authenticatedUser(authorization);
+            List<Long> departments = repository.permissionDepartments(user.id(), CoursePermissionCatalog.COURSE_SYSTEM,
                     CoursePermissionCatalog.PERMISSION_AUDIT_VIEW);
             IdentityAccountAggregate.requireCourseAuditDepartments(departments);
-            var events = repository.courseAuditEvents(CoursePermissionCatalog.COURSE_SYSTEM, departments, actor, actorId, target,
+            CourseAuditPage events = repository.courseAuditEvents(CoursePermissionCatalog.COURSE_SYSTEM, departments, actor, actorId, target,
                     from == null ? null : from.toInstant(), to == null ? null : to.toInstant(), page, pageSize);
-            var actorIds = events.items().stream().map(IdentityAccountAggregate.CourseAuditRecord::actorId)
+            List<Long> actorIds = events.items().stream().map(IdentityAccountAggregate.CourseAuditRecord::actorId)
                     .filter(Objects::nonNull).distinct().toList();
-            var roles = repository.auditActorRoles(actorIds, CoursePermissionCatalog.COURSE_SYSTEM, departments);
-            var items = events.items().stream().map(row -> IdentityAccountAggregate.projectCourseAuditEvent(row, roles)).toList();
+            Map<Long, List<String>> roles = repository.auditActorRoles(actorIds, CoursePermissionCatalog.COURSE_SYSTEM, departments);
+            List<Map<String, Object>> items = events.items().stream().map(row -> IdentityAccountAggregate.projectCourseAuditEvent(row, roles)).toList();
             return page(page, pageSize, events.total(), items);
         });
     }
@@ -109,10 +116,10 @@ public class DddIdentityService implements IdentityUseCase {
     public Map<String, Object> departments(String authorization, String keyword, Long parentId, int page, int pageSize) {
         return DddBoundary.execute(() -> {
             loadAggregate(authenticatedUser(authorization)).requireOrganizationReadAccess();
-            var rows = repository.departments(keyword, parentId, page, pageSize);
-            var items = new ArrayList<Map<String, Object>>();
-            for (var row : rows) {
-                var item = new LinkedHashMap<String, Object>();
+            List<DepartmentRecord> rows = repository.departments(keyword, parentId, page, pageSize);
+            ArrayList<Map<String, Object>> items = new ArrayList<Map<String, Object>>();
+            for (DepartmentRecord row : rows) {
+                LinkedHashMap<String, Object> item = new LinkedHashMap<String, Object>();
                 item.put("id", row.id());
                 item.put("code", row.code());
                 item.put("name", row.name());
@@ -133,10 +140,10 @@ public class DddIdentityService implements IdentityUseCase {
                 throw new DomainException(DomainException.Kind.NOT_FOUND, "IDENTITY_DEPARTMENT_NOT_FOUND",
                         "统一身份认证系统中没有找到该部门。");
             }
-            var rows = repository.departmentUsers(departmentId, keyword, page, pageSize);
-            var items = new ArrayList<Map<String, Object>>();
-            for (var row : rows) {
-                var item = new LinkedHashMap<String, Object>();
+            List<DepartmentUserRecord> rows = repository.departmentUsers(departmentId, keyword, page, pageSize);
+            ArrayList<Map<String, Object>> items = new ArrayList<Map<String, Object>>();
+            for (DepartmentUserRecord row : rows) {
+                LinkedHashMap<String, Object> item = new LinkedHashMap<String, Object>();
                 item.put("userId", row.userId());
                 item.put("no", row.no());
                 item.put("name", row.name());
@@ -152,10 +159,10 @@ public class DddIdentityService implements IdentityUseCase {
     @Transactional(readOnly = true)
     public Map<String, Object> checkPermission(String authorization, String permission) {
         return DddBoundary.execute(() -> {
-            var user = authenticatedUser(authorization);
-            var aggregate = new IdentityAccountAggregate(user, List.of(),
+            IdentityUser user = authenticatedUser(authorization);
+            IdentityAccountAggregate aggregate = new IdentityAccountAggregate(user, List.of(),
                     repository.permissions(user.id(), CoursePermissionCatalog.COURSE_SYSTEM));
-            var response = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> response = new LinkedHashMap<String, Object>();
             response.put("permission", permission);
             response.put("allowed", aggregate.hasUiPermission(permission));
             return response;
@@ -166,11 +173,11 @@ public class DddIdentityService implements IdentityUseCase {
     @Transactional(readOnly = true)
     public Map<String, Object> checkApiPermission(String authorization, String operationId) {
         return DddBoundary.execute(() -> {
-            var user = authenticatedUser(authorization);
+            IdentityUser user = authenticatedUser(authorization);
             String required = CoursePermissionCatalog.requirePermissionForOperation(operationId);
-            var aggregate = new IdentityAccountAggregate(user, List.of(),
+            IdentityAccountAggregate aggregate = new IdentityAccountAggregate(user, List.of(),
                     repository.permissions(user.id(), CoursePermissionCatalog.COURSE_SYSTEM));
-            var response = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> response = new LinkedHashMap<String, Object>();
             response.put("operationId", operationId);
             response.put("allowed", aggregate.hasUiPermission(required));
             return response;
@@ -182,10 +189,10 @@ public class DddIdentityService implements IdentityUseCase {
     public Map<String, Object> lookupUser(String authorization, String userId) {
         return DddBoundary.execute(() -> {
             loadAggregate(authenticatedUser(authorization)).requireUserLookupAccess();
-            var user = repository.findUserByExternalId(userId)
+            IdentityUser user = repository.findUserByExternalId(userId)
                     .orElseThrow(() -> new DomainException(DomainException.Kind.NOT_FOUND, "IDENTITY_USER_NOT_FOUND",
                             "统一身份认证系统中没有找到该用户。"));
-            var response = new LinkedHashMap<String, Object>();
+            LinkedHashMap<String, Object> response = new LinkedHashMap<String, Object>();
             response.put("userId", user.externalId());
             response.put("no", user.externalId());
             response.put("name", user.name());
@@ -238,7 +245,7 @@ public class DddIdentityService implements IdentityUseCase {
 
     private IdentityAccountAggregate.IdentityUser authenticatedUser(String authorization) {
         String token = IdentityAccountAggregate.extractBearerToken(authorization);
-        var claims = tokens.verify(token, CoursePermissionCatalog.COURSE_SYSTEM);
+        VerifiedToken claims = tokens.verify(token, CoursePermissionCatalog.COURSE_SYSTEM);
         if (!repository.hasActiveSession(crypto.hashToken(token), Instant.now())) {
             throw DomainException.unauthorized("UNAUTHORIZED", "请先登录或令牌已失效。");
         }
@@ -255,7 +262,7 @@ public class DddIdentityService implements IdentityUseCase {
     }
 
     private static Map<String, Object> page(int page, int pageSize, long total, List<Map<String, Object>> items) {
-        var response = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> response = new LinkedHashMap<String, Object>();
         response.put("page", page);
         response.put("pageSize", pageSize);
         response.put("total", total);

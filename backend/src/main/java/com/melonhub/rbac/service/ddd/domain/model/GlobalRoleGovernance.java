@@ -1,7 +1,7 @@
 package com.melonhub.rbac.service.ddd.domain.model;
 
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceKind;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceKind;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.dao.AuditDao;
 import com.melonhub.rbac.dao.GovernanceDao;
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dao.WebhookDao;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.Credentials;
@@ -55,6 +55,7 @@ public abstract class GovernanceIntegrationSupport {
     @Value("${melonhub.admin-username}") protected String bootstrap;
     @Autowired protected ObjectMapper mapper;
     @Autowired protected JdbcTemplate db;
+    @org.springframework.beans.factory.annotation.Autowired protected com.melonhub.rbac.security.integrity.RecordProtection domainKeys;
 
     protected long d1, d2, a1, u1, u2, r1, r2;
     protected String external, external2, code1, code2, key1;
@@ -68,7 +69,7 @@ public abstract class GovernanceIntegrationSupport {
         code2 = "gd2-" + suffix;
         d1 = r.department(new Requests.Department("Gov One", code1), null, ACTOR);
         d2 = r.department(new Requests.Department("Gov Two", code2), null, ACTOR);
-        var app = r.application(new Requests.Application("Gov App", "ga-" + suffix, ""), ACTOR);
+        Map<String, Object> app = r.application(new Requests.Application("Gov App", "ga-" + suffix, ""), ACTOR);
         a1 = ((Number) app.get("id")).longValue();
         key1 = (String) app.get("apiKey");
         u1 = r.user(new Requests.User("GovUser", external, "", List.of(d1, d2)), null, ACTOR);
@@ -111,7 +112,7 @@ public abstract class GovernanceIntegrationSupport {
     }
 
     protected Instant expiresAt(long user, long role) {
-        var at = db.queryForObject("SELECT expires_at FROM user_roles WHERE user_id=? AND role_id=?", Timestamp.class, user, role);
+        Timestamp at = db.queryForObject("SELECT expires_at FROM user_roles WHERE user_id=? AND role_id=?", Timestamp.class, user, role);
         return at == null ? null : at.toInstant();
     }
 

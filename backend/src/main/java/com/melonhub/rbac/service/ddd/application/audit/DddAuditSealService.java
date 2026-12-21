@@ -1,5 +1,11 @@
 package com.melonhub.rbac.service.ddd.application.audit;
 
+import com.melonhub.rbac.service.ddd.domain.model.AuditHashChainAggregate.AuditEventData;
+import com.melonhub.rbac.service.ddd.domain.model.AuditHashChainAggregate.ChainLink;
+import com.melonhub.rbac.service.ddd.domain.model.AuditHashChainAggregate.SealMetadata;
+import java.util.List;
+import java.util.Optional;
+
 import com.melonhub.rbac.service.ddd.domain.model.AuditHashChainAggregate;
 import com.melonhub.rbac.service.ddd.domain.repository.AuditChainRepositoryPort;
 import com.melonhub.rbac.service.ddd.domain.repository.PlatformGatewayPorts.TransactionRunner;
@@ -57,14 +63,14 @@ public class DddAuditSealService implements AuditSealUseCase {
     }
 
     private int sealBatch() {
-        var seal = repository.lockSeal();
-        var chain = new AuditHashChainAggregate(seal);
-        var rows = repository.findUnsealed(BATCH);
+        SealMetadata seal = repository.lockSeal();
+        AuditHashChainAggregate chain = new AuditHashChainAggregate(seal);
+        List<AuditEventData> rows = repository.findUnsealed(BATCH);
         String previous = seal.lastHash();
         long seq = seal.lastSeq();
         long lastId = seal.lastId();
         int sealed = 0;
-        for (var row : rows) {
+        for (AuditEventData row : rows) {
             String hash = chain.computeHash(previous, seq + 1, row);
             if (repository.sealEvent(row.id(), seq + 1, previous, hash) == 0) continue;
             seq++;
@@ -81,10 +87,10 @@ public class DddAuditSealService implements AuditSealUseCase {
     @Override
     public int purge(int days) {
         return transactions.inTransaction(() -> {
-            var seal = repository.lockSeal();
-            var chain = new AuditHashChainAggregate(seal);
+            SealMetadata seal = repository.lockSeal();
+            AuditHashChainAggregate chain = new AuditHashChainAggregate(seal);
             long below = chain.purgeUpperBoundSeq(repository.findFirstSeqSinceDays(days).orElse(null));
-            var end = repository.findPrefixEnd(below, PURGE_BATCH);
+            Optional<ChainLink> end = repository.findPrefixEnd(below, PURGE_BATCH);
             if (end.isEmpty()) return 0;
             int removed = repository.deleteEventsThrough(end.get().seq());
             repository.updateAnchor(end.get());
@@ -97,10 +103,10 @@ public class DddAuditSealService implements AuditSealUseCase {
         sealNow();
         return transactions.inReadOnlyTransaction(() -> {
             long start = fromSeq == null ? 0 : fromSeq;
-            var seal = repository.readSeal();
-            var chain = new AuditHashChainAggregate(seal);
-            var rows = repository.findSealedSegment(start, seal.lastSeq(), limit);
-            var before = start > 0 ? repository.findLinkBefore(start).orElse(null) : null;
+            SealMetadata seal = repository.readSeal();
+            AuditHashChainAggregate chain = new AuditHashChainAggregate(seal);
+            List<AuditEventData> rows = repository.findSealedSegment(start, seal.lastSeq(), limit);
+            ChainLink before = start > 0 ? repository.findLinkBefore(start).orElse(null) : null;
             return chain.verifySegment(rows, before, limit, repository.sealStateView());
         });
     }

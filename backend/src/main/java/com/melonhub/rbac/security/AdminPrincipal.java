@@ -1,6 +1,6 @@
 package com.melonhub.rbac.security;
 
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import java.util.Collection;
 import java.util.Set;
 

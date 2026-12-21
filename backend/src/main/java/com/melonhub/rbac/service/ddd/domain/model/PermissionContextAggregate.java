@@ -52,8 +52,8 @@ public final class PermissionContextAggregate {
         }
 
         public CheckEvaluation evaluate(List<String> requestedPermissions) {
-            var held = new HashSet<>(permissions);
-            var decisions = new LinkedHashMap<String, Boolean>();
+            HashSet<String> held = new HashSet<>(permissions);
+            LinkedHashMap<String, Boolean> decisions = new LinkedHashMap<String, Boolean>();
             boolean allowed = true;
             for (String code : requestedPermissions) {
                 boolean ok = held.contains(code);
@@ -86,12 +86,12 @@ public final class PermissionContextAggregate {
         if (!subject.memberOfDepartment()) {
             throw DomainException.forbidden("用户不属于目标部门");
         }
-        var assigned = new LinkedHashSet<>(subject.assignedRoleIds());
+        LinkedHashSet<Long> assigned = new LinkedHashSet<>(subject.assignedRoleIds());
         List<Long> activeRoles;
         if (requestedActiveRoleIds == null) {
             activeRoles = List.copyOf(assigned);
         } else {
-            var deduped = new LinkedHashSet<>(requestedActiveRoleIds);
+            LinkedHashSet<Long> deduped = new LinkedHashSet<>(requestedActiveRoleIds);
             if (!assigned.containsAll(deduped)) {
                 throw DomainException.forbidden("激活角色必须为用户在当前隔离域内已分配的角色");
             }

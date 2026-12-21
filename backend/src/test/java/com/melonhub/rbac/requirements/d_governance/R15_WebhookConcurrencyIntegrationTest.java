@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.d_governance;
 
+import java.util.concurrent.ExecutorService;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.melonhub.rbac.CloudTestDatabaseGuard;
@@ -37,8 +39,8 @@ class R15_WebhookConcurrencyIntegrationTest {
     @DisplayName("R15 慢 Webhook 接收端既不阻塞调度线程也不互相阻塞")
     @Test void slowWebhookReceiversNeitherHoldTheSchedulerNorEachOther() throws Exception {
         int deliveries = 3;
-        var received = new CountDownLatch(deliveries);
-        var receivers = Executors.newFixedThreadPool(deliveries);
+        CountDownLatch received = new CountDownLatch(deliveries);
+        ExecutorService receivers = Executors.newFixedThreadPool(deliveries);
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(receivers);
         server.createContext("/slow", exchange -> {

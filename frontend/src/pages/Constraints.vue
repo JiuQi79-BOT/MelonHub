@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { errorText, get, send } from '../api'
-import { fields, summary, titles, validate, validId, type Rule } from '../constraintForm'
+import ConstraintSummary from '../components/ConstraintSummary.vue'
+import { fields, titles, validate, validId, type Rule } from '../constraintForm'
 import { useHub } from '../store'
 import PageHead from '../components/PageHead.vue'
 import GuardedButton from '../components/GuardedButton.vue'
@@ -68,13 +69,13 @@ function save() {
       <a-button @click="load()"><ReloadOutlined />全部规则</a-button>
       <GuardedButton fn="domain.configure" type="primary" @click="edit()"><PlusOutlined />新建约束</GuardedButton>
     </a-space>
-    <a-alert v-if="filtered && target !== 'applicationId'" class="block-gap" show-icon :type="violations.length ? 'warning' : 'success'"
-      :message="violations.length ? violations.map(v => '#' + v.constraintId + ' ' + v.message).join('，') : '当前关系满足全部适用约束'" />
+    <a-alert v-if="filtered" class="block-gap" show-icon :type="violations.length ? 'warning' : 'success'"
+      :message="violations.length ? violations.map(v => '#' + v.constraintId + ' ' + v.message).join('，') : '当前已有关系满足全部适用约束'" />
     <a-table row-key="id" :columns="columns" :loading="busy" :data-source="rows" size="small" :scroll="{x:980}">
       <template #bodyCell="{column, record:r}">
         <template v-if="column.key === 'scope'">{{ r.params.kind === 'DOMAIN' ? '隔离域' : '全局' }} · {{ r.scope === 'USER_ROLE' ? '用户与角色' : '角色与权限' }}</template>
         <a-tag v-else-if="column.key === 'type'" color="blue">{{ titles[(r as Rule).type] ?? r.type }}</a-tag>
-        <template v-else-if="column.key === 'rule'">{{ summary(r as Rule) }}</template>
+        <template v-else-if="column.key === 'rule'"><ConstraintSummary :rule="r as Rule" /></template>
         <template v-else-if="column.key === 'app'">{{ r.params.applicationId || '全部应用' }}</template>
         <a-badge v-else-if="column.key === 'state'" :status="r.enabled ? 'success' : 'default'" :text="r.enabled ? '启用' : '停用'"/>
         <a-space v-else-if="column.key === 'actions'">
@@ -104,6 +105,7 @@ function save() {
       </a-row>
       <a-form-item v-if="form.type === 'CO_OCCURRENCE'">持有 A 时必须同时持有 B。单独持有 B 不受限制。</a-form-item>
       <a-switch v-model:checked="form.enabled" checked-children="启用" un-checked-children="停用" />
+    <a-form-item label="规则预览"><ConstraintSummary :rule="form" /></a-form-item>
     </a-form>
   </a-modal>
 </template>

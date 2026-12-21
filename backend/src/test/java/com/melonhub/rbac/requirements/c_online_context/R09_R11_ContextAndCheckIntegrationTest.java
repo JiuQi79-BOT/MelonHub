@@ -3,7 +3,7 @@ package com.melonhub.rbac.requirements.c_online_context;
 import static org.assertj.core.api.Assertions.*;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.RbacIntegrationSupport;
 import com.melonhub.rbac.security.Credentials;
 import java.sql.Timestamp;
@@ -50,6 +50,7 @@ class R09_R11_ContextAndCheckIntegrationTest extends RbacIntegrationSupport {
         assertThat(c.effective(a1, token).get("permissions")).isEqualTo(List.of("item:read", "item:write"));
 
         db.update("UPDATE user_roles SET expires_at=DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 1 SECOND) WHERE user_id=? AND role_id=?", u1, r2);
+        com.melonhub.rbac.requirements.support.DomainGrantFixture.sign(db, domainKeys, u1, r2);
 
         assertThat((List<?>) c.effective(a1, token).get("permissions")).isEmpty();
     }
@@ -100,16 +101,16 @@ class R09_R11_ContextAndCheckIntegrationTest extends RbacIntegrationSupport {
     @DisplayName("R11 权限诊断不切换用户部门并解释授权依据")
     @Test void simulationExplainsAccessWithoutSwitchingDepartments() {
         String token = issue(a1, d1);
-        var result = r.simulate(new Requests.Simulation(u1, d2, a1, null, List.of("item:read", "item:write")));
+        Map<String, Object> result = r.simulate(new Requests.Simulation(u1, d2, a1, null, List.of("item:read", "item:write")));
         assertThat(result.get("eligible")).isEqualTo(true);
         assertThat(result.get("switchesDepartment")).isEqualTo(true);
         assertThat(result.get("decisions")).isEqualTo(Map.of("item:read", true, "item:write", false));
         assertThat(c.effective(a1, token).get("permissions")).isEqualTo(List.of("item:read", "item:write"));
         assertThat(db.queryForObject("SELECT active_department_id FROM users WHERE id=?", Long.class, u1)).isEqualTo(d1);
-        var outsider = r.simulate(new Requests.Simulation(u2, d2, a1, null, List.of("item:read")));
+        Map<String, Object> outsider = r.simulate(new Requests.Simulation(u2, d2, a1, null, List.of("item:read")));
         assertThat(outsider.get("eligible")).isEqualTo(false);
         assertThat(outsider.get("allowed")).isEqualTo(false);
-        var foreignRole = r.simulate(new Requests.Simulation(u1, d1, a1, List.of(rOtherApp), null));
+        Map<String, Object> foreignRole = r.simulate(new Requests.Simulation(u1, d1, a1, List.of(rOtherApp), null));
         assertThat(foreignRole.get("eligible")).isEqualTo(false);
     }
 }

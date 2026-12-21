@@ -51,8 +51,8 @@ public final class AccessReviewAggregate {
     }
 
     public static Set<Long> orderedUsersToLock(List<RevocationCandidate> candidates) {
-        var users = new TreeSet<Long>();
-        for (var item : candidates) {
+        TreeSet<Long> users = new TreeSet<Long>();
+        for (RevocationCandidate item : candidates) {
             if (item.userId() != null) users.add(item.userId());
         }
         return users;

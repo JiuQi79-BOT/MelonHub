@@ -27,7 +27,7 @@ public class JpaGovernanceRepositoryAdapter implements GovernanceRepositoryPort 
 
     @Override
     public PageSlice requests(Long applicationId, DomainVisibility visibility, String status, String keyword, int page, int size) {
-        var p = dao.requests(applicationId, toVisibility(visibility), status, keyword, page, size);
+        com.melonhub.rbac.dao.RbacDao.Page p = dao.requests(applicationId, toVisibility(visibility), status, keyword, page, size);
         return new PageSlice(p.items(), p.total());
     }
 
@@ -80,7 +80,7 @@ public class JpaGovernanceRepositoryAdapter implements GovernanceRepositoryPort 
         return dao.reviews(applicationId, toVisibility(visibility), status);
     }
     @Override public PageSlice reviewItems(long reviewId, String decision, int page, int size) {
-        var p = dao.reviewItems(reviewId, decision, page, size);
+        com.melonhub.rbac.dao.RbacDao.Page p = dao.reviewItems(reviewId, decision, page, size);
         return new PageSlice(p.items(), p.total());
     }
     @Override public Optional<String> lockReviewStatus(long reviewId) { return dao.lockReview(reviewId); }

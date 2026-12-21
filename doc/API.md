@@ -204,7 +204,7 @@ POST /api/v1/access-requests
 `GET /api/health` 无需认证：
 
 ```json
-{"status":"UP","database":"UP","cache":"UP","model":"RBAC1"}
+{"status":"UP","database":"UP","storage":"mysql","cache":"UP","model":"RBAC2"}
 ```
 
 数据库可用时返回 200，数据库不可用时返回 503 且 `status` 为 `DOWN`。`storage` 固定为 `mysql`。`cache` 为 `UP`、`RECOVERING`（Redis 刚恢复、正在完成缓存纪元推进）、`DOWN`（已回退到 MySQL 实时校验）或 `DISABLED`。缓存降级不影响授权正确性，也不会让健康检查失败。Redis 连接参数由 `REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` 和 `REDIS_DATABASE` 提供。
@@ -548,3 +548,20 @@ POST /api/v1/access-requests
 - `/actuator/health`：数据库、Redis、磁盘等组件的详细健康状态。
 - `/actuator/metrics`、`/actuator/prometheus`：标准 HTTP、JVM、Hikari 连接池、Lettuce（Redis 客户端）指标。
 - `melonhub.cache.lookups`：权限缓存查找次数，标签 `kind`（`context` 或 `apikey`）和 `result`（`hit`、`miss`、`none`、`bypass`）。`bypass` 持续增长说明 Redis 不可用，校验正在走数据库。
+
+## RBAC2 和单用户联系方式
+
+管理端统一使用 Authorization 头。约束资源在 /api/admin/authorization/constraints 下，GET 列表、POST 创建、PUT /{id} 更新、PUT /{id}/enabled 切换和 DELETE /{id} 删除。GET /status 传 userId、roleId 或 applicationId，应用视图按已有关系组汇总违规数量。修改角色时可用 PUT /api/admin/authorization/users/{id}/roles 提交完整 roleIds 数组，在同一事务内判断有向共现。
+
+| 参数 | 语义 |
+|---|---|
+| scope | USER_ROLE 或 ROLE_PERMISSION |
+| type | CARDINALITY、MUTUAL_EXCLUSION、CO_OCCURRENCE 或已注册的插件类型 |
+| params.kind | 缺省 GLOBAL，隔离域用 DOMAIN |
+| params.applicationId | 可选，限定目标应用 |
+| params.minimum、maximum | 含边界的最小和最大数量，至少指定一个 |
+| params.leftRoleId、rightRoleId | 相互排斥的两个角色 ID |
+| params.requiredRoleId、companionRoleId | 持有前者时必须同时持有后者。约束权限时将两个参数名中的 Role 换成 Permission |
+| enabled | 启用标记 |
+
+GET /api/admin/users/{id}/contact 需要 user.manage 且授权覆盖用户全部部门，响应为 name、telephone，禁止 HTTP 缓存。姓名使用精确索引查找，个人联系方式不随列表或缓存批量返回。签名异常返回 409 INTEGRITY_VIOLATION。

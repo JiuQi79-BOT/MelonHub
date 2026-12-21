@@ -1,5 +1,11 @@
 package com.melonhub.rbac.service.structured.console;
 
+import com.melonhub.rbac.dao.AdminRoleDao.RoleRow;
+import com.melonhub.rbac.dao.AuthDao.AccountNode;
+import com.melonhub.rbac.dao.AuthDao.AccountRow;
+import com.melonhub.rbac.dao.AuthDao.SessionRow;
+import java.util.Optional;
+
 import com.melonhub.rbac.service.structured.cache.StructuredReads;
 import com.melonhub.rbac.service.port.common.ReadModels.Key;
 
@@ -12,7 +18,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.dao.AdminRoleDao;
 import com.melonhub.rbac.dao.AuthDao;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.ApplicationCaller;
@@ -105,13 +111,13 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
 
     public Map<String,Object> login(Requests.Login input) {
         String username = input.username();
-        var found = dao.account(username);
+        Optional<AccountRow> found = dao.account(username);
         if (found.isEmpty()) {
             matches(input.password(), dummyHash);
             rbac.audit(username, "LOGIN_FAILED", username, null, null, "账号不存在");
             throw badCredentials();
         }
-        var account = found.get();
+        AccountRow account = found.get();
         if (account.locked()) {
             rbac.audit(username, "LOGIN_BLOCKED", username, null, null, "账号处于锁定期");
             throw locked();
@@ -147,7 +153,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
         }
         dao.recordSuccess(account.id());
         rbac.audit(username, "LOGIN", username, null, null, "");
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("token", token);
         result.put("expiresIn", sessionSeconds);
         result.put("idleTimeout", idleMinutes * 60);
@@ -159,7 +165,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
 
     public AdminPrincipal admin(String authorization) {
         String hash = sessionHash(authorization);
-        var session = dao.session(hash, idleMinutes).orElseThrow(ApiException::unauthorized);
+        SessionRow session = dao.session(hash, idleMinutes).orElseThrow(ApiException::unauthorized);
         if (session.stale()) dao.touchSession(hash);
         return principal(session.id(), session.username(), session.displayName(), session.role(), session.kind(), session.root(), session.allDepartments(),
                 session.allApplications());
@@ -178,7 +184,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     }
 
     @Transactional public void changePassword(AdminPrincipal principal, String authorization, Requests.PasswordChange input) {
-        var account = dao.account(principal.id()).orElseThrow(ApiException::unauthorized);
+        AccountRow account = dao.account(principal.id()).orElseThrow(ApiException::unauthorized);
         if (!matches(input.currentPassword(), account.passwordHash())) throw new ApiException(HttpStatus.BAD_REQUEST, "BAD_CREDENTIALS", "当前密码不正确");
         if (input.currentPassword().equals(input.newPassword())) throw ApiException.bad("新密码不能与当前密码相同");
         if (dao.replacePassword(principal.id(), account.passwordHash(), encode(input.newPassword())) == 0)
@@ -190,12 +196,12 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     // ---- two-factor authentication (TOTP) ----
     /** Step 1: generates a pending secret. Nothing is active until confirmMfa proves possession. */
     public Map<String,Object> setupMfa(AdminPrincipal principal) {
-        var account = dao.account(principal.id()).orElseThrow(ApiException::unauthorized);
+        AccountRow account = dao.account(principal.id()).orElseThrow(ApiException::unauthorized);
         if (account.mfaSecret() != null) throw ApiException.conflict("已启用两步验证，请先停用再重新绑定");
         String secret = Totp.newSecret();
         dao.setMfaPending(principal.id(), secret);
         String label = "MelonHub:" + principal.username();
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("secret", secret);
         result.put("uri", "otpauth://totp/" + label + "?secret=" + secret + "&issuer=MelonHub&digits=6&period=30");
         return result;
@@ -203,7 +209,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
 
     /** Step 2: the first valid code activates the secret; that code is also marked as used. */
     @Transactional public void confirmMfa(AdminPrincipal principal, String code) {
-        var pending = dao.pendingMfaSecret(principal.id());
+        String pending = dao.pendingMfaSecret(principal.id());
         if (pending == null) throw ApiException.bad("请先生成绑定密钥");
         Long step = Totp.verify(pending, code);
         if (step == null) throw new ApiException(HttpStatus.BAD_REQUEST, "MFA_INVALID", "动态口令不正确，请确认设备时间准确");
@@ -213,7 +219,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     }
 
     @Transactional public void disableMfa(AdminPrincipal principal, Requests.MfaDisable input) {
-        var account = dao.account(principal.id()).orElseThrow(ApiException::unauthorized);
+        AccountRow account = dao.account(principal.id()).orElseThrow(ApiException::unauthorized);
         if (account.mfaSecret() == null) throw ApiException.bad("未启用两步验证");
         if (!matches(input.password(), account.passwordHash()))
             throw new ApiException(HttpStatus.BAD_REQUEST, "BAD_CREDENTIALS", "当前密码不正确");
@@ -234,7 +240,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     }
 
     public Map<String,Object> me(AdminPrincipal principal) {
-        var view = new LinkedHashMap<>(AuthUseCase.view(principal));
+        LinkedHashMap<String, Object> view = new LinkedHashMap<>(AuthUseCase.view(principal));
         view.put("mfaEnabled", dao.account(principal.id()).map(account -> account.mfaSecret() != null).orElse(false));
         return view;
     }
@@ -254,7 +260,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     @Scheduled(initialDelay = 60_000, fixedDelay = 60_000)
     public void flushKeyUsage() {
         if (usedKeys.isEmpty()) return;
-        var ids = new ArrayList<>(usedKeys);
+        ArrayList<Long> ids = new ArrayList<>(usedKeys);
         usedKeys.removeAll(ids);
         try { dao.markKeysUsed(ids); }
         catch (DataAccessException e) { log.warn("Could not record API key usage: {}", e.getClass().getSimpleName()); }
@@ -264,22 +270,22 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
 
     /** The operator for an account as a new session would see it. */
     public AdminPrincipal principal(String username) {
-        var account = dao.account(username).orElseThrow(() -> ApiException.missing("管理员账号不存在"));
+        AccountRow account = dao.account(username).orElseThrow(() -> ApiException.missing("管理员账号不存在"));
         return principal(account.id(), account.username(), account.displayName(), account.role(), account.kind(), account.root(), account.allDepartments(),
                 account.allApplications());
     }
 
     /** The accounts the operator manages, and its own; manageable tells which ones it may change. */
     public List<Map<String,Object>> accounts(AdminPrincipal actor) {
-        var manageableIds = StructuredAdminHierarchyProcedures.manageableAccountIds(dao.nodes(), actor.id());
-        var applications = new HashMap<Long,List<Long>>();
-        for (var pair : dao.accountApplicationPairs())
+        Set<Long> manageableIds = StructuredAdminHierarchyProcedures.manageableAccountIds(dao.nodes(), actor.id());
+        HashMap<Long, List<Long>> applications = new HashMap<Long,List<Long>>();
+        for (Map<String, Object> pair : dao.accountApplicationPairs())
             applications.computeIfAbsent((Long) pair.get("accountId"), k -> new ArrayList<>()).add(((Number) pair.get("application_id")).longValue());
-        var departments = new HashMap<Long,List<Long>>();
-        for (var pair : dao.accountDepartmentPairs())
+        HashMap<Long, List<Long>> departments = new HashMap<Long,List<Long>>();
+        for (Map<String, Object> pair : dao.accountDepartmentPairs())
             departments.computeIfAbsent((Long) pair.get("accountId"), k -> new ArrayList<>()).add(((Number) pair.get("department_id")).longValue());
-        var result = new ArrayList<Map<String,Object>>();
-        for (var account : dao.accounts()) {
+        ArrayList<Map<String, Object>> result = new ArrayList<Map<String,Object>>();
+        for (Map<String, Object> account : dao.accounts()) {
             long id = (Long) account.get("id");
             boolean manageable = manageableIds.contains(id);
             if (!manageable && id != actor.id()) continue;
@@ -298,18 +304,18 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     @Transactional public long createAccount(Requests.Account input, AdminPrincipal actor) {
         dao.lockAccounts();
         requireRole(input.role());
-        var nodes = dao.nodes();
-        var roleFunctions = roles.functionsByRole();
+        List<AccountNode> nodes = dao.nodes();
+        Map<String, Set<String>> roleFunctions = roles.functionsByRole();
         long parentId = requestedParent(input.parentId(), input.parentUsername(), actor.id());
-        var parent = StructuredAdminHierarchyProcedures.findNode(nodes, parentId);
+        AccountNode parent = StructuredAdminHierarchyProcedures.findNode(nodes, parentId);
         if (parent == null) throw ApiException.bad("上级管理员不存在");
         if (parentId != actor.id() && !StructuredAdminHierarchyProcedures.manages(nodes, actor.id(), parentId))
             throw ApiException.forbidden("只能在自己或自己管理的管理员下创建账号");
         String kind = input.kind() == null ? AdminPrincipal.MANAGER : input.kind();
         boolean allDepartments = everything(input.allDepartments(), input.departmentIds());
-        var departments = allDepartments ? List.<Long>of() : departments(input.departmentIds());
+        List<Long> departments = allDepartments ? List.<Long>of() : departments(input.departmentIds());
         boolean allApplications = everything(input.allApplications(), input.applicationIds());
-        var applications = allApplications ? List.<Long>of() : applications(input.applicationIds());
+        List<Long> applications = allApplications ? List.<Long>of() : applications(input.applicationIds());
         requireSoftwareRoleScope(input.role(), kind, allDepartments, allApplications, applications);
         boolean enabled = !Boolean.FALSE.equals(input.enabled());
         requireConsistent(with(nodes, new AuthDao.AccountNode(0, input.username(), parentId, kind, input.role(), enabled, allDepartments,
@@ -329,9 +335,9 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
      */
     @Transactional public void updateAccount(long id, Requests.AccountUpdate input, AdminPrincipal actor) {
         dao.lockAccounts();
-        var nodes = dao.nodes();
-        var roleFunctions = roles.functionsByRole();
-        var current = StructuredAdminHierarchyProcedures.findNode(nodes, id);
+        List<AccountNode> nodes = dao.nodes();
+        Map<String, Set<String>> roleFunctions = roles.functionsByRole();
+        AccountNode current = StructuredAdminHierarchyProcedures.findNode(nodes, id);
         if (current == null) throw ApiException.missing("管理员账号不存在");
         String username = current.username();
         boolean self = id == actor.id();
@@ -340,10 +346,10 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
         String kind = input.kind() == null ? current.kind() : input.kind();
         boolean keepDepartments = input.allDepartments() == null && input.departmentIds() == null;
         boolean allDepartments = keepDepartments ? current.allDepartments() : everything(input.allDepartments(), input.departmentIds());
-        var departments = allDepartments ? List.<Long>of() : keepDepartments ? List.copyOf(current.departments()) : departments(input.departmentIds());
+        List<Long> departments = allDepartments ? List.<Long>of() : keepDepartments ? List.copyOf(current.departments()) : departments(input.departmentIds());
         boolean keepApplications = input.allApplications() == null && input.applicationIds() == null;
         boolean allApplications = keepApplications ? current.allApplications() : everything(input.allApplications(), input.applicationIds());
-        var applications = allApplications ? List.<Long>of() : keepApplications ? List.copyOf(current.applications()) : applications(input.applicationIds());
+        List<Long> applications = allApplications ? List.<Long>of() : keepApplications ? List.copyOf(current.applications()) : applications(input.applicationIds());
         Long parentId = requestedParent(input.parentId(), input.parentUsername(), current.parentId());
 
         boolean roleChanged = !current.role().equals(input.role());
@@ -358,7 +364,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
             requireSoftwareRoleScope(input.role(), kind, allDepartments, allApplications, applications);
         if ((roleChanged || disabling) && current.enabled() && AdminPrincipal.SUPER_ADMIN.equals(current.role()) && StructuredAdminHierarchyProcedures.enabledSuperAdminCount(nodes) <= 1)
             throw ApiException.conflict("至少需要保留一个启用的超级管理员");
-        var children = StructuredAdminHierarchyProcedures.childIds(nodes, id);
+        List<Long> children = StructuredAdminHierarchyProcedures.childIds(nodes, id);
         if (disabling && !children.isEmpty())
             throw ApiException.conflict("该管理员还有 " + children.size() + " 个下级管理员，请先移交或删除下级后再停用");
         AuthDao.AccountNode newParent = null;
@@ -407,9 +413,9 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     @Transactional public void deleteAccount(long id, AdminPrincipal actor) {
         if (id == actor.id()) throw ApiException.bad("不能删除当前登录的账号");
         dao.lockAccounts();
-        var nodes = dao.nodes();
-        var account = requireManagedAccount(nodes, actor, id);
-        var children = StructuredAdminHierarchyProcedures.childIds(nodes, id);
+        List<AccountNode> nodes = dao.nodes();
+        AccountNode account = requireManagedAccount(nodes, actor, id);
+        List<Long> children = StructuredAdminHierarchyProcedures.childIds(nodes, id);
         if (!children.isEmpty())
             throw ApiException.conflict("该管理员还有 " + children.size() + " 个下级管理员，请先移交或删除下级");
         if (account.enabled() && AdminPrincipal.SUPER_ADMIN.equals(account.role()) && StructuredAdminHierarchyProcedures.enabledSuperAdminCount(nodes) <= 1)
@@ -423,13 +429,13 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
 
     /** Refuses a role change, before it is written, when an account using the role would no longer fit the tree. */
     public void requireConsistentWithRole(String role, Set<String> functions) {
-        var roleFunctions = new HashMap<>(roles.functionsByRole());
+        HashMap<String, Set<String>> roleFunctions = new HashMap<>(roles.functionsByRole());
         roleFunctions.put(role, functions);
         requireConsistent(dao.nodes(), roleFunctions);
     }
     /** Refuses a change, before anything is written, when the hierarchy it would produce breaks a rule. */
     private static void requireConsistent(List<AuthDao.AccountNode> nodes, Map<String,Set<String>> roleFunctions) {
-        var problems = StructuredAdminHierarchyProcedures.findViolations(nodes, roleFunctions);
+        List<String> problems = StructuredAdminHierarchyProcedures.findViolations(nodes, roleFunctions);
         if (!problems.isEmpty())
             throw ApiException.conflict("管理员层级不满足要求：" + String.join("；", problems.subList(0, Math.min(3, problems.size()))));
     }
@@ -439,7 +445,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     }
 
     private static AuthDao.AccountNode requireManagedAccount(List<AuthDao.AccountNode> nodes, AdminPrincipal actor, long id) {
-        var node = StructuredAdminHierarchyProcedures.findNode(nodes, id);
+        AccountNode node = StructuredAdminHierarchyProcedures.findNode(nodes, id);
         if (node == null) throw ApiException.missing("管理员账号不存在");
         if (!StructuredAdminHierarchyProcedures.manages(nodes, actor.id(), id)) throw ApiException.forbidden("只能管理自己下级的管理员账号");
         return node;
@@ -454,8 +460,8 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     /** The operator with the functions its role grants now; a role change takes effect on the next request. */
     private AdminPrincipal principal(long id, String username, String displayName, String role, String kind, boolean root, boolean allDepartments,
                                      boolean allApplications) {
-        var granted = roles.role(role).orElseThrow(ApiException::unauthorized);
-        var functions = EnumSet.noneOf(AdminFunction.class);
+        RoleRow granted = roles.role(role).orElseThrow(ApiException::unauthorized);
+        EnumSet<AdminFunction> functions = EnumSet.noneOf(AdminFunction.class);
         granted.functions().stream().map(AdminFunction::of).filter(Objects::nonNull).forEach(functions::add);
         Set<Long> departments = allDepartments ? Set.of() : Set.copyOf(dao.accountDepartments(id));
         Set<Long> applications = allApplications ? Set.of() : Set.copyOf(dao.accountApplications(id));
@@ -472,14 +478,14 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     }
     private List<Long> applications(List<Long> requested) {
         if (requested == null) return List.of();
-        var ids = new ArrayList<>(new LinkedHashSet<>(requested));
+        ArrayList<Long> ids = new ArrayList<>(new LinkedHashSet<>(requested));
         if (dao.existingApplications(ids) != ids.size()) throw ApiException.missing("授权的软件不存在");
         return ids;
     }
 
     private List<Long> departments(List<Long> requested) {
         if (requested == null) return List.of();
-        var ids = new ArrayList<>(new LinkedHashSet<>(requested));
+        ArrayList<Long> ids = new ArrayList<>(new LinkedHashSet<>(requested));
         if (dao.existingDepartments(ids) != ids.size()) throw ApiException.missing("指定的部门不存在");
         return ids;
     }

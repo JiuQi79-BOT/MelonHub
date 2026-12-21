@@ -118,7 +118,7 @@
 
 - 新用户默认无任何角色与权限；加入部门不自动继承该部门任何权限。
 - **修改外部标识**：修改 `externalId` 必须立即使该用户全部既有权限上下文失效，同步更新其统一身份登录名并撤销全部统一身份 JWT 会话；仅修改姓名或邮箱不影响既有上下文。
-- **移出部门**：将用户移出某部门时，两套后端实现（`StructuredRbacService.user()` 与 `DddRbacService.user()` + `UserMembershipAggregate`）均显式查询并批量删除该用户在被移出部门下的角色分配（`RbacDao.removeUserRolesInDepartments()`），按受影响的 `(departmentId, applicationId)` 逐域吊销既有上下文、广播 `user.roles.changed` Webhook 事件并记录 `USER_ROLES_UPDATED` 审计明细，杜绝遗留脏授权。
+- **移出部门**：将用户移出某部门时，三套后端实现（StructuredRbacService、DddRbacService 和 RbacCatalogService 的 user 方法）均显式查询并批量删除该用户在被移出部门下的角色分配（`RbacDao.removeUserRolesInDepartments()`），按受影响的 `(departmentId, applicationId)` 逐域吊销既有上下文、广播 `user.roles.changed` Webhook 事件并记录 `USER_ROLES_UPDATED` 审计明细，杜绝遗留脏授权。
 - **停用、强制下线与删除**：停用用户使全部权限上下文和统一身份会话立即失效，重新启用也不恢复旧上下文；支持「强制下线」撤销全部上下文；永久删除需独立 `user.delete` 功能。部门受限管理员仅能停用/删除/强制下线完全属于自己所管部门的用户。
 - 验收：分页检索与导出符合可见部门范围；改 `externalId`、移出部门、停用、强制下线均立即阻断旧凭证；重新启用后旧上下文仍返回 `CONTEXT_INVALID`。
 
@@ -388,16 +388,17 @@
 
 ---
 
-**R33 结构化与 DDD 双策略后端严格分离（`melonhub.backend-strategy=structured|ddd`）**
-- 后端以 `service.port`（10 个共享用例端口）解耦入口层（`controller`、`security`、`DemoData`）与服务实现，通过配置项 `melonhub.backend-strategy` 排他装配一整套结构化后端（`service.structured`，默认）或一整套 DDD 分层后端（`service.ddd.{domain,application,infrastructure}`）。
-- `service.structured` 严禁引用任何 `service.ddd` 领域对象；`service.ddd.domain` 保持不依赖框架的 Java 实现（严禁 Spring/JPA/Jackson/DAO 导入）；`service.ddd.application` 仅经领域仓储/网关端口访问外围基础设施；两套实现应遵循同一 API 契约、错误码、事务边界、锁序、缓存失效与审计语义。已执行场景的结果一致不等于所有输入与并发时序下的等价性证明。
+**R33 三策略后端分离（`melonhub.backend-strategy=structured|ddd|fullpower`）**
+
+- 控制器、安全适配器和初始化逻辑通过 service.port 使用统一契约。启动时排他装配 16 个同步用例端口的实现，structured 为默认选择。只有 FullPower 另装配 ReactiveIdentityUseCase。
+- 三个实现包之间禁止互相调用。DDD 和 FullPower 的领域包不引入 Spring 或 JPA，应用层经仓储与网关访问外部设施。三套实现遵循相同的同步 HTTP 契约、错误码、事务边界和审计语义。已执行场景的结果一致不能证明所有并发时序都等价。
 - 验收：[ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java)、[BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java) 与 [DddDomainAndDualStrategyParityUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/DddDomainAndDualStrategyParityUnitTest.java) 全量通过。
 
 ---
 
 ## 5. 需求与测试代码对照矩阵
 
-本表列出已有自动化场景及代码位置，**不表示每条需求已完整覆盖**。按测试方法存在、实际执行结果与现场验证三个层次分别判断。后端测试既有普通单测，也有参数化双策略用例，因此测试方法数、测试类数与执行项数不同。
+本表列出已有自动化场景及代码位置，**不表示每条需求已完整覆盖**。按测试方法存在、实际执行结果与现场验证三个层次分别判断。后端测试既有普通单测，也有参数化多策略用例，因此测试方法数、测试类数与执行项数不同。
 
 2026-11-24 PR #8 复审的执行证据如下；详细环境、日志位置和线上探测见 [验证记录](验证记录.md)。本次材料补齐不把旧浏览器记录当作新一轮界面验证。
 
@@ -455,20 +456,53 @@ mvn -f backend/pom.xml test "-Dtest=*UnitTest"
 | **R31** | HTTP 响应契约稳定性 | [R31_ApiContractIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/R31_ApiContractIntegrationTest.java) | `responseShapesMatchTheRecordedContract` | 记录的响应样本通过，非所有接口穷举 |
 | **R32** | 容器化部署与无损迁移（`V1–V17`） | 全部 `@SpringBootTest` + Flyway + Swarm 复验 | Flyway `V1–V17` + Hibernate `ddl-auto: validate` 启动强校验 + 云端四服务 Swarm 联调验证（见 `doc/双系统操作手册.md` 与 `doc/验证记录.md`） | 已验证启动、迁移状态与选定接口；非全流程演示 |
 | **R34** | RBAC1 角色层级与继承权限 | [R05_R08_DomainRbacIntegrationTest](../backend/src/test/java/com/melonhub/rbac/requirements/b_rbac_domain/R05_R08_DomainRbacIntegrationTest.java)、V17 Flyway 与控制器/DAO实现 | 同域父角色配置、循环和跨域拒绝、上下文权限沿父角色链展开；structured 与 ddd 均使用同一角色继承持久化契约 | structured 与 ddd 各 1 项专项继承场景通过，另有 V17 启动迁移验证 |
-| **R33** | 结构化与 DDD 双策略后端分离与等价性 | [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java)（纯单测）<br>[BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java)（纯单测）<br>[DddDomainAndDualStrategyParityUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/DddDomainAndDualStrategyParityUnitTest.java)（纯单测） | 覆盖 4 条源码依赖边界守护、Spring `structured`/`ddd` 全量 10 端口排他装配、选定领域规则与双策略行为对照（合计 18 项单测执行；并配合 R15/R19/R23–R25/R29 参数化双策略单测） | 边界/装配/选定决策通过；非全行为等价证明 |
+| **R33** | 三策略分离与选定场景等价性 | [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java)（纯单测）<br>[BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java)（纯单测）<br>[DddDomainAndDualStrategyParityUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/DddDomainAndDualStrategyParityUnitTest.java)（纯单测） | 覆盖 4 条源码依赖边界守护、Spring `structured`/`ddd` 全量 10 端口排他装配、选定领域规则与双策略行为对照（合计 18 项单测执行；并配合 R15/R19/R23–R25/R29 参数化双策略单测） | 边界/装配/选定决策通过；非全行为等价证明 |
 
 ---
 
-## 5A. 新增需求 R35–R40
+## 5A. 统一身份与授权需求 R35–R40
 
-| 编号 | 需求 | 正常空间 | 异常空间与边界 | 测试入口 |
-|---|---|---|---|---|
-| R35 | RBAC2 基数、互斥、共现约束 | 基数在范围内、互斥只存在一侧、共现角色同时存在 | N=0、N=1、恰好上限、上限+1；A+B 同时授予；A 无 B；回收 B 时 A 仍存在 | `R35_Rbac2ConstraintUnitTest`，`ConstraintEngine` |
-| R36 | BCrypt、AES-GCM、HMAC-SHA256 | 合法强度、字段可还原、原记录签名校验通过 | 强度低于 4 或高于 31、密文被修改、签名版本或字段变化 | `R36_FieldSecurityUnitTest` |
-| R37 | MongoDB 独立运行日志 | 按 requestId / actorId / 时间范围查询，按月集合写入，记录 controller/service/DAO 摘要 | 日志库不可用、敏感字段输入、空查询范围 | `R37_MongoAuditLogUnitTest`、`AuditRuntimeControllerTest`、`LayerLoggingAspectUnitTest.logStoreFailureDoesNotFailBusinessCall`，`/api/admin/audit/runtime` |
-| R38 | Redis 权限读缓存 | 缓存命中不访问 MySQL，授权变更按受影响应用失效 | Redis 停止、缓存关闭、纪元恢复期间不回写旧结果 | `PermissionCacheIntegrationTest` |
-| R39 | FullPower 高频接口 | FullPower 下响应式入口使用 MySQL R2DBC，响应契约与 MVC 一致 | 错误受众、无权限、R2DBC 连接失败、缓存未命中 | FullPower reactive contract tests |
-| R40 | 三套实现分层 | structured、ddd、fullpower 只共享 Port，三种策略均能启动 | 交叉引用、领域层引用 JPA/Mongo、策略 Bean 重复装配 | `ArchitectureBoundaryUnitTest`、`BackendStrategyWiringUnitTest` |
+### 验收条件
+
+| 编号 | 参与者与前置条件 | 输入与成功结果 | 拒绝条件 | 数据变化 | 自动化入口 |
+|---|---|---|---|---|---|
+| R35 | 有权管理全局授权的操作员，用户、角色和应用已存在 | 提交关系的目标集合或增删操作。基数含上下界，互斥双向，共现有向 | 参数错误 400，激活规则被违反 409，返回全部受影响的约束编号 | 同一事务内更新授予、关联签名及审计，失败不留下部分关系 | GlobalAuthorizationIntegrationTest、R35_Rbac2ConstraintUnitTest |
+| R36 | 身份用户与有管理权限且覆盖该用户全部部门的操作员，已装载对应密钥版本 | BCrypt 核对口令，按用户 ID 读取解密后的姓名及电话，空电话显示未登记 | 未登录 401，越权 403，验签或密文认证失败 409 INTEGRITY_VIOLATION | 仅持久化口令哈希、姓名和电话密文、姓名检索值、签名及密钥版本 | R36_ContactHttpIntegrationTest、R36_FieldSecurityUnitTest、GlobalAuthorizationIntegrationTest |
+| R37 | 审计管理员，日志库可单独启停 | 在 /api/admin/audit/runtime 以请求编号、操作人和时间检索，跨上海自然月合并分页 | 非正 ID、非法编号、时间或分页越界 400。日志库不可用时返回 available=false | 月集合保存操作摘要，不写请求体和联系方式。日志库写入失败不回滚业务 | R37_LogHttpIntegrationTest、R37_MongoAuditLogUnitTest、LayerLoggingAspectUnitTest |
+| R38 | 已获得授权的调用方，可访问 Redis 和 MySQL | 重复查询同一用户和应用的权限，缓存命中不发 SQL，过期和变更后重读 | 权限已撤销时拒绝。缓存连接中断可回源 | 代标记隔离在途写入。恢复后先推进 epoch，再复用热读 | R14_R28_PermissionCacheIntegrationTest、R28_PermissionCacheOutageUnitTest、R39_ReactiveHttpIntegrationTest |
+| R39 | 统一身份调用方，FullPower 启用独立 Netty 端口 | 目标应用、授权头、权限代码。登录与四类读请求的状态码和字段与 MVC 保持一致 | 空请求 400，无效或注销令牌 401，无目标应用登录权限 403，多受众未指定应用 400 | 登录创建 MySQL 会话。读快照按会话散列和目标应用区分，缓存加密，退出使旧快照失效 | R39_ReactiveHttpIntegrationTest、R31_ApiContractIntegrationTest、GlobalAuthorizationIntegrationTest |
+| R40 | 部署人员，配置一个后端策略与可用数据源 | structured、ddd、fullpower 三种取值。每个同步用例一个实现，仅 fullpower 装配响应式端口 | 交叉引用、重复装配、领域层直接依赖框架均不得通过构建验收 | 切换策略共用同一套表、签名格式和 HTTP 契约 | BackendStrategyWiringUnitTest、ArchitectureBoundaryUnitTest |
+
+### 等价类表
+
+| 需求 | 正常空间 | 异常空间 | 验收方法 |
+|---|---|---|---|
+| R35 | 一次授予 A、B。满足共现后正常提交 | 单独授 A 或先撤 B。互斥时按两种顺序授予及整组授予 | simultaneousCompanionsAndRemovalUseFinalSet、exclusionRejectsEitherOrderAndSimultaneousGrant |
+| R35 | 权限树中的指定权限和配套权限一起配置 | 互斥与共现同时违反。新规则生效后已有关系不合规 | rolePermissionConflictAndCompanionAreCheckedOnBothSides、applicationStatusDetectsExistingViolationAndExcludesOtherApplications |
+| R35 | 按角色和应用查询生效规则，停用后消失 | 两个主体同时传入、主体及应用都缺失、非法类型或相同关系端点 | statusChecksSubjectApplicationAndEnabledBoundaries、malformedBoundsAndPairsAreRejectedBeforePersistence |
+| R36 | V17 备份还原，旧记录升级、重跑及轮换 | 未知版本、信封损坏、删除已签名关联后再轮换 | appliesMigrationsToASeededV17SchemaWithoutChangingLegacyDecisions、rejectsInvalidVersionsAndMalformedEnvelopes、secondPageRotationPreservesValuesAndRefusesToResignTampering |
+| R35 | 增加校验器并注册新类型 | 时间窗外拒绝，未知规则不得默许 | registeredCheckerNeedsNoTableOrEngineChange |
+| R36 | 合法登录和明文回显，相同明文产生不同密文 | 篡改用户字段、授予过期时间、移除角色权限关联 | contactRequiresLoginAndDetectsModifiedProfile、fieldCipherRoundTripsWithRandomIv、changedExpiryCannotHideInvalidSignature、removalOfSignedPermissionIsDetected |
+| R37 | 按请求和操作人过滤，跨月检索 | 日志库写失败、查询不可用、请求编号含空格 | queryAppliesFiltersAcrossMonthlyCollections、logStoreFailureDoesNotFailBusinessCall、returnsUnavailableWhenLogQueryFails、requestIdActorAndPaginationRespectBothBounds |
+| R38 | 冷读及热读决定一致 | Redis 故障、禁用、跨实例撤权，角色影响两个应用 | repeatedChecksAreServedFromRedisAndRevocationIsImmediate、updatingGlobalRoleInvalidatesBothApplicationGenerations、writesProceedAndLookupsFallBackToTheDatabaseWhileRedisIsDown、disabledCacheNeverTouchesRedis |
+| R39 | Vite 在 FullPower 中把五条身份路径转至 8082，含查询串 | 非 FullPower、退出、路径多一段或缺少权限代码均沿用 8080 | frontend/tests/identity-routing.test.mjs |
+| R39 | 两栈使用同一会话查询，实际 TCP 请求核对 JSON 快照 | 空 JSON、错误受众、失效会话 | bothHttpStacksRespectSnapshotRevocationAndCachedRead、signedAudienceSelectsPermissionsAndApiBindingChangesBothContractResponses |
+| R40 | 三个配置逐一启动 | 多个策略同时出现或领域层引用持久化实现 | structuredStrategyWiresAllUseCasesExclusively、dddStrategyWiresAllUseCasesExclusively、fullPowerStrategyWiresAllUseCasesExclusively、backendImplementationsHaveNoCrossReferences、fullPowerDomainLayerIsPureJavaWithoutFrameworkDependencies |
+
+### 边界值表
+
+| 需求 | 边界内输入及结果 | 边界外输入及结果 | 方法或前端组件 |
+|---|---|---|---|
+| R35 | 最大值 0 时空集。最小值和最大值同为 1 时持有一项 | 最大值 0 时增加一项，范围为 1 时删除唯一项或增加第二项均拒绝 | perApplicationLimitAndInvalidBounds、cardinalityLowerAndUpperBoundsCoverBothRelationships |
+| R35 | 0 和 2147483647 为有效基数 | -1、2147483648、非整数、最小值大于最大值均提示错误 | ConstraintSummary |
+| R36 | 每页 250 条。第 250、251 条跨页签名、换钥后仍可读 | 旧版本 0 表示无旧钥。负数、旧版等于新版或当前 0 拒绝 | secondPageRotationPreservesValuesAndRefusesToResignTampering、rejectsInvalidVersionsAndMalformedEnvelopes |
+| R36 | 未登记电话对应空字符串。已登记电话按文本显示 | 更改一处已签名字段返回 409。标签中的姓名按文本转义 | contactRequiresLoginAndDetectsModifiedProfile、UserContact |
+| R37 | 请求编号 128 字符，操作人 1，单页 500，页码乘大小 10000，跨度 93 天 | 129 字符、操作人 0、单页 501、乘积 10500、时间相等或多一秒均拒绝 | requestIdActorAndPaginationRespectBothBounds、runtimeWindowAllowsExactlyNinetyThreeDays、RuntimeFilterStatus |
+| R38 | 到期前命中有效授权 | 到期后失效，包括继承起点 | lapsedAssignmentEndsCachedDecisionsOnTimeAndIsAnnounced、expiredStartingRoleDoesNotKeepInheritedPermissions |
+| R39 | 一个受众可以省略目标，请求退出前可用 | 两个受众省略目标返回 400，退出后的首个请求返回 401 | signedAudienceSelectsPermissionsAndApiBindingChangesBothContractResponses、bothHttpStacksRespectSnapshotRevocationAndCachedRead |
+| R40 | 16 个同步端口分别唯一，FullPower 另有 1 个响应式入口 | 其余两种策略必须有 0 个响应式入口。维护停用后不能保留维护服务 | BackendStrategyWiringUnitTest、maintenanceDisabledSuppressesBothMaintenanceServices |
+
+部署策略重跑同一组 HTTP 测试。控制器鉴权、缓存失效和跨应用授权用真实固件，插件、加密、故障注入及包引用用单元测试补充。前端的 management-components.test.mjs 直接编译三个页面使用的 Vue 单文件组件，以服务端渲染断言可见结果。
 
 ## 6. 与旧版需求草案及历史演进的冲突裁决记录
 
@@ -527,3 +561,9 @@ EpochCacheManager 复用现有 Redis 代标记、事务写屏障和故障恢复�
 ### W08 · 领域模型与代码追踪
 
 更新 domain-model 四页图源、packages 和后端 UML 导读。主图关联业务表、迁移元数据和审计集合，后续三页使用相同的 RBAC2 业务情景。
+
+### W09 · 正常空间、异常空间和边界值
+
+R35–R40 的参与者、输入输出、拒绝条件、数据变化及可定位的测试见 requirements.md 第 5A 节。新增姓名电话单条查看、应用内现有关系检查、HTTP 时间和分页边界、两侧关系基数与互斥顺序、缓存命中 SQL 计数和前端组件测试。
+
+**R30 与 R39 的测试库隔离**　配置独立的运行时 R2DBC URL 时，测试初始化器仍从已核对的测试 JDBC 地址生成连接，且只能使用测试库凭据。错误主机、错误 schema 和未启用 TLS 的 JDBC 地址继续在启动前拒绝。由 R30_CloudTestDatabaseGuardUnitTest.fullPowerUsesOnlyGuardedTestCredentials 和原有参数化测试覆盖。

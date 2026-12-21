@@ -1,5 +1,9 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.repository.AdminAccountRepository.AccountApplication;
+import com.melonhub.rbac.repository.AdminAccountRepository.AccountDepartment;
+import com.melonhub.rbac.repository.AdminSessionRepository.SessionCount;
+
 import com.melonhub.rbac.entity.AdminAccount;
 import com.melonhub.rbac.entity.AdminRole;
 import com.melonhub.rbac.entity.AdminSession;
@@ -76,7 +80,7 @@ public class AuthDao {
     public boolean accountExists(String username) { return accounts.existsByUsername(username); }
     public long createAccount(String username, String displayName, String role, String hash, boolean enabled, Long parentId, String kind,
                               boolean allDepartments, boolean allApplications) {
-        var account = new AdminAccount(username, displayName, em.getReference(AdminRole.class, role), hash, enabled,
+        AdminAccount account = new AdminAccount(username, displayName, em.getReference(AdminRole.class, role), hash, enabled,
                 parentId == null ? null : em.getReference(AdminAccount.class, parentId), kind, allDepartments, allApplications, now());
         em.persist(account);
         em.flush();
@@ -153,7 +157,7 @@ public class AuthDao {
         Instant idleSince = now.minus(idleMinutes, ChronoUnit.MINUTES);
         int removed = 0;
         while (removed < limit) {
-            var batch = sessions.ended(now, idleSince, Limit.of(Math.min(PURGE_BATCH, limit - removed)));
+            List<String> batch = sessions.ended(now, idleSince, Limit.of(Math.min(PURGE_BATCH, limit - removed)));
             if (batch.isEmpty()) break;
             removed += sessions.deleteByHashes(batch);
             if (batch.size() < PURGE_BATCH) break;
@@ -170,11 +174,11 @@ public class AuthDao {
 
     public List<Map<String,Object>> accounts() {
         Instant now = Instant.now();
-        var sessionCounts = new HashMap<Long,Long>();
-        for (var count : sessions.activeCounts(now)) sessionCounts.put(count.getAccountId(), count.getSessions());
-        var rows = new ArrayList<Map<String,Object>>();
+        HashMap<Long, Long> sessionCounts = new HashMap<Long,Long>();
+        for (SessionCount count : sessions.activeCounts(now)) sessionCounts.put(count.getAccountId(), count.getSessions());
+        ArrayList<Map<String, Object>> rows = new ArrayList<Map<String,Object>>();
         for (AdminAccount account : accounts.listed()) {
-            var row = new LinkedHashMap<String,Object>();
+            LinkedHashMap<String, Object> row = new LinkedHashMap<String,Object>();
             row.put("id", account.getId());
             row.put("username", account.getUsername());
             row.put("displayName", account.getDisplayName());
@@ -243,10 +247,10 @@ public class AuthDao {
     public void lockAccounts() { accounts.lockAll(); }
     /** The whole administrator tree as it is now in this transaction. */
     public List<AccountNode> nodes() {
-        var departments = new HashMap<Long,Set<Long>>();
-        for (var pair : accounts.departmentPairs()) departments.computeIfAbsent(pair.getAccountId(), k -> new TreeSet<>()).add(pair.getDepartmentId());
-        var applications = new HashMap<Long,Set<Long>>();
-        for (var pair : accounts.applicationPairs()) applications.computeIfAbsent(pair.getAccountId(), k -> new TreeSet<>()).add(pair.getApplicationId());
+        HashMap<Long, Set<Long>> departments = new HashMap<Long,Set<Long>>();
+        for (AccountDepartment pair : accounts.departmentPairs()) departments.computeIfAbsent(pair.getAccountId(), k -> new TreeSet<>()).add(pair.getDepartmentId());
+        HashMap<Long, Set<Long>> applications = new HashMap<Long,Set<Long>>();
+        for (AccountApplication pair : accounts.applicationPairs()) applications.computeIfAbsent(pair.getAccountId(), k -> new TreeSet<>()).add(pair.getApplicationId());
         return accounts.nodes().stream().map(n -> new AccountNode(n.getId(), n.getUsername(), n.getParentId(), n.getKind(), n.getRole(), n.isEnabled(),
                 n.isAllDepartments(), departments.getOrDefault(n.getId(), Set.of()), n.isAllApplications(),
                 applications.getOrDefault(n.getId(), Set.of()))).toList();

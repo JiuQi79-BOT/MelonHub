@@ -6,7 +6,7 @@ import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.AuditDao;
 import com.melonhub.rbac.dao.GovernanceDao;
 import com.melonhub.rbac.dao.RbacDao;
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dao.WebhookDao;
 import java.lang.management.ManagementFactory;
 import java.sql.Timestamp;
@@ -37,7 +37,7 @@ public class StructuredConsoleService implements ConsoleUseCase {
     }
 
     public Map<String,Object> search(String keyword, Visibility visible) {
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         String q = keyword == null ? "" : keyword.strip();
         if (q.isEmpty() || q.length() > 64) {
             result.put("users", List.of());
@@ -59,7 +59,7 @@ public class StructuredConsoleService implements ConsoleUseCase {
      * The response always has the same keys: what the database could not provide is null.
      */
     public Map<String,Object> status(Visibility visible) {
-        var result = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String,Object>();
         result.put("version", getClass().getPackage().getImplementationVersion() == null ? "dev" : getClass().getPackage().getImplementationVersion());
         result.put("uptimeSeconds", ManagementFactory.getRuntimeMXBean().getUptime() / 1000);
         result.put("javaVersion", System.getProperty("java.version"));
@@ -69,7 +69,7 @@ public class StructuredConsoleService implements ConsoleUseCase {
         try { database = dao.healthy(); } catch (RuntimeException e) { database = false; }
         result.put("database", database ? "UP" : "DOWN");
         result.put("databaseLatencyMs", (System.nanoTime() - started) / 1_000_000);
-        var details = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> details = new LinkedHashMap<String,Object>();
         for (String key : DATABASE_DETAILS) details.put(key, null);
         if (database) {
             try {

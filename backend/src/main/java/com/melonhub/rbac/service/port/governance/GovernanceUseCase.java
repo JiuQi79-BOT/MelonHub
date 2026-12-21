@@ -1,6 +1,6 @@
 package com.melonhub.rbac.service.port.governance;
 
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
 import java.util.Collection;
 import java.util.List;
