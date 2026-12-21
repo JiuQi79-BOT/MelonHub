@@ -79,6 +79,7 @@ public class DddRbacService implements RbacUseCase {
         var result = new LinkedHashMap<String, Object>();
         result.put("status", database ? "UP" : "DOWN");
         result.put("database", database ? "UP" : "DOWN");
+        result.put("storage", "mysql");
         result.put("cache", cache.health());
         result.put("model", "RBAC1");
         return result;

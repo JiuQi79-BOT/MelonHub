@@ -115,7 +115,7 @@ public class ConsoleIdentityService implements ConsoleIdentityUseCase {
         String role = platform ? AdminPrincipal.ADMIN : department ? AdminPrincipal.DEPARTMENT_ADMIN : AdminPrincipal.APP_ADMIN;
         return new AdminPrincipal(principal.id(), principal.username(), principal.name(), role, "统一授权", functions,
                 false, department ? AdminPrincipal.DEPARTMENT : AdminPrincipal.MANAGER,
-                !department, department ? Set.of(scope.departmentId()) : Set.of(),
+                !department, department ? scope.departmentIds() : Set.of(),
                 !application, application ? Set.of(scope.applicationId()) : Set.of());
     }
 

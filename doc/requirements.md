@@ -1,7 +1,7 @@
 # MelonHub 统一权限平台 · 需求文档 v2.0
 
 > 术语含义一律以根目录 [CONTEXT.md](../CONTEXT.md) 为准。  
-> 编写原则：R1–R34 保留为历史索引。当前 MongoDB 运行模型的可执行原子需求使用 `R06.1` 这类子编号，MySQL 兼容路径在矩阵中单独标注。
+> 编写原则：R1–R34 保留为历史索引。当前 MySQL 业务库、MongoDB 独立日志库模型的可执行原子需求使用 `R06.1` 这类子编号。
 > 需求与现有测试代码按本文件编号建立可定位的对照（见第 5 节及 [需求追踪矩阵](需求追踪矩阵.md)）。
 
 ---
@@ -19,7 +19,7 @@
 - **隔离域 = 部门 × 软件**：角色、权限和授权均严格隔离在 `(department, application)` 二维域内，并由数据库复合外键物理兜底。
 - **全局当前部门**：用户的当前部门跨软件、跨设备共享；切换部门时原部门下全部软件的权限上下文立即失效，切回不恢复旧上下文。
 - **全局权限 vs 对象级权限分离**：MelonHub 只判定全局角色与权限编码；接入业务软件自身的业务流程、页面渲染、对象级归属校验（如某教师是否任教某教学班、某学生是否属于某小组）均由业务软件自身完成。
-- **单一事实源**：MySQL 是唯一持久化数据源；Redis 仅作可随时清空的权限缓存与跨实例限流计数，故障或关闭时自动回退 MySQL。
+- **单一事实源**：MySQL 是业务数据唯一事实源；Redis 仅作可随时清空的权限缓存与跨实例限流计数，MongoDB 只保存独立运行日志，日志库故障不影响业务请求。
 
 **明确不做（非目标）**：
 
@@ -458,6 +458,17 @@ mvn -f backend/pom.xml test "-Dtest=*UnitTest"
 | **R33** | 结构化与 DDD 双策略后端分离与等价性 | [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java)（纯单测）<br>[BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java)（纯单测）<br>[DddDomainAndDualStrategyParityUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/DddDomainAndDualStrategyParityUnitTest.java)（纯单测） | 覆盖 4 条源码依赖边界守护、Spring `structured`/`ddd` 全量 10 端口排他装配、选定领域规则与双策略行为对照（合计 18 项单测执行；并配合 R15/R19/R23–R25/R29 参数化双策略单测） | 边界/装配/选定决策通过；非全行为等价证明 |
 
 ---
+
+## 5A. 新增需求 R35–R40
+
+| 编号 | 需求 | 正常空间 | 异常空间与边界 | 测试入口 |
+|---|---|---|---|---|
+| R35 | RBAC2 基数、互斥、共现约束 | 基数在范围内、互斥只存在一侧、共现角色同时存在 | N=0、N=1、恰好上限、上限+1；A+B 同时授予；A 无 B；回收 B 时 A 仍存在 | `R35_Rbac2ConstraintUnitTest`，`ConstraintEngine` |
+| R36 | BCrypt、AES-GCM、HMAC-SHA256 | 合法强度、字段可还原、原记录签名校验通过 | 强度低于 4 或高于 31、密文被修改、签名版本或字段变化 | `R36_FieldSecurityUnitTest` |
+| R37 | MongoDB 独立运行日志 | 按 requestId / actorId / 时间范围查询，按月集合写入，记录 controller/service/DAO 摘要 | 日志库不可用、敏感字段输入、空查询范围 | `R37_MongoAuditLogUnitTest`、`AuditRuntimeControllerTest`、`LayerLoggingAspectUnitTest.logStoreFailureDoesNotFailBusinessCall`，`/api/admin/audit/runtime` |
+| R38 | Redis 权限读缓存 | 缓存命中不访问 MySQL，授权变更按受影响应用失效 | Redis 停止、缓存关闭、纪元恢复期间不回写旧结果 | `PermissionCacheIntegrationTest` |
+| R39 | FullPower 高频接口 | FullPower 下响应式入口使用 MySQL R2DBC，响应契约与 MVC 一致 | 错误受众、无权限、R2DBC 连接失败、缓存未命中 | FullPower reactive contract tests |
+| R40 | 三套实现分层 | structured、ddd、fullpower 只共享 Port，三种策略均能启动 | 交叉引用、领域层引用 JPA/Mongo、策略 Bean 重复装配 | `ArchitectureBoundaryUnitTest`、`BackendStrategyWiringUnitTest` |
 
 ## 6. 与旧版需求草案及历史演进的冲突裁决记录
 

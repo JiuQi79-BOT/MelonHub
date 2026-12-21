@@ -2,7 +2,7 @@
 
 企业内部统一权限服务，为 20 多个业务软件提供角色、权限配置和在线授权判断。按 **部门 × 软件** 隔离，以 RBAC1 角色层级为核心：用户通过角色获得权限，角色可继承同域父角色的权限，禁止循环继承和跨域继承。
 
-后端使用 Spring Boot 3.5，MySQL 部署使用 Spring Data JPA、Flyway 和可选 Redis。MongoDB 版承载统一身份、全局角色和应用权限树。前端使用 Vue 3、TypeScript 和 Ant Design Vue 4，业务侧提供 Java SDK。
+后端使用 Spring Boot 3.5，业务数据使用 MySQL、Spring Data JPA 和 Flyway，Redis 可作为权限缓存。MongoDB 仅用于独立的运行日志存储。前端使用 Vue 3、TypeScript 和 Ant Design Vue 4，业务侧提供 Java SDK。
 
 验收使用服务器上的 Docker Swarm。浏览器访问服务器 `5174` 即可使用 MelonHub，服务器后端和数据库负责处理请求。当前部署版本、端口与核验方法见 [Docker Swarm 部署](deploy/README.md) 和 [验证记录](doc/验证记录.md)。
 
@@ -22,7 +22,7 @@
 ## 文档
 
 - **[业务术语表](CONTEXT.md)**：MelonHub 领域与平台核心术语及边界定义。
-- **[需求文档（R1–R34）](doc/requirements.md)**：按现行代码整理的完整功能/非功能需求、验收标准、测试场景与执行范围对照表及历史演进裁决。
+- **[需求文档（R1–R40）](doc/requirements.md)**：按现行代码整理的功能/非功能需求、验收标准、测试场景与执行范围对照表及历史演进裁决。
 - **[项目使用说明书](doc/使用说明书.md)**：启停、控制台各页面、从零建立授权链、常见问题。
 - [本地 Docker 运行说明](doc/本地Docker运行.md)：MySQL 与 Redis 容器、`.env` 配置、排查。
 - [Docker Swarm 部署](deploy/README.md)：服务器镜像构建、Stack 配置和联调端口。
@@ -31,7 +31,6 @@
 - [验证记录](doc/验证记录.md)：测试、端到端、双实例、浏览器检查以及历史压测与故障演练结果。
 - [Java SDK 说明](sdk/java/README.md)：业务后端接入客户端、Spring Boot 注解与 Webhook 验签。
 - [统一身份联调说明](doc/统一身份联调.md)：课程管理系统 9 个统一身份接口、CORS、联调用户和权限初始化。
-- [第二轮检查问题与回答](doc/第二轮检查问题与回答.md)：助教/教师检查准备、结构化设计、DDD 和 GRASP 问答。
 - [需求与验收对照](doc/需求与验收对照.md)
 - [统一身份与授权模型改造基线](doc/统一身份与授权模型改造基线.md)
 - [答辩整改逐项验收记录](doc/答辩整改验收记录.md)

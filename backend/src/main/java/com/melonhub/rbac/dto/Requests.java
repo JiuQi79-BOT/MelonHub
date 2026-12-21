@@ -10,6 +10,7 @@ public final class Requests {
     private static final String CODE = "[a-zA-Z0-9_.-]{1,64}";
     private static final String DOMAIN_CODE = "[a-zA-Z0-9_.:-]{1,100}";
     public static final String USERNAME = "[a-zA-Z0-9_@-][a-zA-Z0-9_.@-]{2,99}";
+    public static final String EMPLOYEE_NUMBER = "SG[0-9]{1,98}";
     public static final String ADMIN_ROLE_CODE = "[A-Z][A-Z0-9_]{1,31}";
 
     public record Login(@NotBlank @Size(max=100) String username, @NotBlank @Size(max=100) String password, @Size(max=12) String mfaCode) {

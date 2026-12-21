@@ -163,7 +163,9 @@ def write_batches(preview, size):
         batch = rows[start:start + size]
         number = start // size + 1
         profiles = {"users": [
-            {key: row[key] for key in ("name", "externalId", "departmentCodes", "position", "telephone")}
+            {"name": row["name"], "externalId": row["externalId"],
+             "departmentCodes": list(dict.fromkeys([*row["departmentCodes"], COURSE_DEPARTMENT_CODE])),
+             "position": row["position"], "telephone": row["telephone"]}
             for row in batch
         ]}
         grants = {"grants": [

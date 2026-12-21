@@ -1,6 +1,6 @@
 # MelonHub 结构化设计与 DDD 设计的区别与联系
 
-本文以当前 RBAC1 实现为准。图和源码入口见 [后端 UML 与代码导读](后端UML与代码导读.md)。项目在同一个 Spring Boot 工程中保留了 `structured` 和 `ddd` 两种后端实现，便于比较两种设计方式在同一业务契约下的差异。
+本文以当前 RBAC1 实现为准。图和源码入口见 [后端 UML 与代码导读](后端UML与代码导读.md)。项目在同一个 Spring Boot 工程中保留了 `structured`、`ddd` 和 `fullpower` 三种后端实现，便于比较三种设计方式在同一业务契约下的差异。
 
 ## 1. 先理解两个概念
 
@@ -22,7 +22,7 @@ DDD 不是简单地把类放进 `domain` 包，也不是把每个数据库表都
 
 ## 2. 项目中的两套实现
 
-MelonHub 在一个 Spring Boot 工程里提供两种可选实现。控制器依赖 `service.port` 的用例接口，启动时按 `melonhub.backend-strategy` 选择 `structured` 或 `ddd`；它们使用同一数据库、HTTP 契约及共享设施。
+MelonHub 在一个 Spring Boot 工程里提供三种可选实现。控制器依赖 `service.port` 的用例接口，启动时按 `melonhub.backend-strategy` 选择 `structured`、`ddd` 或 `fullpower`；它们使用同一 MySQL 业务库、HTTP 契约及共享设施。MongoDB 只接收独立运行日志。
 
 | 比较点 | 结构化实现 | DDD 实现 |
 | --- | --- | --- |
@@ -33,8 +33,9 @@ MelonHub 在一个 Spring Boot 工程里提供两种可选实现。控制器依�
 | 持久化依赖 | 服务直接依赖 DAO | 应用服务依赖领域仓储端口，基础设施适配器委托共享 DAO |
 | 并发一致性 | 服务事务、统一锁序与 DAO 锁配合过程校验 | 同样需要服务事务与仓储锁；领域对象负责内存中的规则判断 |
 | 测试重点 | 输入数据与过程输出、事务和持久化效果 | 领域决策、应用编排、适配器与事务效果，以及同契约回归 |
+| FullPower | 领域对象通过仓储引用自行加载关联对象并完成协作，应用服务保留事务边界和结果转发 | 领域对象、Dependencies、Gateway 和 Repository 的协作是否独立于 JPA 与 Web |
 
-两套实现都由控制器依赖 `service.port` 用例接口，启动时通过 `melonhub.backend-strategy` 选择实现，因此 HTTP 路由、数据库表和对外响应保持一致。结构化实现的主要入口是 `Structured*Service`，DDD 实现的主要入口是 `Ddd*Service`、`domain` 下的模型和 `infrastructure` 下的适配器。
+三套实现都由控制器依赖 `service.port` 用例接口，启动时通过 `melonhub.backend-strategy` 选择实现，因此 HTTP 路由、数据库表和对外响应保持一致。结构化实现的主要入口是 `Structured*Service`，DDD 实现的主要入口是 `Ddd*Service`、`domain` 下的模型和 `infrastructure` 下的适配器，FullPower 实现位于 `service.fullpower.application`、`domain` 和 `infrastructure`。
 
 项目采用的是面向部分复杂规则的 DDD 实践，不宣称已经完整实施战略 DDD，也不宣称所有 DDD 应用服务都很薄。`DddRbacService` 等仍然包含用例编排和部分校验，这是当前实现的实际边界。
 

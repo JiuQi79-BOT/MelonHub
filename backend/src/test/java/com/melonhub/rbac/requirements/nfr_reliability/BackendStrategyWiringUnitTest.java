@@ -25,6 +25,16 @@ import com.melonhub.rbac.service.ddd.application.DddMaintenanceService;
 import com.melonhub.rbac.service.ddd.application.DddRbacService;
 import com.melonhub.rbac.service.ddd.application.DddWebhookService;
 import com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdapter;
+import com.melonhub.rbac.service.fullpower.application.FullPowerAdminRoleService;
+import com.melonhub.rbac.service.fullpower.application.FullPowerAuditSealService;
+import com.melonhub.rbac.service.fullpower.application.FullPowerAuthService;
+import com.melonhub.rbac.service.fullpower.application.FullPowerConsoleService;
+import com.melonhub.rbac.service.fullpower.application.FullPowerContextService;
+import com.melonhub.rbac.service.fullpower.application.FullPowerGovernanceService;
+import com.melonhub.rbac.service.fullpower.application.FullPowerIdentityService;
+import com.melonhub.rbac.service.fullpower.application.FullPowerMaintenanceService;
+import com.melonhub.rbac.service.fullpower.application.FullPowerRbacService;
+import com.melonhub.rbac.service.fullpower.application.FullPowerWebhookService;
 import com.melonhub.rbac.service.port.AdminRoleUseCase;
 import com.melonhub.rbac.service.port.AuditSealUseCase;
 import com.melonhub.rbac.service.port.AuthUseCase;
@@ -66,7 +76,9 @@ class BackendStrategyWiringUnitTest {
     @ComponentScan(basePackages = {
             "com.melonhub.rbac.service.structured",
             "com.melonhub.rbac.service.ddd.application",
-            "com.melonhub.rbac.service.ddd.infrastructure"
+            "com.melonhub.rbac.service.ddd.infrastructure",
+            "com.melonhub.rbac.service.fullpower.application",
+            "com.melonhub.rbac.service.fullpower.infrastructure"
     })
     static class StubInfrastructureConfig {
         @Bean RbacDao rbacDao() { return mock(RbacDao.class); }
@@ -93,6 +105,8 @@ class BackendStrategyWiringUnitTest {
                     "melonhub.admin-username=admin",
                     "melonhub.admin-password=ValidBootstrapPass!123",
                     "melonhub.backend-strategy=structured",
+                    "melonhub.fullpower.r2dbc-url=r2dbc:mysql://127.0.0.1:3306/melonhub_rbac_test",
+                    "melonhub.fullpower.r2dbc-username=test-only",
                     "melonhub.webhooks.delivery=false"
             );
 
@@ -135,11 +149,32 @@ class BackendStrategyWiringUnitTest {
     }
 
     @Test
+    @DisplayName("ARCH-08 fullpower 策略仅装配全部 FullPower*Service，且零 Structured/DDD Bean")
+    void fullPowerStrategyWiresAllUseCasesExclusively() {
+        runner.withPropertyValues("melonhub.backend-strategy=fullpower").run(ctx -> {
+            assertThat(ctx).hasSingleBean(RbacUseCase.class).getBean(RbacUseCase.class).isInstanceOf(FullPowerRbacService.class);
+            assertThat(ctx).hasSingleBean(ContextUseCase.class).getBean(ContextUseCase.class).isInstanceOf(FullPowerContextService.class);
+            assertThat(ctx).hasSingleBean(AuthUseCase.class).getBean(AuthUseCase.class).isInstanceOf(FullPowerAuthService.class);
+            assertThat(ctx).hasSingleBean(AdminRoleUseCase.class).getBean(AdminRoleUseCase.class).isInstanceOf(FullPowerAdminRoleService.class);
+            assertThat(ctx).hasSingleBean(GovernanceUseCase.class).getBean(GovernanceUseCase.class).isInstanceOf(FullPowerGovernanceService.class);
+            assertThat(ctx).hasSingleBean(WebhookUseCase.class).getBean(WebhookUseCase.class).isInstanceOf(FullPowerWebhookService.class);
+            assertThat(ctx).hasSingleBean(AuditSealUseCase.class).getBean(AuditSealUseCase.class).isInstanceOf(FullPowerAuditSealService.class);
+            assertThat(ctx).hasSingleBean(ConsoleUseCase.class).getBean(ConsoleUseCase.class).isInstanceOf(FullPowerConsoleService.class);
+            assertThat(ctx).hasSingleBean(MaintenanceUseCase.class).getBean(MaintenanceUseCase.class).isInstanceOf(FullPowerMaintenanceService.class);
+            assertThat(ctx).hasSingleBean(IdentityUseCase.class).getBean(IdentityUseCase.class).isInstanceOf(FullPowerIdentityService.class);
+            assertThat(ctx).doesNotHaveBean(StructuredRbacService.class);
+            assertThat(ctx).doesNotHaveBean(DddRbacService.class);
+        });
+    }
+
+    @Test
     @DisplayName("ARCH-07 关闭 maintenance.enabled 时，structured 与 ddd 策略均不注册定时维护 Bean")
     void maintenanceDisabledSuppressesBothMaintenanceServices() {
         runner.withPropertyValues("melonhub.backend-strategy=structured", "melonhub.maintenance.enabled=false")
                 .run(ctx -> assertThat(ctx).doesNotHaveBean(MaintenanceUseCase.class));
         runner.withPropertyValues("melonhub.backend-strategy=ddd", "melonhub.maintenance.enabled=false")
+                .run(ctx -> assertThat(ctx).doesNotHaveBean(MaintenanceUseCase.class));
+        runner.withPropertyValues("melonhub.backend-strategy=fullpower", "melonhub.maintenance.enabled=false")
                 .run(ctx -> assertThat(ctx).doesNotHaveBean(MaintenanceUseCase.class));
     }
 }

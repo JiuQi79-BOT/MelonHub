@@ -114,23 +114,29 @@ def build_documents(preview):
     for user_id, row in enumerate(source_employees, 1):
         external_id = row['externalId']
         role = 'teacher' if row['branch'] == '总公司' else 'student'
-        if external_id in external_ids or not external_id.strip() or row['courseRoleCode'] != role:
-            raise ValueError('员工编号重复或角色与分公司规则不一致。')
+        if external_id in external_ids or not re.fullmatch(r'SG[0-9]{1,98}', external_id) or row['courseRoleCode'] != role:
+            raise ValueError('员工工号重复、格式不符合 SG 加数字，或角色与分公司规则不一致。')
         external_ids.add(external_id)
-        codes = row['departmentCodes']
-        if len(codes) != 1 or codes[0] not in department_by_code:
-            raise ValueError('员工必须且只能归属一个已复核的部门。')
-        department_id = department_by_code[codes[0]]
-        ancestors = {department_id}
-        parent_id = departments[department_id - 1]['parentId']
-        while parent_id is not None:
-            ancestors.add(parent_id)
-            parent_id = departments[parent_id - 1]['parentId']
-        if department_by_name.get(row['branch']) not in ancestors or department_id == course_department:
-            raise ValueError('员工的组织映射与员工表分公司不一致。')
+        codes = list(dict.fromkeys(row['departmentCodes']))
+        if not codes or any(code not in department_by_code for code in codes):
+            raise ValueError('员工必须归属至少一个已复核的业务部门。')
+        membership_departments = set()
+        for code in codes:
+            department_id = department_by_code[code]
+            ancestors = {department_id}
+            parent_id = departments[department_id - 1]['parentId']
+            while parent_id is not None:
+                ancestors.add(parent_id)
+                parent_id = departments[parent_id - 1]['parentId']
+            if department_by_name.get(row['branch']) not in ancestors or department_id == course_department:
+                raise ValueError('员工的组织映射与员工表分公司不一致。')
+            membership_departments.add(department_id)
+        membership_departments.add(course_department)
         users.append({'_id': user_id, 'externalId': external_id, 'name': row['name'],
                       'position': row['position'], 'telephone': row['telephone'], 'enabled': True})
-        memberships.append({'_id': user_id, 'userId': user_id, 'departmentId': department_id})
+        for membership_department in sorted(membership_departments):
+            memberships.append({'_id': len(memberships) + 1, 'userId': user_id,
+                                'departmentId': membership_department})
         grant_id = uuid5(NAMESPACE_URL, f'melonhub:{DATASET}:{COURSE}:{external_id}:{role}')
         grants.append({'_id': user_id, 'userId': user_id, 'roleId': role_ids[role], 'expiresAt': None,
                        'grantId': str(grant_id), 'grantedBy': 'employee-source-import'})

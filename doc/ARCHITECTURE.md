@@ -12,13 +12,14 @@ flowchart LR
     E --> F[DAO · JPQL 与 Spring Data JPA]
     F -->|TLS| M[(MySQL 项目专用库<br/>唯一数据源)]
     E <-->|权限缓存与失效| R[(Redis 专用容器<br/>纯缓存、限流计数)]
+    G[LayerLoggingAspect<br/>controller / service / DAO] --> L[(MongoDB melonhub_log<br/>运行日志)]
     B -->|签名 Webhook，异步重试| C
     P[监控系统] -->|127.0.0.1:8081| B
 ```
 
 验收环境的前端、后端和 MySQL 均在 Docker Swarm。前端 Nginx 在 `5174` 提供控制台和 API 代理，后端和监控映射至 `18080`、`18081`，当前禁用 Redis。本机开发时由 Vite 提供代理，后端和监控只绑定环回地址。部署与验证见 [Swarm 部署](../deploy/README.md)。
 
-MySQL 是唯一数据源。Redis 只缓存可以随时从 MySQL 重新算出的授权结果，以及可以丢失的限流计数，不保存任何只存在于 Redis 的状态，没有持久化，清空或宕机都不会丢数据。
+MySQL 保存全部业务数据，包括仍由原存储链路维护的审计事件与哈希封存。MongoDB 仅保存独立运行日志，不承载授权、身份、治理或哈希链数据。日志库连接使用单独 URI。Redis 只缓存可以随时从 MySQL 重新算出的授权结果，以及可以丢失的限流计数，不保存任何只存在于 Redis 的状态，没有持久化，清空或宕机都不会丢数据。MongoDB 日志写入失败时运行日志告警输出到控制台，业务请求继续完成。
 
 ## 2. RBAC1 与隔离域
 
@@ -200,9 +201,9 @@ Flyway 管理表结构。V1 建立基础 RBAC、上下文、管理员和审计�
 
 JDBC 使用 `serverTimezone=SERVER` 读取数据库实际会话时区，避免把云端 UTC 误认为上海时区；JSON 时间带时区信息输出。该配置不修改 Linux、MySQL 全局时区或其他应用的连接。
 
-## 10. 工程分层与双策略后端（Structured / DDD）
+## 10. 工程分层与三策略后端（Structured / DDD / FullPower）
 
-后端采用**单模块双策略架构**（对标 `CourseProjectMgt`），共享同一套 HTTP 边界（`controller`、`security`、`dto`、`exception`）与共享持久化/缓存基础设施（`dao`、`entity`、`repository`、`cache`、`config`），通过 `service/port/` 的 10 个统一用例端口解耦上层调用与下层实现，并经配置项 `melonhub.backend-strategy`（环境变量 `MELONHUB_BACKEND_STRATEGY`，可选 `structured` 或 `ddd`，默认 `structured`）在 Spring 启动期排他装配整套后端：
+后端采用**单模块三策略架构**（对标 `CourseProjectMgt`），共享同一套 HTTP 边界（`controller`、`security`、`dto`、`exception`）与 MySQL/Redis 基础设施，通过 `service/port/` 的统一用例端口解耦上层调用与下层实现，并经配置项 `melonhub.backend-strategy`（环境变量 `MELONHUB_BACKEND_STRATEGY`，可选 `structured`、`ddd` 或 `fullpower`，默认 `structured`）在 Spring 启动期排他装配整套后端。MongoDB 只位于独立日志基础设施，不参与业务授权判定：
 
 ```mermaid
 flowchart TB
@@ -216,12 +217,13 @@ flowchart TB
 ```
 
 - **结构化后端（`structured`）**：严格采用事务脚本（Transaction Script）与纯静态过程函数（`StructuredAdminHierarchyProcedures`），直接编排 DAO、事务、缓存失效、外盒发信与审计，**严禁导入任何 `service.ddd` 领域对象**。
+- **FullPower 后端（`fullpower`）**：应用服务只保留用例事务边界和端口转发，领域对象通过注入的仓储引用加载关联对象并完成业务协作，跨对象协作通过 Gateway 和 Dependencies 记录表达。
 - **DDD 后端（`ddd`）**：严格按六边形/DDD 分层：
   - `service/ddd/domain/{value,model,repository}`：**不依赖 Spring/JPA 的 Java 领域层**（仅导入 `java.*`、`javax.crypto.*` 与自身包），封装 12 个规则模型、身份快照或结果组装类（`AdminHierarchy`、`AdminRoleAggregate`、`AdminCredentialAccount`、`UserMembershipAggregate`、`DomainAuthorizationAggregate`、`PermissionContextAggregate`、`AccessRequestAggregate`、`AccessReviewAggregate`、`WebhookEndpointAggregate`、`AuditHashChainAggregate`、`IdentityAccountAggregate`、`SystemStatusReport`）、9 个值对象、静态规则工具或领域异常（`GrantDuration`、`PasswordPolicy`、`AdminScope`、`IsolationDomain`、`AuditCanonicalizer`、`WebhookSignature`、`CoursePermissionCatalog`、`DomainVisibility`、`DomainException`）及 11 个纯领域仓储/网关端口。
   - `service/ddd/application/`：10 个应用服务协调加锁、事务边界、领域模型决策与端口调用，**严禁直接导入 `*Dao`、`entity`、`repository`、`cache` 或 `service.structured`**。
   - `service/ddd/infrastructure/`：10 个适配器将领域仓储/网关端口桥接到共享 JPA DAO、Redis `PermissionCache`、`IdentityTokenService`、BCrypt/TOTP 与 JDK `HttpClient`。
 - 类型应按实现区分：`AdminScope` 是值对象；`CoursePermissionCatalog`、`PasswordPolicy` 是静态规则工具；`SystemStatusReport` 组装结果。`AdminHierarchy` 在内存中校验树不变量，事务与数据库锁仍由应用服务和适配器负责。不按 model 包的类数宣称聚合根数量，详见 [结构化设计与 DDD 设计的区别与联系](结构化设计与DDD设计的区别与联系.md)。
-- 上述四条边界规则由 [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java) 在每次单测中自动源码扫描强制守护；双策略完整装配由 [BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java) 验证。
+- 上述边界规则由 [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java) 在每次单测中自动源码扫描强制守护；三策略完整装配由 [BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java) 验证。
 
 | 路径 | 职责 |
 | --- | --- |

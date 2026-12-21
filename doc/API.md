@@ -46,7 +46,7 @@ API Key 对应的软件由服务端决定，调用方无法通过参数切换到
 
 ## 3. 业务 API
 
-`/api/v1/**` 是部门 × 软件兼容入口。响应带有 `Deprecation: true`、`Sunset: 2027-06-30T00:00:00Z` 和 successor `Link` 头，后续业务接入应迁移到统一身份和全局授权接口。该入口在 MySQL 兼容模式继续支持现有调用，MongoDB 模式保留同一 HTTP 契约。
+`/api/v1/**` 是部门 × 软件兼容入口。响应带有 `Deprecation: true`、`Sunset: 2027-06-30T00:00:00Z` 和 successor `Link` 头，后续业务接入应迁移到统一身份和全局授权接口。该入口与统一身份接口都使用 MySQL 业务库，MongoDB 只接收独立运行日志。
 
 ### 3.1 接口清单
 
@@ -207,7 +207,7 @@ POST /api/v1/access-requests
 {"status":"UP","database":"UP","cache":"UP","model":"RBAC1"}
 ```
 
-数据库可用时返回 200，数据库不可用时返回 503 且 `status` 为 `DOWN`。`cache` 为 `UP`、`RECOVERING`（Redis 刚恢复、正在完成缓存纪元推进）、`DOWN`（已回退到数据库实时校验）或 `DISABLED`；缓存降级不影响授权正确性，也不会让健康检查失败。MongoDB 模式下 `CACHE_ENABLED` 默认开启，`GLOBAL_RATE_LIMIT` 默认开启，Redis 连接参数由 `REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` 和 `REDIS_DATABASE` 提供。
+数据库可用时返回 200，数据库不可用时返回 503 且 `status` 为 `DOWN`。`storage` 固定为 `mysql`。`cache` 为 `UP`、`RECOVERING`（Redis 刚恢复、正在完成缓存纪元推进）、`DOWN`（已回退到 MySQL 实时校验）或 `DISABLED`。缓存降级不影响授权正确性，也不会让健康检查失败。Redis 连接参数由 `REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` 和 `REDIS_DATABASE` 提供。
 
 ## 5. 管理 API
 

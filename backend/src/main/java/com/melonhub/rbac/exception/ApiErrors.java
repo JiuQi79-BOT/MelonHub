@@ -64,6 +64,18 @@ public class ApiErrors {
         };
     }
 
+    /** 将 FullPower 领域异常映射为统一 HTTP 错误。 */
+    public static ApiException toApiException(com.melonhub.rbac.service.fullpower.domain.value.DomainException e) {
+        return switch (e.kind()) {
+            case BAD_REQUEST -> new ApiException(HttpStatus.BAD_REQUEST, e.code(), e.getMessage());
+            case UNAUTHORIZED -> new ApiException(HttpStatus.UNAUTHORIZED, e.code(), e.getMessage());
+            case FORBIDDEN -> new ApiException(HttpStatus.FORBIDDEN, e.code(), e.getMessage());
+            case NOT_FOUND -> new ApiException(HttpStatus.NOT_FOUND, e.code(), e.getMessage());
+            case CONFLICT -> new ApiException(HttpStatus.CONFLICT, e.code(), e.getMessage());
+            case BUSY -> ApiException.busy(e.code(), e.getMessage());
+        };
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<Map<String,Object>> integrity(DataIntegrityViolationException e) {
         int vendorCode = e.getMostSpecificCause() instanceof SQLException sql ? sql.getErrorCode() : 0;

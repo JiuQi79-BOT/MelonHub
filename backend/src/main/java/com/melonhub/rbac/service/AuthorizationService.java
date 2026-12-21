@@ -30,6 +30,7 @@ import com.melonhub.rbac.entity.ConsoleOperatorScope;
 import com.melonhub.rbac.entity.GlobalRole;
 import com.melonhub.rbac.entity.GlobalRoleGrant;
 import com.melonhub.rbac.entity.GlobalRoleGovernance;
+import com.melonhub.rbac.entity.RbacConstraint;
 import com.melonhub.rbac.exception.ApiException;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
@@ -38,6 +39,10 @@ import com.melonhub.rbac.service.port.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.ConsoleIdentityUseCase;
 import com.melonhub.rbac.service.port.AuditWriter;
 import com.melonhub.rbac.service.port.AuthorizationEventSink;
+import com.melonhub.rbac.service.port.constraint.ConstraintContext;
+import com.melonhub.rbac.service.port.constraint.ConstraintDefinition;
+import com.melonhub.rbac.service.port.constraint.ConstraintEngine;
+import com.melonhub.rbac.service.port.constraint.ConstraintScope;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
@@ -77,6 +82,7 @@ public class AuthorizationService implements AuthorizationUseCase {
     private final AuthorizationEventSink webhooks;
     private final ObjectMapper json;
     private final TransactionTemplate authorizationSnapshot;
+    private final ConstraintEngine constraintEngine = ConstraintEngine.withDefaults();
 
     public AuthorizationService(AuthorizationStore dao, IdentityDirectoryStore directory, IdentitySessionStore identities,
                                 AuthorizationSubjects subjects, AuditWriter rbac,
@@ -92,9 +98,7 @@ public class AuthorizationService implements AuthorizationUseCase {
         this.json = json;
         this.authorizationSnapshot = new TransactionTemplate(transactions);
         this.authorizationSnapshot.setReadOnly(true);
-        if (!(transactions instanceof org.springframework.data.mongodb.MongoTransactionManager)) {
-            this.authorizationSnapshot.setIsolationLevel(TransactionTemplate.ISOLATION_REPEATABLE_READ);
-        }
+        this.authorizationSnapshot.setIsolationLevel(TransactionTemplate.ISOLATION_REPEATABLE_READ);
     }
 
     @Override
@@ -162,6 +166,9 @@ public class AuthorizationService implements AuthorizationUseCase {
         changedPermissions.addAll(input.permissionIds());
         if (id != null) changedPermissions.addAll(permissionIds(reachableRoles(Set.of(id), graph, false), graph));
         requireConsoleDelegation(admin, changedPermissions);
+        validateConstraints(ConstraintScope.ROLE_PERMISSION,
+                new ConstraintContext(0L, id == null ? 0L : id, Set.of(), input.permissionIds(),
+                        permissions.stream().map(ApplicationPermission::applicationId).findFirst().orElse(0L), "role.permissions"));
         Set<Long> affected = id == null ? new HashSet<>() : applicationIds(Set.of(id), graph);
         affected.addAll(permissions.stream().map(ApplicationPermission::applicationId).toList());
         affected.addAll(applicationIds(parents, graph));
@@ -214,6 +221,10 @@ public class AuthorizationService implements AuthorizationUseCase {
         }
         var grant = dao.grant(userId, role.id()).orElseGet(() -> new GlobalRoleGrant(userId, role.id()));
         boolean created = grant.id() == null;
+        Set<Long> currentRoles = new HashSet<>(dao.activeRoleIds(Set.of(userId)).getOrDefault(userId, Set.of()));
+        currentRoles.add(role.id());
+        validateConstraints(ConstraintScope.USER_ROLE,
+                new ConstraintContext(userId, role.id(), currentRoles, Set.of(), applications.stream().findFirst().orElse(0L), "grant"));
         grant.grant(actor, input.expiresAt());
         dao.save(grant, created);
         notifyUserRolesChanged(userId, Set.of(role.id()), applications);
@@ -233,9 +244,31 @@ public class AuthorizationService implements AuthorizationUseCase {
     }
 
     private void revoke(long userId, GlobalRoleGrant grant, GlobalRole role, Set<Long> applications, String actor) {
+        Set<Long> currentRoles = new HashSet<>(dao.activeRoleIds(Set.of(userId)).getOrDefault(userId, Set.of()));
+        currentRoles.remove(role.id());
+        validateConstraints(ConstraintScope.USER_ROLE,
+                new ConstraintContext(userId, role.id(), currentRoles, Set.of(), applications.stream().findFirst().orElse(0L), "revoke"));
         dao.delete(grant);
         notifyUserRolesChanged(userId, Set.of(role.id()), applications);
         rbac.audit(actor, "GLOBAL_ROLE_REVOKED", role.code(), null, null, "用户 ID " + userId);
+    }
+
+    /** 将持久化约束转换为端口定义并在写入前统一校验。 */
+    private void validateConstraints(ConstraintScope scope, ConstraintContext context) {
+        List<ConstraintDefinition> definitions = dao.constraints(scope).stream()
+                .map(AuthorizationService::constraintDefinition).toList();
+        List<com.melonhub.rbac.service.port.constraint.ConstraintViolation> violations = constraintEngine
+                .validate(definitions, context).violations();
+        if (!violations.isEmpty()) {
+            String details = violations.stream().map(violation -> violation.code() + "#" + violation.constraintId())
+                    .collect(Collectors.joining(", "));
+            throw ApiException.conflict("RBAC2 约束不满足: " + details);
+        }
+    }
+
+    private static ConstraintDefinition constraintDefinition(RbacConstraint constraint) {
+        return new ConstraintDefinition(constraint.id(), constraint.scope(), constraint.type(), constraint.params(),
+                constraint.enabled());
     }
 
     @Override
@@ -243,6 +276,18 @@ public class AuthorizationService implements AuthorizationUseCase {
     public void saveConsoleScope(long userId, ConsoleScopeInput input, String actor) {
         lockUserAndConfiguration(userId);
         var kind = ConsoleOperatorScope.Kind.valueOf(input.kind().name());
+        if (input.departmentIds() != null) {
+            var ids = input.departmentIds();
+            if (kind != ConsoleOperatorScope.Kind.DEPARTMENT || input.targetId() != null || ids.isEmpty()) {
+                throw ApiException.bad("多部门管理范围只可指定部门列表");
+            }
+            if (!directory.departmentsExist(ids)) throw ApiException.missing("部门不存在");
+            if (ids.size() == 1) dao.saveConsoleScope(userId, kind, ids.iterator().next(), null);
+            else dao.saveConsoleDepartments(userId, ids);
+            rbac.audit(actor, "UNIFIED_CONSOLE_SCOPE_CHANGED", "用户 ID " + userId, null, null,
+                    "DEPARTMENT " + ids.stream().sorted().toList());
+            return;
+        }
         Long department = kind == ConsoleOperatorScope.Kind.DEPARTMENT ? input.targetId() : null;
         Long application = kind == ConsoleOperatorScope.Kind.APPLICATION ? input.targetId() : null;
         if ((kind == ConsoleOperatorScope.Kind.PLATFORM) != (input.targetId() == null)) {
@@ -256,11 +301,12 @@ public class AuthorizationService implements AuthorizationUseCase {
 
     @Override
     public ConsoleScopeInput consoleScope(long userId) {
-        return dao.consoleScope(userId).map(scope -> new ConsoleScopeInput(
-                com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind.valueOf(scope.kind().name()),
-                scope.kind() == ConsoleOperatorScope.Kind.DEPARTMENT ? scope.departmentId()
-                        : scope.kind() == ConsoleOperatorScope.Kind.APPLICATION ? scope.applicationId() : null))
-                .orElse(null);
+        return dao.consoleScope(userId).map(scope -> {
+            var kind = com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind.valueOf(scope.kind().name());
+            if (scope.departmentIds().size() > 1) return new ConsoleScopeInput(kind, null, scope.departmentIds());
+            return new ConsoleScopeInput(kind, scope.kind() == ConsoleOperatorScope.Kind.DEPARTMENT
+                    ? scope.departmentId() : scope.applicationId());
+        }).orElse(null);
     }
 
     @Override

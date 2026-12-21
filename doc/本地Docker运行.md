@@ -53,6 +53,8 @@ Docker 中名为 `backend` 的 Compose 项目实际使用 PostgreSQL；本项目
 | `LOCAL_DB_NAME` | 固定 `melonhub_rbac` |
 | `LOCAL_DB_USERNAME/PASSWORD` | 现有 MySQL 账号，本机按用户要求使用 root |
 | `LOCAL_DB_CONTAINER` | 可选，指定一键启动时可拉起的已有容器，本机为 `xmudemo-mysql` |
+| `MELONHUB_BACKEND_STRATEGY` | `structured`、`ddd` 或 `fullpower`，缺省使用 `structured` |
+| `MELONHUB_FULLPOWER_R2DBC_URL/USERNAME/PASSWORD` | 选择 `fullpower` 时必填。R2DBC 应连接与当前 profile 相同的 MySQL schema，独立连接池不改变业务数据源 |
 | `CACHE_ENABLED` | 默认开发示例为 `false`，权限校验走 MySQL，限流按实例计算。调试缓存时显式设为 `true` |
 | `REDIS_HOST/PORT` | `127.0.0.1` / `6380`；只有回环地址时脚本才会管理容器 |
 | `REDIS_PASSWORD` | 自行生成的随机长字符串；留空时启动脚本报错 |

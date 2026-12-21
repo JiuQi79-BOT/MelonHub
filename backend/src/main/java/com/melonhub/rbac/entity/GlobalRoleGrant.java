@@ -5,6 +5,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Column;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -17,6 +18,8 @@ public class GlobalRoleGrant {
     private String grantId;
     private String grantedBy;
     private Instant expiresAt;
+    @Column(length = 128)
+    private String signature;
 
     protected GlobalRoleGrant() {}
 
@@ -37,4 +40,6 @@ public class GlobalRoleGrant {
     public String grantId() { return grantId; }
     public String grantedBy() { return grantedBy; }
     public Instant expiresAt() { return expiresAt; }
+    public String signature() { return signature; }
+    public void signature(String signature) { this.signature = signature; }
 }

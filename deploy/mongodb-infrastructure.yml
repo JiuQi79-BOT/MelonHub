@@ -1,15 +1,15 @@
 version: "3.9"
 
 services:
-  melonhub-mongodb:
+  melonhub-log-mongodb:
     image: ${MONGODB_IMAGE:?MONGODB_IMAGE must be set}
-    command: ["mongod", "--bind_ip_all", "--replSet", "melonhub", "--keyFile", "/run/secrets/mongodb-replica-key"]
+    command: ["mongod", "--bind_ip_all", "--replSet", "melonhub-log", "--keyFile", "/run/secrets/mongodb-replica-key"]
     networks:
-      mongo-private:
+      mongo-log-private:
         aliases:
-          - melonhub-mongodb
+          - melonhub-log-mongodb
     volumes:
-      - mongo-data:/data/db
+      - mongo-log-data:/data/db
     secrets:
       - source: mongo-key
         target: mongodb-replica-key
@@ -38,14 +38,14 @@ services:
         max-file: "5"
 
 networks:
-  mongo-private:
+  mongo-log-private:
     external: true
-    name: melonhub-mongo-private
+    name: melonhub-log-private
 
 volumes:
-  mongo-data:
+  mongo-log-data:
     external: true
-    name: melonhub-mongo-data
+    name: melonhub-log-mongodb-data
 
 secrets:
   mongo-key:

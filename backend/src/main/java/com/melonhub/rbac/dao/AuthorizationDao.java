@@ -8,7 +8,9 @@ import com.melonhub.rbac.entity.ConsoleOperatorScope;
 import com.melonhub.rbac.entity.GlobalRole;
 import com.melonhub.rbac.entity.GlobalRoleGrant;
 import com.melonhub.rbac.entity.GlobalRoleGovernance;
+import com.melonhub.rbac.entity.RbacConstraint;
 import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.constraint.ConstraintScope;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.Tuple;
@@ -86,6 +88,13 @@ public class AuthorizationDao implements AuthorizationStore {
 
     public List<GlobalRole> roles() {
         return em.createQuery("select r from GlobalRole r order by r.code", GlobalRole.class).getResultList();
+    }
+
+    /** 读取当前启用的某一关系范围约束。 */
+    public List<RbacConstraint> constraints(ConstraintScope scope) {
+        return em.createQuery("select c from RbacConstraint c where c.scope = :scope and c.enabled = true order by c.id",
+                        RbacConstraint.class)
+                .setParameter("scope", scope).getResultList();
     }
 
     public Optional<GlobalRole> role(long roleId) {

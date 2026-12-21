@@ -83,7 +83,7 @@ function uptime(seconds: number) {
   return d ? `${d} 天 ${h} 小时` : h ? `${h} 小时 ${m} 分` : `${m} 分钟`
 }
 
-const appsWithoutKey = computed(() => hub.applications.filter(a => a.enabled && !a.activeKeyCount))
+const appsWithoutKey = computed(() => hub.applications.filter(a => a.code !== 'melonhub-console' && a.enabled && !a.activeKeyCount))
 const appColumns: TableColumnsType<Application> = [
   { title: '软件', dataIndex: 'name', key: 'name', ellipsis: true },
   { title: '编码', dataIndex: 'code', key: 'code', width: 140, ellipsis: true },
@@ -156,7 +156,7 @@ function openDomain(to: string) {
           <p v-if="appsWithoutKey.length" class="ov-warn">{{ appsWithoutKey.map(a => a.name).join('、') }} 没有有效的 API Key，调用权限接口会失败。</p>
           <a-table :columns="appColumns" :data-source="hub.applications" row-key="id" size="small" :scroll="{ x: 700 }" :pagination="{ size: 'small', pageSize: 8, hideOnSinglePage: true }">
             <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'name'">{{ record.name }}<span v-if="record.id === hub.applicationId" class="muted current">当前</span></template>
+              <template v-if="column.key === 'name'">{{ record.name }}<span v-if="record.id === hub.applicationId" class="muted current">当前管理范围</span></template>
               <template v-else-if="column.key === 'code'"><code>{{ record.code }}</code></template>
               <template v-else-if="column.key === 'enabled'"><a-badge :status="record.enabled ? 'success' : 'default'" :text="record.enabled ? '启用' : '停用'" /></template>
               <template v-else-if="column.key === 'go'"><a @click="open(record)">{{ hub.can('domain.configure', record.id) || hub.can('domain.assign', record.id) ? '配置' : '查看' }}</a></template>

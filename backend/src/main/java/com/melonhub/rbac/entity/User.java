@@ -25,6 +25,8 @@ public class User {
     private boolean enabled;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "active_department_id") private Department activeDepartment;
     private long contextVersion;
+    @Column(length = 128)
+    private String signature;
     @Generated @Column(insertable = false, updatable = false) private Instant createdAt;
 
     public User() {}
@@ -45,5 +47,7 @@ public class User {
     public User setActiveDepartment(Department activeDepartment) { this.activeDepartment = activeDepartment; return this; }
     public long getContextVersion() { return contextVersion; }
     public User setContextVersion(long contextVersion) { this.contextVersion = contextVersion; return this; }
+    public String getSignature() { return signature; }
+    public User setSignature(String signature) { this.signature = signature; return this; }
     public Instant getCreatedAt() { return createdAt; }
 }

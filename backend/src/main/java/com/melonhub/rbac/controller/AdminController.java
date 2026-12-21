@@ -10,10 +10,16 @@ import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.RequiresFunction;
 import com.melonhub.rbac.service.port.IdentityUseCase;
 import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.audit.AuditLogPort;
+import com.melonhub.rbac.service.port.audit.AuditLogQuery;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
@@ -24,9 +30,15 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
+    private static final Logger log = LoggerFactory.getLogger(AdminController.class);
     private final RbacUseCase r;
     private final IdentityUseCase identity;
-    public AdminController(RbacUseCase r, IdentityUseCase identity) { this.r = r; this.identity = identity; }
+    private final ObjectProvider<AuditLogPort> runtimeLogs;
+    public AdminController(RbacUseCase r, IdentityUseCase identity, ObjectProvider<AuditLogPort> runtimeLogs) {
+        this.r = r;
+        this.identity = identity;
+        this.runtimeLogs = runtimeLogs;
+    }
 
     private static Visibility visible(AdminPrincipal principal) { return principal.visibility(); }
     private static int page(int page) { return Math.max(1, page); }
@@ -247,5 +259,23 @@ public class AdminController {
                                        @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size, HttpServletRequest req) {
         var principal = AdminAccess.of(req);
         return r.events(departmentId, applicationId, visible(principal), actor, action, keyword, from, to, page(page), size(size));
+    }
+
+    /** 查询独立 MongoDB 运行日志，日志库不可用时返回空结果并保留业务审计查询。 */
+    @RequiresFunction(AUDIT_VIEW)
+    @GetMapping("/audit/runtime") Object runtimeAudit(@RequestParam(required=false) String requestId,
+                                                       @RequestParam(required=false) Long actorId,
+                                                       @RequestParam(required=false) Instant from,
+                                                       @RequestParam(required=false) Instant to,
+                                                       @RequestParam(defaultValue="1") int page,
+                                                       @RequestParam(defaultValue="50") int size) {
+        AuditLogPort port = runtimeLogs.getIfAvailable();
+        if (port == null) return Map.of("available", false, "items", java.util.List.of());
+        try {
+            return Map.of("available", true, "items", port.query(new AuditLogQuery(requestId, actorId, from, to, page(page), size(size))));
+        } catch (RuntimeException failure) {
+            log.warn("MongoDB 运行日志查询失败，异常类型={}", failure.getClass().getSimpleName());
+            return Map.of("available", false, "items", java.util.List.of());
+        }
     }
 }

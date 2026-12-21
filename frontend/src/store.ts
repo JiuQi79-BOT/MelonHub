@@ -16,7 +16,7 @@ export const useHub = defineStore('hub', () => {
   const departmentId = ref(Number(localStorage.getItem(DEPARTMENT)) || 0)
   const applicationId = ref(Number(localStorage.getItem(APPLICATION)) || 0)
   const health = ref<Health | null>(null)
-  const mongoStorage = computed(() => health.value?.storage === 'mongodb')
+  const mongoStorage = computed(() => false)
 
   const department = computed(() => departments.value.find(d => d.id === departmentId.value))
   const application = computed(() => applications.value.find(a => a.id === applicationId.value))

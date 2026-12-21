@@ -34,7 +34,7 @@ watch(() => [props.embedded ? undefined : route.query.keyword, props.departmentI
 
 const columns: TableColumnsType<User> = [
   { title: '姓名', dataIndex: 'name', width: 120, ellipsis: true },
-  { title: '外部标识', dataIndex: 'externalId', key: 'externalId', width: 150, ellipsis: true },
+  { title: hub.mongoStorage ? '工号' : '外部标识', dataIndex: 'externalId', key: 'externalId', width: 150, ellipsis: true },
   { title: '邮箱', dataIndex: 'email', key: 'email', width: 180, ellipsis: true },
   { title: '所属部门', key: 'departments' },
   { title: '当前部门', key: 'active', width: 120, ellipsis: true },
@@ -66,7 +66,8 @@ const identityChanged = computed(() => !!editing.value && form.externalId.trim()
 const removedDepartments = computed(() => editing.value?.departmentIds.filter(id => !form.departmentIds.includes(id)) ?? [])
 const rules = {
   name: [{ required: true, whitespace: true, max: 100, message: '请输入姓名（最多 100 字）' }],
-  externalId: [{ required: true, whitespace: true, max: 100, message: '请输入外部标识（最多 100 字）' }],
+  externalId: [{ required: true, whitespace: true, max: 100, message: '请输入外部标识（最多 100 字）' },
+    { pattern: hub.mongoStorage ? /^SG[0-9]+$/ : undefined, message: '工号须为大写 SG 后接数字' }],
   email: [{ type: 'email', max: 150, message: '邮箱格式不正确' }],
   identityPassword: identityPasswordRules(),
 }
@@ -184,7 +185,7 @@ async function exportUsers() {
 }
 
 const importOpen = ref(false), importing = ref(false), importText = ref(''), importResult = ref<UserImportResult | null>(null)
-const importExample = JSON.stringify({ users: [{ name: '张三', externalId: 'zhangsan', email: 'zhangsan@example.com', departmentCodes: ['rd-center'] }] }, null, 2)
+const importExample = JSON.stringify({ users: [{ name: '张三', externalId: 'SG000001', email: 'zhangsan@example.com', departmentCodes: ['rd-center'] }] }, null, 2)
 const importColumns: TableColumnsType = [
   { title: '行号', dataIndex: 'line', width: 70, align: 'right' },
   { title: '外部标识', dataIndex: 'externalId', key: 'externalId', width: 160, ellipsis: true },
@@ -267,7 +268,7 @@ async function runImport() {
       <a-form ref="formRef" layout="vertical" :model="form" :rules="rules">
         <a-row :gutter="16">
           <a-col :xs="24" :sm="12"><a-form-item label="姓名" name="name"><a-input v-model:value="form.name" :maxlength="100" :disabled="!!outsideDepartments.length" /></a-form-item></a-col>
-          <a-col :xs="24" :sm="12"><a-form-item label="外部标识" name="externalId"><a-input v-model:value="form.externalId" :maxlength="100" :disabled="!!outsideDepartments.length" placeholder="与业务系统的用户 ID 一致" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12"><a-form-item :label="hub.mongoStorage ? '工号' : '外部标识'" name="externalId"><a-input v-model:value="form.externalId" :maxlength="100" :disabled="!!outsideDepartments.length" :placeholder="hub.mongoStorage ? 'SG 后接数字，保留前导零' : '与业务系统的用户 ID 一致'" /></a-form-item></a-col>
         </a-row>
         <a-form-item label="邮箱" name="email"><a-input v-model:value="form.email" :maxlength="150" :disabled="!!outsideDepartments.length" /></a-form-item>
         <a-form-item label="所属部门" name="departmentIds">

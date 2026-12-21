@@ -1,6 +1,6 @@
 # MelonHub Docker Swarm 部署
 
-验收环境运行在现有 Docker Swarm。MelonHub 前端入口为服务器的 `5174`，后端 HTTP 为 `18080`，Actuator 为 `18081`。Nginx 将 `/api/` 和 `/auth/` 转发到 `melonhub-backend:8080`，并使用 Docker 内置 DNS resolver 在运行时解析后端服务名，同时保留浏览器访问的主机和端口。正式后端通过 `melonhub-mongo-private` 网络使用专用 MongoDB 的 `melonhub_formal` 库。2026 年 12 月 20 日，正式 Stack 已部署 `melonhub-redis`，缓存和全局限流已启用。
+验收环境运行在现有 Docker Swarm。MelonHub 前端入口为服务器的 `5174`，后端 HTTP 为 `18080`，Actuator 为 `18081`。Nginx 将 `/api/` 和 `/auth/` 转发到 `melonhub-backend:8080`，并使用 Docker 内置 DNS resolver 在运行时解析后端服务名，同时保留浏览器访问的主机和端口。正式后端使用 MySQL 业务库，MongoDB 仅作为独立运行日志库。
 
 ## 构建镜像
 
@@ -44,16 +44,14 @@ docker network inspect javaee-proxy >/dev/null
 docker stack deploy --resolve-image never -c stack.yml melonhub
 ```
 
-## MongoDB 正式切换
+## MySQL 业务库与 MongoDB 日志库
 
-MongoDB 版使用 [mongodb-infrastructure.yml](mongodb-infrastructure.yml) 管理 MelonHub 专用副本集，并使用 [stack-mongodb.yml](stack-mongodb.yml) 更新正式前后端。两个清单分别部署到 `melonhubdb` 和 `melonhub`。数据库服务接入内部加密网络 `melonhub-mongo-private`，使用独立持久卷 `melonhub-mongo-data`。通过 Swarm Secret 挂载副本集密钥、应用连接和初始化凭据。
+正式业务数据只连接 `CLOUD_DB_*` 指定的 MySQL schema。MongoDB 日志库使用独立的 `MELONHUB_LOG_MONGODB_URI`，数据库名为 `melonhub_log`，与业务库凭据和网络隔离。
 
-1. 在目标节点加载验收通过的 MongoDB 镜像并核对摘要。设置 `MONGODB_IMAGE`、`MONGODB_NODE` 和 `MONGODB_REPLICA_SECRET` 后部署 `melonhubdb`。初始化副本集 `melonhub`，成员地址为 `melonhub-mongodb:27017`。在专用库创建应用账户，并限制权限到该库。
-2. 按[员工导入步骤](../doc/MongoDB员工数据导入.md)执行导入，逐条核对原始资料、成员关系和角色授予。确认 112 个部门、10,000 名员工、190 名教师和 9,810 名学生。核对教师与学生权限、API 映射和课程系统账号名单。建立 MongoDB 备份，在独立库恢复后重新对账。
-3. 在隔离服务启动候选镜像。通过 `MONGODB_URI_SECRET`、`MONGODB_ADMIN_PASSWORD_SECRET`、`MONGODB_IDENTITY_JWT_SECRET`、`MONGODB_SCOPED_ADMIN_PASSWORDS_SECRET` 和 `MONGODB_REDIS_PASSWORD_SECRET` 引用私有配置。管理员密码映射采用以 `部门名称.admin` 和 `软件名称.admin` 为键、独立初始密码为值的 JSON 对象。首次初始化启用 `MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN`。核对 `admin` 的 19 项功能、范围管理员的实际可见范围、课程身份协议和业务调用。随后关掉初始化开关并复测。
-4. 保存当前正式服务规格及前后端镜像。以停旧启新的方式部署 `stack-mongodb.yml`，其中 `melonhub-redis` 使用 1 个副本、仅加入 `melonhub-mongo-private` 网络并通过 `melonhub-redis-data` 持久化。通过正式 `5174` 核对 `/api/health` 返回 `storage=mongodb`、`database=UP` 和 `cache=UP`，在系统状态页核对全局限流为全局模式，复测登录、用户分页、权限配置和审计校验。停止 Redis 后确认权限判定仍成功、健康接口保持 HTTP 200 且 `cache=DOWN`，恢复后确认自动回到缓存。通过课程 `18090` 复测教师、学生身份和受保护的业务请求。服务验收失败时回退到保存的前后端规格，保留已产生的 MongoDB 数据和事件供核对。
-
-切换状态和已完成验收见[员工导入记录](../doc/MongoDB员工数据导入.md)。
+1. 先在独立副本确认 MySQL 已应用 V1–V36，并核对用户、角色、授权、应用和 API 目录数量。
+2. 通过 `MELONHUB_LOG_MONGODB_ENABLED=true` 和独立 Secret 配置日志 MongoDB。日志库不可用时，业务请求仍应成功，日志只降级到应用日志。
+3. 部署后核对 `/api/health` 返回 `storage=mysql`、`database=UP`，再用控制台和课程入口复验登录、授权、撤权和审计。
+4. Redis 只作为 MySQL 权限缓存与限流计数。停止 Redis 后权限判定必须继续走 MySQL，健康接口显示 `cache=DOWN`，恢复后自动回到缓存。
 
 正式配置在 `/root/melonhub-deploy`。Course1 内存紧张时，当前部署通过私有配置中的 `MELONHUB_JAVA_TOOL_OPTIONS` 为 MelonHub 后端设置 `-Xms48m -Xmx192m -XX:ActiveProcessorCount=2`。按服务依次更新，等待当前服务健康检查通过后再更新下一项。
 

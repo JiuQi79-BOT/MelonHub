@@ -7,11 +7,14 @@ import com.melonhub.rbac.entity.ConsoleOperatorScope;
 import com.melonhub.rbac.entity.GlobalRole;
 import com.melonhub.rbac.entity.GlobalRoleGovernance;
 import com.melonhub.rbac.entity.GlobalRoleGrant;
+import com.melonhub.rbac.entity.RbacConstraint;
+import com.melonhub.rbac.exception.ApiException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import com.melonhub.rbac.service.port.constraint.ConstraintScope;
 
 /** 统一授权配置、授权有效期及治理记录的持久化入口。配置变更使用调用方的事务。 */
 public interface AuthorizationStore {
@@ -21,6 +24,9 @@ public interface AuthorizationStore {
     void lockConfiguration();
     Optional<ConsoleOperatorScope> consoleScope(long userId);
     void saveConsoleScope(long userId, ConsoleOperatorScope.Kind kind, Long department, Long application);
+    default void saveConsoleDepartments(long userId, Set<Long> departments) {
+        throw ApiException.bad("当前存储只支持单个管理部门");
+    }
     List<Long> auditDepartments(long userId, long applicationId);
     void saveAuditDepartments(long userId, long applicationId, Set<Long> departments);
     List<ApplicationPermission> permissions(long applicationId);
@@ -30,6 +36,7 @@ public interface AuthorizationStore {
     Optional<GlobalRole> role(long roleId);
     List<GlobalRoleGrant> grants(long userId);
     Optional<GlobalRoleGrant> grant(long userId, long roleId);
+    List<RbacConstraint> constraints(ConstraintScope scope);
     Map<Long, Set<Long>> activeRoleIds(Set<Long> userIds);
     List<ActiveGrant> activeGrants(long userId, Instant now);
     Optional<GlobalRoleGovernance> governanceCase(long id, boolean lock);

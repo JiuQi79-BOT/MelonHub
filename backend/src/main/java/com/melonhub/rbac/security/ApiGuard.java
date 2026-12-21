@@ -92,6 +92,10 @@ public class ApiGuard extends OncePerRequestFilter {
         try {
             try {
                 authenticate(request);
+                Object operator = request.getAttribute(AdminAccess.ATTRIBUTE);
+                if (operator instanceof AdminPrincipal principal) {
+                    MDC.put("actorId", String.valueOf(principal.id()));
+                }
             } catch (ApiException e) {
                 reject(response, e);
                 return;
@@ -106,6 +110,7 @@ public class ApiGuard extends OncePerRequestFilter {
             try {
                 logCompletion(request, requestId, completed ? response.getStatus() : 500, start);
             } finally {
+                MDC.remove("actorId");
                 MDC.remove("requestId");
             }
         }

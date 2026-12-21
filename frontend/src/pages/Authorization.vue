@@ -23,7 +23,12 @@ const editPermission = ref(false), editRole = ref(false)
 const permissionId = ref<number>(), roleId = ref<number>()
 const permissionDraft = ref(newPermission()), roleDraft = ref(newRole())
 const roleSearch = ref('')
-const operatorScope = ref<{ kind: 'PLATFORM' | 'DEPARTMENT' | 'APPLICATION'; targetId?: number }>({ kind: 'DEPARTMENT' })
+type OperatorScope = { kind: 'PLATFORM' | 'DEPARTMENT' | 'APPLICATION'; targetId?: number; departmentIds?: number[] }
+const operatorScope = ref<OperatorScope>({ kind: 'DEPARTMENT' })
+const operatorScopeReady = ref(false)
+const validScope = computed(() => operatorScope.value.kind === 'PLATFORM' ||
+  (operatorScope.value.kind === 'DEPARTMENT' && hub.mongoStorage
+    ? !!operatorScope.value.departmentIds?.length : !!operatorScope.value.targetId))
 const scopeKindOptions = [
   { value: 'PLATFORM', label: '平台范围' },
   { value: 'DEPARTMENT', label: '部门范围' },
@@ -111,10 +116,21 @@ async function loadGrants() {
 
 async function loadOperatorScope() {
   const id = scopedUser.value
+  operatorScopeReady.value = false
+  operatorScope.value = { kind: 'DEPARTMENT' }
   if (!id || !hub.can('role.manage')) return
-  const current = await get<{ kind: 'PLATFORM' | 'DEPARTMENT' | 'APPLICATION'; targetId: number | null } | null>(
-    authorizationPath + '/console-operators/' + id + '/scope')
-  operatorScope.value = current ? { kind: current.kind, targetId: current.targetId ?? undefined } : { kind: 'DEPARTMENT' }
+  try {
+    const current = await get<OperatorScope | null>(authorizationPath + '/console-operators/' + id + '/scope')
+    if (scopedUser.value !== id) return
+    if (current?.kind === 'DEPARTMENT' && hub.mongoStorage) {
+      operatorScope.value = { kind: current.kind, departmentIds: current.departmentIds ?? (current.targetId ? [current.targetId] : []) }
+    } else if (current) {
+      operatorScope.value = { kind: current.kind, targetId: current.targetId ?? undefined }
+    }
+    operatorScopeReady.value = true
+  } catch (exception) {
+    if (scopedUser.value === id) error.value = errorText(exception)
+  }
 }
 
 watch([() => hub.applicationOptions, () => route.query.applicationId], ([options, requested]) => {
@@ -130,7 +146,7 @@ watch(() => route.query.userId, value => {
   if (Number.isSafeInteger(parsed) && parsed > 0) userId.value = parsed
 }, { immediate: true })
 watch(app, () => { editPermission.value = false; void loadPermissions() }, { immediate: true })
-watch(scopedUser, () => { void loadGrants(); void loadOperatorScope() })
+watch(scopedUser, () => { void loadGrants(); void loadOperatorScope() }, { immediate: true })
 watch(auditScopePath, () => { void loadAuditScope() })
 watch(globalScope, () => { void run(loadRoles) }, { immediate: true })
 watch([tab, governancePage, governanceStatus, canViewGovernance], () => {
@@ -201,11 +217,12 @@ const assign = () => run(async () => {
 })
 
 const saveOperatorScope = () => run(async () => {
-  if (!scopedUser.value) return
-  await send('PUT', authorizationPath + '/console-operators/' + scopedUser.value + '/scope', {
-    kind: operatorScope.value.kind,
-    targetId: operatorScope.value.kind === 'PLATFORM' ? null : operatorScope.value.targetId,
-  })
+  if (!scopedUser.value || !operatorScopeReady.value || !validScope.value) return
+  const { kind, targetId, departmentIds } = operatorScope.value
+  const body = kind === 'DEPARTMENT' && hub.mongoStorage
+    ? departmentIds?.length === 1 ? { kind, targetId: departmentIds[0] } : { kind, departmentIds }
+    : { kind, targetId: kind === 'PLATFORM' ? null : targetId }
+  await send('PUT', authorizationPath + '/console-operators/' + scopedUser.value + '/scope', body)
 })
 
 async function loadAuditScope() {
@@ -340,12 +357,16 @@ const submitDecision = () => run(async () => {
       </a-table>
       <a-card v-if="hub.can('role.manage')" title="平台管理范围" size="small" class="authorization-space">
         <a-space wrap>
-          <a-select v-model:value="operatorScope.kind" :options="scopeKindOptions" class="authorization-select" />
-          <a-select v-if="operatorScope.kind === 'DEPARTMENT'" v-model:value="operatorScope.targetId"
+          <a-select v-model:value="operatorScope.kind" :options="scopeKindOptions" class="authorization-select"
+                    @change="operatorScope.targetId = undefined; operatorScope.departmentIds = []" />
+          <a-select v-if="operatorScope.kind === 'DEPARTMENT' && hub.mongoStorage" v-model:value="operatorScope.departmentIds"
+                    mode="multiple" :options="hub.departmentOptions" option-filter-prop="label"
+                    class="authorization-select" placeholder="选择一个或多个部门" />
+          <a-select v-else-if="operatorScope.kind === 'DEPARTMENT'" v-model:value="operatorScope.targetId"
                     :options="hub.departmentOptions" class="authorization-select" placeholder="选择部门" />
           <a-select v-if="operatorScope.kind === 'APPLICATION'" v-model:value="operatorScope.targetId"
                     :options="hub.applicationOptions" class="authorization-select" placeholder="选择软件" />
-          <GuardedButton fn="role.manage" :disabled="!scopedUser || (operatorScope.kind !== 'PLATFORM' && !operatorScope.targetId)"
+          <GuardedButton fn="role.manage" :disabled="!scopedUser || !operatorScopeReady || !validScope"
                          :loading="busy" @click="saveOperatorScope">保存管理范围</GuardedButton>
         </a-space>
       </a-card>

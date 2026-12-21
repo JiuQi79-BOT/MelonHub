@@ -123,4 +123,78 @@ class ArchitectureBoundaryUnitTest {
         }
         assertThat(violations).isEmpty();
     }
+
+    @Test
+    @DisplayName("ARCH-05 FullPower 应用层与 DDD/结构化实现完全隔离")
+    void fullPowerApplicationLayerIsIndependent() throws IOException {
+        var files = javaFilesUnder("service/fullpower/application");
+        assertThat(files).hasSizeGreaterThanOrEqualTo(10);
+        var violations = new ArrayList<String>();
+        for (Path file : files) {
+            for (String imp : importsOf(file)) {
+                if (imp.startsWith("com.melonhub.rbac.service.ddd.")
+                        || imp.startsWith("com.melonhub.rbac.service.structured.")) {
+                    violations.add(file.getFileName() + " -> " + imp);
+                }
+            }
+        }
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ARCH-06 FullPower 领域层保持框架无关")
+    void fullPowerDomainLayerIsPureJavaWithoutFrameworkDependencies() throws IOException {
+        var files = javaFilesUnder("service/fullpower/domain");
+        assertThat(files).hasSizeGreaterThanOrEqualTo(20);
+        var violations = new ArrayList<String>();
+        for (Path file : files) {
+            for (String imp : importsOf(file)) {
+                boolean allowed = imp.startsWith("java.")
+                        || imp.startsWith("javax.crypto.")
+                        || imp.startsWith("com.melonhub.rbac.service.fullpower.domain.");
+                if (!allowed) {
+                    violations.add(file.getFileName() + " -> " + imp);
+                }
+            }
+        }
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ARCH-07 三套业务实现之间不得互相依赖")
+    void backendImplementationsHaveNoCrossReferences() throws IOException {
+        var violations = new ArrayList<String>();
+        for (String relative : List.of("service/structured", "service/ddd", "service/fullpower")) {
+            for (Path file : javaFilesUnder(relative)) {
+                for (String imp : importsOf(file)) {
+                    if ((relative.startsWith("service/structured") && (imp.startsWith("com.melonhub.rbac.service.ddd.")
+                            || imp.startsWith("com.melonhub.rbac.service.fullpower.")))
+                            || (relative.startsWith("service/ddd") && (imp.startsWith("com.melonhub.rbac.service.structured.")
+                            || imp.startsWith("com.melonhub.rbac.service.fullpower.")))
+                            || (relative.startsWith("service/fullpower") && (imp.startsWith("com.melonhub.rbac.service.structured.")
+                            || imp.startsWith("com.melonhub.rbac.service.ddd.")))) {
+                        violations.add(file.getFileName() + " -> " + imp);
+                    }
+                }
+            }
+        }
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ARCH-08 RBAC 业务包不得直接依赖 MongoDB")
+    void rbacBusinessPackageDoesNotAccessMongo() throws IOException {
+        var violations = new ArrayList<String>();
+        try (Stream<Path> walk = Files.walk(MAIN_ROOT)) {
+            for (Path file : walk.filter(path -> path.toString().endsWith(".java")).toList()) {
+                for (String imp : importsOf(file)) {
+                    if (imp.startsWith("org.springframework.data.mongodb.")
+                            || imp.startsWith("com.mongodb.")) {
+                        violations.add(file.getFileName() + " -> " + imp);
+                    }
+                }
+            }
+        }
+        assertThat(violations).isEmpty();
+    }
 }

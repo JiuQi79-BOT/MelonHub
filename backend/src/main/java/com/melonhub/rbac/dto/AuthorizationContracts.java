@@ -1,5 +1,6 @@
 package com.melonhub.rbac.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -39,7 +40,11 @@ public final class AuthorizationContracts {
     public record GrantImportInput(@NotNull @Size(min = 1, max = 500) List<@Valid GrantImportRow> grants) {}
     public record Grant(long roleId, String grantId, String grantedBy, Instant expiresAt) {}
     public enum ConsoleScopeKind { PLATFORM, DEPARTMENT, APPLICATION }
-    public record ConsoleScopeInput(@NotNull ConsoleScopeKind kind, @Positive Long targetId) {}
+    public record ConsoleScopeInput(@NotNull ConsoleScopeKind kind, @Positive Long targetId,
+                                    @JsonInclude(JsonInclude.Include.NON_NULL)
+                                    @Size(min = 1, max = 200) Set<@NotNull @Positive Long> departmentIds) {
+        public ConsoleScopeInput(ConsoleScopeKind kind, Long targetId) { this(kind, targetId, null); }
+    }
     public record AuditScopeInput(@NotNull @Size(max = 200) Set<@NotNull @Positive Long> departmentIds) {}
     public enum GovernanceKind { REQUEST, REVIEW }
     public enum GovernanceStatus { PENDING, APPROVED, REJECTED, OPEN, KEPT, REVOKED, SKIPPED }

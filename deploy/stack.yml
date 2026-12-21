@@ -1,11 +1,37 @@
 version: "3.9"
 
 services:
+  melonhub-redis:
+    image: redis:7-alpine
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$(cat /run/secrets/redis-password)\""]
+    secrets:
+      - redis-password
+    networks:
+      mongo-log-private:
+        aliases:
+          - melonhub-redis
+    volumes:
+      - melonhub-redis-data:/data
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$(cat /run/secrets/redis-password)\" ping | grep -q PONG"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
   melonhub-backend:
     image: ${BACKEND_IMAGE:?BACKEND_IMAGE must be set}
     environment:
       SPRING_PROFILES_ACTIVE: cloud
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
       SERVER_ADDRESS: 0.0.0.0
+      JAVA_TOOL_OPTIONS: ${MELONHUB_JAVA_TOOL_OPTIONS:--Xms48m -Xmx192m -XX:ActiveProcessorCount=2}
       SERVER_PORT: 8080
       MANAGEMENT_ADDRESS: 0.0.0.0
       MANAGEMENT_PORT: 8081
@@ -13,19 +39,36 @@ services:
       CLOUD_DB_PORT: ${CLOUD_DB_PORT:-3306}
       CLOUD_DB_NAME: ${CLOUD_DB_NAME:-melonhub_rbac}
       CLOUD_DB_USERNAME: ${CLOUD_DB_USERNAME:?CLOUD_DB_USERNAME must be set}
-      CLOUD_DB_PASSWORD: ${CLOUD_DB_PASSWORD:?CLOUD_DB_PASSWORD must be set}
+      MELONHUB_BACKEND_STRATEGY: ${MELONHUB_BACKEND_STRATEGY:-structured}
+      BCRYPT_STRENGTH: ${BCRYPT_STRENGTH:-10}
       DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set}
-      # 联调阶段直接由 MySQL 校验权限，Redis 不作为部署前置条件。
-      CACHE_ENABLED: ${CACHE_ENABLED:-false}
-      IDENTITY_JWT_SECRET: ${IDENTITY_JWT_SECRET:?IDENTITY_JWT_SECRET must be set}
+      CACHE_ENABLED: ${CACHE_ENABLED:-true}
+      GLOBAL_RATE_LIMIT: ${GLOBAL_RATE_LIMIT:-true}
+      REDIS_HOST: melonhub-redis
+      REDIS_PORT: 6379
       IDENTITY_JWT_ISSUER: ${IDENTITY_JWT_ISSUER:-https://identity.example.edu}
       IDENTITY_JWT_EXPIRES_SECONDS: ${IDENTITY_JWT_EXPIRES_SECONDS:-7200}
       MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN: ${MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN:-false}
       MELONHUB_UNIFIED_CONSOLE_ENABLED: ${MELONHUB_UNIFIED_CONSOLE_ENABLED:-false}
       MELONHUB_IDENTITY_COURSE_GLOBAL_ENABLED: ${MELONHUB_IDENTITY_COURSE_GLOBAL_ENABLED:-false}
+      MELONHUB_LOG_MONGODB_ENABLED: ${MELONHUB_LOG_MONGODB_ENABLED:-true}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-*}
+    secrets:
+      - source: mysql-password
+        target: CLOUD_DB_PASSWORD
+      - source: admin-password
+        target: ADMIN_PASSWORD
+      - source: identity-jwt-secret
+        target: IDENTITY_JWT_SECRET
+      - source: log-mongodb-uri
+        target: MELONHUB_LOG_MONGODB_URI
+      - source: redis-password
+        target: REDIS_PASSWORD
+      - source: aes-key
+        target: MELONHUB_AES_KEY
+      - source: hmac-key
+        target: MELONHUB_HMAC_KEY
     ports:
       - target: 8080
         published: ${BACKEND_HTTP_PORT:-18080}
@@ -35,8 +78,9 @@ services:
         mode: ingress
     networks:
       - javaee-proxy
+      - mongo-log-private
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/actuator/health"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health | grep -Eq '\"database\"[[:space:]]*:[[:space:]]*\"UP\"'"]
       interval: 30s
       timeout: 5s
       retries: 5
@@ -103,3 +147,33 @@ services:
 networks:
   javaee-proxy:
     external: true
+  mongo-log-private:
+    external: true
+    name: melonhub-mongo-private
+
+volumes:
+  melonhub-redis-data:
+    name: melonhub-redis-data
+
+secrets:
+  mysql-password:
+    external: true
+    name: ${MELONHUB_MYSQL_PASSWORD_SECRET:-melonhub-mysql-password}
+  admin-password:
+    external: true
+    name: ${MELONHUB_ADMIN_PASSWORD_SECRET:-melonhub-admin-password}
+  identity-jwt-secret:
+    external: true
+    name: ${MELONHUB_IDENTITY_JWT_SECRET_NAME:-melonhub-identity-jwt}
+  log-mongodb-uri:
+    external: true
+    name: ${MELONHUB_LOG_MONGODB_URI_SECRET:-melonhub-mysql-log-mongodb-uri-v1}
+  redis-password:
+    external: true
+    name: ${MELONHUB_REDIS_PASSWORD_SECRET:-melonhub-redis-password}
+  aes-key:
+    external: true
+    name: ${MELONHUB_AES_KEY_SECRET:-melonhub-mysql-aes-key-v2}
+  hmac-key:
+    external: true
+    name: ${MELONHUB_HMAC_KEY_SECRET:-melonhub-mysql-hmac-key-v1}

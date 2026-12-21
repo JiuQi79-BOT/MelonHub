@@ -12,7 +12,7 @@ skinparam sequenceParticipantBorderColor #59708C
 skinparam sequenceGroupBackgroundColor transparent
 skinparam sequenceMessageAlign left
 hide footbox
-title API 权限查询 · MongoDB / structured
+title API 权限查询 · MySQL / structured
 
 hide footbox
 skinparam ParticipantPadding 12
@@ -21,7 +21,7 @@ autonumber
 participant "obj: IdentityController" as C
 participant "service: IdentityProtocolService" as S
 participant "tokenService: IdentityTokenService" as T
-participant "store: MongoAuthorizationStore / IdentitySessionStore" as R
+participant "store: JPA DAO / IdentityDao" as R
 activate C
 C -> S: checkApiPermission(authorization, application, operationId)
 activate S

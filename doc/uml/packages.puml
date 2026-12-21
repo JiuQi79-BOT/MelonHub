@@ -11,7 +11,7 @@ skinparam sequenceParticipantBackgroundColor #EEF3F9
 skinparam sequenceParticipantBorderColor #59708C
 skinparam sequenceGroupBackgroundColor transparent
 skinparam sequenceMessageAlign left
-title MelonHub 包依赖 · 启动时选择 structured 或 ddd
+title MelonHub 包依赖 · MySQL 业务库、MongoDB 日志库与三套实现
 top to bottom direction
 package "controller / security / config" as Entry {}
 package "service.port" as Port {}
@@ -23,15 +23,13 @@ package "service.ddd.domain" as D {
  package "repository（领域端口）" as DomainPort {}
 }
 package "service.ddd.infrastructure" as I {}
+package "service.fullpower.application" as FApp {}
+package "service.fullpower.domain" as FDom {}
+package "service.fullpower.infrastructure" as FInf {}
 package "dao / cache / identity" as Shared {}
-package "mongo stores" as Mongo {
-  class MongoAuthorizationStore
-  class MongoIdentitySessionStore
-  class MongoIdentityDirectoryStore
-  class MongoManagementStore
-  class MongoApplicationKeyAuthenticator
-  class MongoCourseAuditStore
-  class MongoWebhookRepository
+package "logging" as Logging {
+  class LayerLoggingAspect
+  class MongoAuditLogAdapter
 }
 package "entity / repository（Spring Data）" as JPA {}
 package "dto / exception" as Boundary {}
@@ -44,8 +42,12 @@ A ..> D
 A ..> Boundary
 I ..> D
 I ..> Shared
+FApp ..> Port
+FApp ..> FDom
+FInf ..> FDom
+FInf ..> Shared
 Shared ..> JPA
-Mongo ..> Shared
+Logging ..> Port
 Model ..> Value
 note bottom of Port
 AuthUseCase、IdentityUseCase 等 10 个用例接口。

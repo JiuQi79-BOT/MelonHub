@@ -1,6 +1,6 @@
 # MelonHub 后端 UML 与代码导读
 
-代码基线为当前实现提交 `9db1247`。后端按 `MELONHUB_STORAGE=mysql|mongodb` 选择存储。MySQL 模式再用 `melonhub.backend-strategy=structured|ddd` 选择实现，MongoDB 模式由 `MongoServerConfiguration` 装配统一身份、全局授权、API 目录和审计存储。本页同时标注两条路径。
+代码基线为当前实现提交 `9db1247`。业务数据统一使用 MySQL，按 `melonhub.backend-strategy=structured|ddd|fullpower` 选择实现。MongoDB 只由 `com.melonhub.logging` 提供独立运行日志适配器。
 
 ## 1. 包依赖
 
@@ -8,9 +8,23 @@
 
 [SVG](uml/packages.svg) · [PlantUML 图源](uml/packages.puml)
 
-箭头表示主要源码依赖，不表示 HTTP 请求或调用时序；图按职责合并了部分包。`controller/security/config` 经 `service.port` 使用用例；结构化实现直接使用 DAO 等共享设施；DDD 应用服务经领域仓储和网关端口使用基础设施适配器。领域层不依赖 Spring/JPA。应用层仍使用共享 DTO、管理员身份及范围契约，例如 `DddBoundary` 将 `dao.Visibility` 转为领域 `DomainVisibility`；这与直接调用 DAO 查询不同。两套策略不是两个独立部署的微服务。
+箭头表示主要源码依赖，不表示 HTTP 请求或调用时序；图按职责合并了部分包。`controller/security/config` 经 `service.port` 使用用例；结构化实现直接使用 DAO 等共享设施；DDD 与 FullPower 应用服务使用各自的领域模型和仓储端口。领域层不依赖 Spring/JPA。应用层仍使用共享 DTO、管理员身份及范围契约，例如 `DddBoundary` 将 `dao.Visibility` 转为领域 `DomainVisibility`；这与直接调用 DAO 查询不同。三套策略是同一应用的实现选择，不是独立部署的微服务。
 
-边界检查见 [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java)，启动装配见 [BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java)。包与职责清单见 [架构说明](ARCHITECTURE.md#10-工程分层与双策略后端structured--ddd)。
+边界检查见 [ArchitectureBoundaryUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java)，启动装配见 [BackendStrategyWiringUnitTest](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java)。包与职责清单见 [架构说明](ARCHITECTURE.md#10-工程分层与三策略后端structured--ddd--fullpower)。
+
+### 1.1 领域对象与三种实现视角
+
+![MelonHub 统一身份、授权、治理、审计与日志领域模型](uml/domain-model.png)
+
+[SVG](uml/domain-model.svg) · [PlantUML 图源](uml/domain-model.puml)
+
+同一图源还包含三个实现视角，分别展示 structured 的 Service + DTO + DAO、DDD 的领域聚合与仓储端口、FullPower 的领域对象与仓储端口：
+
+- [Structured 实现视角 PNG](uml/domain-model_001.png) · [SVG](uml/domain-model_001.svg)
+- [DDD 实现视角 PNG](uml/domain-model_002.png) · [SVG](uml/domain-model_002.svg)
+- [FullPower 实现视角 PNG](uml/domain-model_003.png) · [SVG](uml/domain-model_003.svg)
+
+领域模型图中的注释列出每个对象对应的 MySQL 表，运行日志对象对应 MongoDB `melonhub_log` 下按月分表的集合。FullPower 类图按当前源码绘制，显示应用服务、领域模型、仓储 Port 和 JPA Adapter 的关系。
 
 ## 2. API 权限查询
 
@@ -114,9 +128,11 @@
 
 [DddRbacService.roleParents](../backend/src/main/java/com/melonhub/rbac/service/ddd/application/DddRbacService.java) 通过 [RbacRepositoryPort](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/repository/RbacRepositoryPort.java) 访问继承关系。当前 DDD 代码把角色层级校验和事务编排放在应用服务，端口适配器委托 `RbacDao`；权限闭包在权限上下文仓储读取路径中展开。图中没有虚构独立的领域聚合。
 
-## 5. MongoDB 存储层
+## 5. FullPower 与日志层
 
-MongoDB 模式由 `MongoServerConfiguration` 装配 `MongoAuthorizationStore`、`MongoIdentitySessionStore`、`MongoIdentityDirectoryStore`、`MongoManagementStore`、`MongoApplicationKeyAuthenticator`、`MongoCourseAuditStore` 和 `MongoWebhookRepository`。这些 Store 以 `MongoTemplate` 读写集合，不经过 JPA 仓库。`MongoTransactionManager` 为配置锁、凭据会话、授权写入和审计封存提供副本集事务，`ReadConcern.SNAPSHOT` 让同一事务读取一致快照，`WriteConcern.MAJORITY` 保证提交得到多数副本确认。初始化方法创建编码唯一索引、用户和应用查询索引，以及会话 TTL 索引。Redis 只保存可重建的权限缓存、纪元和限流窗口，故障时由 `PermissionCache` 和 `GlobalRateLimiter` 回退实时判定。
+FullPower 的入口位于 `service.fullpower.application`，领域对象和仓储端口位于 `service.fullpower.domain`，JPA 适配器位于 `service.fullpower.infrastructure`。它与 structured、ddd 通过 `service.port` 选择性装配，三套实现之间没有源码依赖。
+
+运行日志由 `LayerLoggingAspect` 记录 controller、service 和 infrastructure 层调用摘要，`MongoAuditLogAdapter` 写入独立 MongoDB 数据库 `melonhub_log` 的月度集合。业务审计哈希链仍由 MySQL 的 `AuditEvent` 和 `AuditSeal` 保存。日志 MongoDB 不可用时适配器异常被吞掉，业务请求继续执行。
 
 ## 6. 重新生成
 

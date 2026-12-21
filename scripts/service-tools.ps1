@@ -11,13 +11,24 @@ function Read-MelonConfiguration {
 }
 
 function Import-MelonRuntimeConfiguration($Values) {
-    foreach ($name in @('CLOUD_DB_HOST','CLOUD_DB_PORT','CLOUD_DB_NAME','CLOUD_DB_USERNAME','CLOUD_DB_PASSWORD','LOCAL_DB_HOST','LOCAL_DB_PORT','LOCAL_DB_NAME','LOCAL_DB_USERNAME','LOCAL_DB_PASSWORD','LOCAL_DB_CONTAINER','ADMIN_USERNAME','ADMIN_PASSWORD','SPRING_PROFILES_ACTIVE','SEED_DEMO','SERVER_PORT','SERVER_ADDRESS','CACHE_ENABLED','REDIS_HOST','REDIS_PORT','REDIS_PASSWORD','REDIS_DATABASE','REDIS_CONTAINER','APP_RATE_LIMIT','DB_POOL_SIZE','AUDIT_RETENTION_DAYS','ADMIN_PASSWORD_RESET','ADMIN_IDLE_MINUTES','MANAGEMENT_PORT','HTTP_MAX_THREADS','GLOBAL_RATE_LIMIT','WEBHOOK_DELIVERY_ENABLED','WEBHOOK_RETENTION_DAYS','MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN','MELONHUB_UNIFIED_CONSOLE_ENABLED','MELONHUB_IDENTITY_COURSE_GLOBAL_ENABLED')) {
+    foreach ($name in @('CLOUD_DB_HOST','CLOUD_DB_PORT','CLOUD_DB_NAME','CLOUD_DB_USERNAME','CLOUD_DB_PASSWORD','LOCAL_DB_HOST','LOCAL_DB_PORT','LOCAL_DB_NAME','LOCAL_DB_USERNAME','LOCAL_DB_PASSWORD','LOCAL_DB_CONTAINER','ADMIN_USERNAME','ADMIN_PASSWORD','SPRING_PROFILES_ACTIVE','MELONHUB_BACKEND_STRATEGY','MELONHUB_FULLPOWER_R2DBC_URL','MELONHUB_FULLPOWER_R2DBC_USERNAME','MELONHUB_FULLPOWER_R2DBC_PASSWORD','SEED_DEMO','SERVER_PORT','SERVER_ADDRESS','CACHE_ENABLED','REDIS_HOST','REDIS_PORT','REDIS_PASSWORD','REDIS_DATABASE','REDIS_CONTAINER','APP_RATE_LIMIT','DB_POOL_SIZE','AUDIT_RETENTION_DAYS','ADMIN_PASSWORD_RESET','ADMIN_IDLE_MINUTES','MANAGEMENT_PORT','HTTP_MAX_THREADS','GLOBAL_RATE_LIMIT','WEBHOOK_DELIVERY_ENABLED','WEBHOOK_RETENTION_DAYS','MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN','MELONHUB_UNIFIED_CONSOLE_ENABLED','MELONHUB_IDENTITY_COURSE_GLOBAL_ENABLED')) {
         # PowerShell passes $null to .NET string parameters as '', which would create empty variables
         # that override Spring defaults (an empty SERVER_ADDRESS binds every interface).
         if ($Values[$name]) { Set-Item -LiteralPath ("Env:" + $name) -Value $Values[$name] }
         else { Remove-Item -LiteralPath ("Env:" + $name) -ErrorAction SilentlyContinue }
     }
     if ($Values['SPRING_PROFILES_ACTIVE'] -notin @('cloud','local')) { throw 'SPRING_PROFILES_ACTIVE must be cloud or local in .env.' }
+    $backendStrategy = $Values['MELONHUB_BACKEND_STRATEGY']
+    if (-not $backendStrategy) {
+        $backendStrategy = 'structured'
+        Set-Item -LiteralPath 'Env:MELONHUB_BACKEND_STRATEGY' -Value $backendStrategy
+    }
+    if ($backendStrategy -notin @('structured','ddd','fullpower')) { throw 'MELONHUB_BACKEND_STRATEGY must be structured, ddd or fullpower in .env.' }
+    if ($backendStrategy -eq 'fullpower') {
+        foreach ($name in @('MELONHUB_FULLPOWER_R2DBC_URL','MELONHUB_FULLPOWER_R2DBC_USERNAME','MELONHUB_FULLPOWER_R2DBC_PASSWORD')) {
+            if (-not $Values[$name]) { throw "$name must be configured when MELONHUB_BACKEND_STRATEGY=fullpower." }
+        }
+    }
     $prefix = if ($Values['SPRING_PROFILES_ACTIVE'] -eq 'local') { 'LOCAL_DB_' } else { 'CLOUD_DB_' }
     foreach ($name in @(($prefix + 'HOST'),($prefix + 'PORT'),($prefix + 'NAME'),($prefix + 'USERNAME'),($prefix + 'PASSWORD'),'ADMIN_PASSWORD')) {
         if (-not $Values[$name]) { throw "$name must be configured in .env." }

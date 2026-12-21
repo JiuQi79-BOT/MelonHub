@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { message, type TableColumnsType } from 'ant-design-vue'
-import { DownloadOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons-vue'
+import { DownloadOutlined, ReloadOutlined, SafetyCertificateOutlined, FileSearchOutlined } from '@ant-design/icons-vue'
 import { errorText, get, type PageResult } from '../api'
 import { usePaged } from '../composables'
 import { downloadCsv } from '../csv'
@@ -80,6 +80,23 @@ async function exportCsv() {
     exporting.value = false
   }
 }
+
+type RuntimeLog = { timestamp: string; level: string; layer: string; className: string; methodName: string; durationMs: number; requestId?: string; result?: string; exceptionType?: string }
+const runtimeOpen = ref(false), runtimeLoading = ref(false), runtimeAvailable = ref(false), runtimeRows = ref<RuntimeLog[]>([])
+const runtimeFilters = reactive<{ requestId: string; actorId?: number; range?: [string, string] }>({ requestId: '' })
+async function loadRuntimeLogs() {
+  runtimeLoading.value = true
+  try {
+    const from = runtimeFilters.range?.[0] ? `${runtimeFilters.range[0]}T00:00:00+08:00` : undefined
+    const to = runtimeFilters.range?.[1] ? `${runtimeFilters.range[1]}T23:59:59.999+08:00` : undefined
+    const result = await get<{ available: boolean; items: RuntimeLog[] }>('/admin/audit/runtime', {
+      requestId: runtimeFilters.requestId.trim() || undefined, actorId: runtimeFilters.actorId, from, to, page: 1, size: 100,
+    })
+    runtimeAvailable.value = result.available
+    runtimeRows.value = result.items
+  } catch (e) { message.error(errorText(e)) } finally { runtimeLoading.value = false }
+}
+function openRuntimeLogs() { runtimeOpen.value = true; void loadRuntimeLogs() }
 </script>
 
 <template>
@@ -88,6 +105,7 @@ async function exportCsv() {
       <a-button :loading="table.loading.value" @click="table.load()"><ReloadOutlined />刷新</a-button>
       <a-button :loading="exporting" @click="exportCsv"><DownloadOutlined />导出 CSV</a-button>
       <a-button @click="openVerify"><SafetyCertificateOutlined />校验链条</a-button>
+      <a-button @click="openRuntimeLogs"><FileSearchOutlined />运行日志</a-button>
     </PageHead>
     <a-card :bordered="false">
       <a-form layout="inline" class="filter-form" :class="{ folded }" @submit.prevent="search">
@@ -136,6 +154,23 @@ async function exportCsv() {
           <a-descriptions-item label="保留期清理">{{ verifyResult.seal.anchorSeq ? `已清理序号 ${verifyResult.seal.anchorSeq} 及之前` : '未清理' }}</a-descriptions-item>
         </a-descriptions>
       </template>
+    </a-modal>
+    <a-modal v-model:open="runtimeOpen" title="MongoDB 运行日志" :footer="null" destroy-on-close width="900px">
+      <a-form layout="inline" class="filter-form" @submit.prevent="loadRuntimeLogs">
+        <a-form-item label="请求编号"><a-input v-model:value="runtimeFilters.requestId" placeholder="X-Request-Id" allow-clear class="filter-mid" /></a-form-item>
+        <a-form-item label="操作人 ID"><a-input-number v-model:value="runtimeFilters.actorId" :min="1" placeholder="全部" /></a-form-item>
+        <a-form-item label="时间范围"><a-range-picker v-model:value="runtimeFilters.range" value-format="YYYY-MM-DD" /></a-form-item>
+        <a-form-item><a-button type="primary" html-type="submit" :loading="runtimeLoading">查询</a-button></a-form-item>
+      </a-form>
+      <a-alert v-if="!runtimeAvailable" type="info" show-icon message="独立日志库未启用或暂时不可用，业务审计日志仍可正常使用。" class="block-gap" />
+      <a-table v-else size="small" :loading="runtimeLoading" :data-source="runtimeRows" :pagination="false" :scroll="{ x: 760 }" row-key="timestamp">
+        <a-table-column title="时间" data-index="timestamp" />
+        <a-table-column title="层" data-index="layer" />
+        <a-table-column title="类" data-index="className" />
+        <a-table-column title="方法" data-index="methodName" />
+        <a-table-column title="耗时(ms)" data-index="durationMs" />
+        <a-table-column title="结果" data-index="result" />
+      </a-table>
     </a-modal>
   </div>
 </template>

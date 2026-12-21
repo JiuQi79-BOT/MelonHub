@@ -72,16 +72,21 @@ const healthTip = computed(() => hub.health ? `数据库：${hub.health.database
 const initial = computed(() => (hub.me?.displayName || hub.me?.username || '?').slice(0, 1).toUpperCase())
 
 async function enter(principal: Principal) {
+  booting.value = true
   hub.signIn(principal)
   notice.value = ''
-  const initialLoads = [hub.refreshHealth()]
-  if (hub.can('org.view')) initialLoads.push(hub.loadLists())
-  await Promise.allSettled(initialLoads)
-  if (hub.mongoStorage && ['/roles', '/permissions', '/assignments', '/approvals', '/reviews', '/simulate'].includes(route.path)) {
-    await router.replace({ path: '/authorization' })
+  try {
+    const initialLoads = [hub.refreshHealth()]
+    if (hub.can('org.view')) initialLoads.push(hub.loadLists())
+    await Promise.allSettled(initialLoads)
+    if (hub.mongoStorage && ['/roles', '/permissions', '/assignments', '/approvals', '/reviews', '/simulate'].includes(route.path)) {
+      await router.replace({ path: '/authorization' })
+    }
+  } finally {
+    clearInterval(healthTimer)
+    healthTimer = setInterval(() => { if (!document.hidden) hub.refreshHealth() }, 30_000)
+    booting.value = false
   }
-  clearInterval(healthTimer)
-  healthTimer = setInterval(() => { if (!document.hidden) hub.refreshHealth() }, 30_000)
 }
 function expire() {
   clearInterval(healthTimer)
