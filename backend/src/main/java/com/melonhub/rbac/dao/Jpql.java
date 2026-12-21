@@ -50,7 +50,12 @@ final class Jpql {
         var row = new LinkedHashMap<String,Object>();
         for (TupleElement<?> element : tuple.getElements()) {
             Object value = tuple.get(element);
+            if (value instanceof com.melonhub.rbac.entity.User u) value = u.getName();
             row.put(element.getAlias(), value instanceof Instant instant ? Timestamp.from(instant) : value);
+        }
+        if (row.containsKey("historicalName")) {
+            Object history = row.remove("historicalName");
+            if (row.get("userName") == null) row.put("userName", history);
         }
         return row;
     }

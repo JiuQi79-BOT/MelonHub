@@ -73,10 +73,9 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
         String username = "recovery-" + suffix;
         long userId = credentials.provisionUser(new Requests.User(username, username, "", List.of()), PASSWORD, "test");
         long roleId = grants.roles().stream().filter(role -> role.code().equals("platform.superadmin")).findFirst().orElseThrow().id();
-        db.update("""
-                INSERT INTO global_role_grants (user_id, role_id, grant_id, granted_by, expires_at)
-                VALUES (?, ?, ?, 'test', CURRENT_TIMESTAMP - INTERVAL 1 DAY)
-                """, userId, roleId, java.util.UUID.randomUUID().toString());
+        com.melonhub.rbac.entity.GlobalRoleGrant expired = new com.melonhub.rbac.entity.GlobalRoleGrant(userId, roleId);
+        expired.grant("test", java.time.Instant.now().minusSeconds(86400));
+        authorizationDao.save(expired, true);
         String originalHash = identity.credential(username).orElseThrow().passwordHash();
         var login = post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
                 .content(json(Map.of("username", username, "password", PASSWORD)));
@@ -124,4 +123,6 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
     private UnifiedConsoleBootstrap bootstrapFor(String username, String password) {
         return new UnifiedConsoleBootstrap(username, password, identity, authorizations, grants, console, r, passwords, authDao, users);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired private com.melonhub.rbac.dao.AuthorizationDao authorizationDao;
 }

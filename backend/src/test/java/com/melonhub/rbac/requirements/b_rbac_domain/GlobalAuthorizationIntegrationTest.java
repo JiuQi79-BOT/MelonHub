@@ -146,8 +146,12 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         send(put(grantPath(child)), java.util.Map.of()).andExpect(status().isOk());
         send(get(effectivePath(a1)), null).andExpect(jsonPath("$.loginAllowed").value(true));
 
-        db.update("UPDATE global_role_grants SET expires_at = DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 1 SECOND) WHERE user_id=? AND role_id=?",
-                user, child);
+        com.melonhub.rbac.entity.GlobalRoleGrant current = persistence.createQuery(
+                "select g from GlobalRoleGrant g where g.userId=:u and g.roleId=:r", com.melonhub.rbac.entity.GlobalRoleGrant.class)
+                .setParameter("u", user).setParameter("r", child).getSingleResult();
+        current.grant("test", java.time.Instant.now().minusSeconds(1));
+        persistence.flush();
+        persistence.clear();
 
         send(get(effectivePath(a1)), null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.loginAllowed").value(false));
@@ -689,4 +693,36 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
     private String permissionPath(long app) { return AUTHORIZATION + "/applications/" + app + "/permissions"; }
     private String grantPath(long role) { return AUTHORIZATION + "/users/" + user + "/roles/" + role; }
     private String effectivePath(long app) { return AUTHORIZATION + "/users/" + user + "/applications/" + app + "/permissions"; }
+
+    @Autowired private jakarta.persistence.EntityManager persistence;
+
+    @Test
+    void signedUserIsEncryptedAndTamperingFailsClosed() throws Exception {
+        String value = db.queryForObject("select name from users where id=?", String.class, user);
+        org.assertj.core.api.Assertions.assertThat(value != null && value.startsWith("enc:")).isTrue();
+        db.update("update users set email='changed' where id=?", user);
+        persistence.clear();
+        send(get("/api/admin/users"), null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INTEGRITY_VIOLATION"));
+    }
+
+    @Test
+    void removalOfSignedPermissionIsDetected() throws Exception {
+        long id = role(Set.of(loginOne, buttonOne), Set.of());
+        send(put(grantPath(id)), Map.of()).andExpect(status().isOk());
+        db.update("delete from global_role_permissions where role_id=? and permission_id=?", id, buttonOne);
+        persistence.clear();
+        send(get(effectivePath(a1)), null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INTEGRITY_VIOLATION"));
+    }
+
+    @Test
+    void changedExpiryCannotHideInvalidSignature() throws Exception {
+        long role = role(Set.of(loginOne), Set.of());
+        send(put(grantPath(role)), Map.of()).andExpect(status().isOk());
+        db.update("update global_role_grants set expires_at=current_timestamp-interval 1 day where user_id=?", user);
+        persistence.clear();
+        send(get(effectivePath(a1)), null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INTEGRITY_VIOLATION"));
+    }
 }

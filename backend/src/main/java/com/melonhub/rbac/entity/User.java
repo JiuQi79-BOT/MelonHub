@@ -14,14 +14,18 @@ import org.hibernate.annotations.Generated;
 
 /** A person known to the business applications by external id; departments are memberships. */
 @Entity
+@jakarta.persistence.EntityListeners(com.melonhub.rbac.security.integrity.SignedRows.class)
 @Table(name = "users")
 public class User {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
-    private String name;
+    @jakarta.persistence.Convert(converter = com.melonhub.rbac.security.integrity.EncryptedText.class)
+    @Column(length = 768) private String name;
+    @lombok.Getter @lombok.Setter @Column(length = 64, columnDefinition = "char(64)") private String nameIndex;
     private String externalId;
     private String email;
     @Column(length = 100) private String position;
-    @Column(length = 32) private String telephone;
+    @jakarta.persistence.Convert(converter = com.melonhub.rbac.security.integrity.EncryptedText.class)
+    @Column(length = 256) private String telephone;
     private boolean enabled;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "active_department_id") private Department activeDepartment;
     private long contextVersion;

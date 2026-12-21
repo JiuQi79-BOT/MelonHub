@@ -503,3 +503,7 @@ mvn -f backend/pom.xml test "-Dtest=*UnitTest"
 ### W02 · MySQL 业务库
 
 MySQL 是唯一业务存储。日志单用 MongoDB。保留只读对账，增加按主键补缺的历史恢复模式。R31 只补录健康接口在交接版本已有的 storage 字段。线上本次只读核验为 mysql、database UP、cache UP，未重复导入。
+
+### W04 · 用户与授权安全
+
+采用 BCrypt、AES-GCM 和版本化 HMAC-SHA256。V37 扩容和集合封签，V38 分批回填。姓名改为带密钥的等值检索，工号、邮箱支持模糊查询。直接修改用户、授权期限和角色权限关联应返回 409 INTEGRITY_VIOLATION。覆盖入口为 GlobalAuthorizationIntegrationTest 和 R36_FieldSecurityUnitTest。

@@ -25,6 +25,8 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class AuthorizationDao implements AuthorizationStore {
+    @org.springframework.beans.factory.annotation.Autowired private com.melonhub.rbac.security.integrity.SignedRows signatures;
+    @org.springframework.beans.factory.annotation.Autowired private RolePermissionIntegrity links;
     private final EntityManager em;
 
     public AuthorizationDao(EntityManager em) {
@@ -87,7 +89,9 @@ public class AuthorizationDao implements AuthorizationStore {
     }
 
     public List<GlobalRole> roles() {
-        return em.createQuery("select r from GlobalRole r order by r.code", GlobalRole.class).getResultList();
+        List<GlobalRole> roles = em.createQuery("select r from GlobalRole r order by r.code", GlobalRole.class).getResultList();
+        links.verify(roles);
+        return roles;
     }
 
     /** 读取当前启用的某一关系范围约束。 */
@@ -98,7 +102,9 @@ public class AuthorizationDao implements AuthorizationStore {
     }
 
     public Optional<GlobalRole> role(long roleId) {
-        return Optional.ofNullable(em.find(GlobalRole.class, roleId));
+        Optional<GlobalRole> result = Optional.ofNullable(em.find(GlobalRole.class, roleId));
+        result.ifPresent(role -> links.verify(List.of(role)));
+        return result;
     }
 
     public List<GlobalRoleGrant> grants(long userId) {
@@ -113,24 +119,26 @@ public class AuthorizationDao implements AuthorizationStore {
 
     public Map<Long, Set<Long>> activeRoleIds(Set<Long> userIds) {
         if (userIds.isEmpty()) return Map.of();
-        var result = new HashMap<Long, Set<Long>>();
+        Map<Long, Set<Long>> result = new HashMap<>();
+        Instant now = Instant.now();
         for (Tuple row : em.createQuery("""
-                select g.userId, g.roleId from GlobalRoleGrant g, User u
-                where g.userId in :users and u.id = g.userId and u.enabled = true
-                  and (g.expiresAt is null or g.expiresAt > current_timestamp)""", Tuple.class)
+                select g, u from GlobalRoleGrant g, User u
+                where g.userId in :users and u.id = g.userId""", Tuple.class)
                 .setParameter("users", userIds).getResultList()) {
-            result.computeIfAbsent(row.get(0, Long.class), key -> new HashSet<>()).add(row.get(1, Long.class));
+            GlobalRoleGrant g = row.get(0, GlobalRoleGrant.class);
+            if (row.get(1, com.melonhub.rbac.entity.User.class).isEnabled()
+                    && (g.expiresAt() == null || g.expiresAt().isAfter(now))) {
+                result.computeIfAbsent(g.userId(), key -> new HashSet<>()).add(g.roleId());
+            }
         }
         return result;
     }
 
     public List<ActiveGrant> activeGrants(long userId, Instant now) {
-        return em.createQuery("""
-                select new com.melonhub.rbac.dao.AuthorizationStore$ActiveGrant(g.roleId, g.expiresAt)
-                from GlobalRoleGrant g, User u
-                where g.userId = :user and u.id = g.userId and u.enabled = true
-                  and (g.expiresAt is null or g.expiresAt > :now)""", ActiveGrant.class)
-                .setParameter("user", userId).setParameter("now", now).getResultList();
+        com.melonhub.rbac.entity.User user = em.find(com.melonhub.rbac.entity.User.class, userId);
+        if (user == null || !user.isEnabled()) return List.of();
+        return grants(userId).stream().filter(g -> g.expiresAt() == null || g.expiresAt().isAfter(now))
+                .map(g -> new ActiveGrant(g.roleId(), g.expiresAt())).toList();
     }
 
     public Optional<GlobalRoleGovernance> governanceCase(long id, boolean lock) {
@@ -181,14 +189,19 @@ public class AuthorizationDao implements AuthorizationStore {
     }
 
     public void save(Object entity, boolean created) {
+        Object managed = entity;
         if (created) em.persist(entity);
-        else if (!em.contains(entity)) em.merge(entity);
+        else if (!em.contains(entity)) managed = em.merge(entity);
         em.flush();
+        if (managed instanceof GlobalRole role) links.seal(role);
+        if (created && (managed instanceof GlobalRoleGrant || managed instanceof RbacConstraint)) {
+            signatures.beforeWrite(managed);
+            em.flush();
+        }
     }
 
     public void saveNewBatch(List<?> entities) {
-        entities.forEach(em::persist);
-        em.flush();
+        entities.forEach(item -> save(item, true));
     }
 
     public void delete(Object entity) {

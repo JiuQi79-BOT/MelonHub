@@ -32,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 @Transactional
 public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore, CourseAuditStore {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.melonhub.rbac.security.integrity.RecordProtection protection;
+
 
     private static final List<String> COURSE_AUDIT_TYPES =
             List.of("score_changed", "group_changed", "milestone_changed", "roster_changed");
@@ -55,7 +58,7 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
      */
     public Optional<CredentialRow> credential(String username) {
         List<Tuple> rows = entityManager.createQuery(
-                        "select c.userId as userId, c.username as username, c.passwordHash as passwordHash, "
+                        "select u as signedUser, c.userId as userId, c.username as username, c.passwordHash as passwordHash, "
                                 + "c.mfaSecret as mfaSecret, c.mfaPendingSecret as mfaPendingSecret, c.mfaLastStep as mfaLastStep "
                                 + "from IdentityCredential c join c.user u "
                                 + "where c.username = :username and c.enabled = true and u.enabled = true",
@@ -86,7 +89,7 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
      */
     public Optional<UserRow> userByExternalId(String externalId) {
         List<Tuple> rows = entityManager.createQuery(
-                        "select u.id as id, u.externalId as externalId, u.name as name from User u "
+                        "select u.id as id, u.externalId as externalId, u as name from User u "
                                 + "where u.externalId = :externalId and u.enabled = true",
                         Tuple.class
                 )
@@ -129,7 +132,7 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
      */
     public Optional<UserRow> userById(long userId) {
         List<Tuple> rows = entityManager.createQuery(
-                        "select u.id as id, u.externalId as externalId, u.name as name from User u "
+                        "select u.id as id, u.externalId as externalId, u as name from User u "
                                 + "where u.id = :userId and u.enabled = true",
                         Tuple.class
                 )
@@ -141,7 +144,7 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
 
     public Optional<UserRow> sessionUser(String tokenHash, String audience, Instant now) {
         return entityManager.createQuery("""
-                        select u.id as id, u.externalId as externalId, u.name as name
+                        select u.id as id, u.externalId as externalId, u as name
                         from IdentitySession s join s.user u
                         where s.tokenHash = :tokenHash and s.audience = :audience and u.enabled = true
                           and s.revokedAt is null and s.expiresAt > :now""", Tuple.class)
@@ -225,7 +228,7 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
                         COURSE_AUDIT_TYPES, COURSE_AUDIT_TYPES);
         if (actor != null && !actor.isBlank()) {
             String pattern = Jpql.like(actor.strip());
-            where.and("(e.actor like ? escape '!' or u.name like ? escape '!')", pattern, pattern);
+            where.and("(e.actor like ? escape '!' or u.nameIndex = ?)", pattern, protection.index(actor.strip()));
         }
         if (actorId != null) where.and("u.id = ?", actorId);
         if (target != null && !target.isBlank()) where.and("e.target like ? escape '!'", Jpql.like(target.strip()));
@@ -233,7 +236,7 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
         if (to != null) where.and("e.createdAt <= ?", to);
         return Jpql.page(entityManager, """
                 select e.id as id, e.createdAt as at, coalesce(e.identityType, e.action) as type, e.target as target, e.actor as actorNo,
-                       u.id as actorId, u.name as actorName, e.identityObjectType as objectType,
+                       u.id as actorId, u as actorName, e.identityObjectType as objectType,
                        e.identityObjectId as objectId, e.detail as detail
                 """, "from AuditEvent e join e.application a left join User u on u.externalId = e.actor",
                 where, "e.createdAt desc, e.id desc", page, pageSize);
@@ -370,24 +373,24 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
      */
     public List<DepartmentUserRow> departmentUsers(long departmentId, String keyword, int page, int pageSize) {
         StringBuilder jpql = new StringBuilder(
-                "select u.externalId as userId, u.externalId as no, u.name as name, d.id as departmentId, d.name as departmentName "
+                "select u.externalId as userId, u.externalId as no, u as name, d.id as departmentId, d.name as departmentName "
                         + "from Membership m join m.user u join m.department d where d.id = :departmentId and u.enabled = true"
         );
         if (keyword != null && !keyword.isBlank()) {
-            jpql.append(" and (u.externalId like :keyword or u.name like :keyword)");
+            jpql.append(" and (u.externalId like :keyword or u.nameIndex = :exact)");
         }
         jpql.append(" order by u.id");
         jakarta.persistence.TypedQuery<Tuple> query = entityManager.createQuery(jpql.toString(), Tuple.class)
                 .setParameter("departmentId", departmentId);
         if (keyword != null && !keyword.isBlank()) {
-            query.setParameter("keyword", "%" + keyword.strip() + "%");
+            query.setParameter("exact", protection.index(keyword)).setParameter("keyword", "%" + keyword.strip() + "%");
         }
         return query.setFirstResult((int) Math.min(Integer.MAX_VALUE, (long) (page - 1) * pageSize))
                 .setMaxResults(pageSize).getResultList().stream()
                 .map(row -> new DepartmentUserRow(
                         row.get("userId", String.class),
                         row.get("no", String.class),
-                        row.get("name", String.class),
+                        row.get("name", User.class).getName(),
                         row.get("departmentId", Long.class),
                         row.get("departmentName", String.class)
                 ))
@@ -406,12 +409,12 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
                 "select count(m) from Membership m join m.user u where m.department.id = :departmentId and u.enabled = true"
         );
         if (keyword != null && !keyword.isBlank()) {
-            jpql.append(" and (u.externalId like :keyword or u.name like :keyword)");
+            jpql.append(" and (u.externalId like :keyword or u.nameIndex = :exact)");
         }
         jakarta.persistence.TypedQuery<Long> query = entityManager.createQuery(jpql.toString(), Long.class)
                 .setParameter("departmentId", departmentId);
         if (keyword != null && !keyword.isBlank()) {
-            query.setParameter("keyword", "%" + keyword.strip() + "%");
+            query.setParameter("exact", protection.index(keyword)).setParameter("keyword", "%" + keyword.strip() + "%");
         }
         return query.getSingleResult();
     }
@@ -609,6 +612,6 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
     }
 
     private static UserRow userRow(Tuple row) {
-        return new UserRow(row.get("id", Long.class), row.get("externalId", String.class), row.get("name", String.class));
+        return new UserRow(row.get("id", Long.class), row.get("externalId", String.class), row.get("name", User.class).getName());
     }
 }

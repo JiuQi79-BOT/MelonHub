@@ -47,6 +47,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 @Transactional
 public class RbacDao implements AuthorizationSubjects {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.melonhub.rbac.security.integrity.RecordProtection protection;
+
     public record Page(List<Map<String,Object>> items, long total) {}
     /** visible limits the rows to the operator's applications and departments; records without a department need both unlimited. */
     public record AuditFilter(Long departmentId, Long applicationId, Visibility visible, String actor,
@@ -54,6 +57,7 @@ public class RbacDao implements AuthorizationSubjects {
 
     /** An assignment that still counts. */
     private static final String CURRENT = "(ur.expiresAt is null or ur.expiresAt > current_timestamp)";
+    @org.springframework.beans.factory.annotation.Autowired private com.melonhub.rbac.security.integrity.SignedRows signatures;
     private final EntityManager em;
     public RbacDao(EntityManager em) { this.em = em; }
 
@@ -88,6 +92,10 @@ public class RbacDao implements AuthorizationSubjects {
     private <T> T persisted(T entity) {
         em.persist(entity);
         em.flush();
+        if (entity instanceof User) {
+            signatures.beforeWrite(entity);
+            em.flush();
+        }
         return entity;
     }
     /** Adds a count per id, read with one grouped query, to each row under the given key. */
@@ -231,7 +239,11 @@ public class RbacDao implements AuthorizationSubjects {
     }
 
     // ---- users and memberships ----
-    private static final String USER_COLUMNS = "u.id as id, u.name as name, u.externalId as externalId, u.email as email, u.enabled as enabled, "
+    private String exact(String pattern) {
+        return protection.index(pattern.substring(1, pattern.length() - 1).replace("!%", "%").replace("!_", "_").replace("!!", "!"));
+    }
+
+    private static final String USER_COLUMNS = "u.id as id, u as name, u.externalId as externalId, u.email as email, u.enabled as enabled, "
             + "ad.id as activeDepartmentId, u.contextVersion as contextVersion, u.createdAt as createdAt";
     /** Users with a membership in one of the departments. */
     private static void members(Jpql.Where where, Collection<Long> departments) {
@@ -246,7 +258,7 @@ public class RbacDao implements AuthorizationSubjects {
         if (department != null) where.and("exists (select 1 from Membership m where m.user.id = u.id and m.department.id = ?)", department);
         if (keyword != null && !keyword.isBlank()) {
             String pattern = like(keyword.strip());
-            where.and("(u.name like ? escape '!' or u.externalId like ? escape '!' or u.email like ? escape '!')", pattern, pattern, pattern);
+            where.and("(u.nameIndex = ? or u.externalId like ? escape '!' or u.email like ? escape '!')", exact(pattern), pattern, pattern);
         }
         return Jpql.page(em, "select " + USER_COLUMNS, "from User u left join u.activeDepartment ad", where, "u.id", page, size);
     }
@@ -257,7 +269,7 @@ public class RbacDao implements AuthorizationSubjects {
     }
     public List<Map<String,Object>> departmentUsers(long dept) {
         return rows("""
-                select u.id as id, u.name as name, u.externalId as externalId, u.enabled as enabled
+                select u.id as id, u as name, u.externalId as externalId, u.enabled as enabled
                 from Membership m join m.user u where m.department.id = :dept order by u.id""", "dept", dept);
     }
     public Optional<Map<String,Object>> user(long id) {
@@ -287,18 +299,31 @@ public class RbacDao implements AuthorizationSubjects {
     }
     /** A missing email leaves the stored address intact. The external id is never updated here. */
     public void updateProfile(long id, String name, String email, String position, String telephone) {
-        update("update User u set u.name = :name, u.email = coalesce(:email, u.email), "
-                        + "u.position = coalesce(:position, u.position), u.telephone = coalesce(:telephone, u.telephone) where u.id = :id",
-                "name", name, "email", email, "position", position, "telephone", telephone, "id", id);
+        User u = em.find(User.class, id);
+        u.setName(name);
+        if (email != null) u.setEmail(email);
+        if (position != null) u.setPosition(position);
+        if (telephone != null) u.setTelephone(telephone);
+        em.flush();
     }
     public void updateUser(long id, String name, String external, String email, boolean invalidate) {
-        update("update User u set u.name = :name, u.externalId = :external, u.email = :email, u.contextVersion = u.contextVersion + :step where u.id = :id",
-                "name", name, "external", external, "email", email, "step", invalidate ? 1L : 0L, "id", id);
+        User u = em.find(User.class, id);
+        u.setName(name).setExternalId(external).setEmail(email);
+        if (invalidate) u.setContextVersion(u.getContextVersion() + 1);
+        em.flush();
     }
     public int userStatus(long id, boolean enabled) {
-        return update("update User u set u.enabled = :enabled, u.contextVersion = u.contextVersion + 1 where u.id = :id", "enabled", enabled, "id", id);
+        User u = em.find(User.class, id, LockModeType.PESSIMISTIC_WRITE);
+        if (u == null) return 0;
+        u.setEnabled(enabled).setContextVersion(u.getContextVersion() + 1);
+        em.flush();
+        return 1;
     }
-    public void invalidateUser(long id) { update("update User u set u.contextVersion = u.contextVersion + 1 where u.id = :id", "id", id); }
+    public void invalidateUser(long id) {
+        User u = em.find(User.class, id, LockModeType.PESSIMISTIC_WRITE);
+        if (u != null) u.setContextVersion(u.getContextVersion() + 1);
+        em.flush();
+    }
     /** Memberships, assignments and contexts go with the user (ON DELETE CASCADE); governance history keeps the names. */
     public int deleteUser(long id) { return update("delete from User u where u.id = :id", "id", id); }
     public List<Long> userDepartments(long user) {
@@ -331,9 +356,13 @@ public class RbacDao implements AuthorizationSubjects {
         persisted(new Membership().setId(id).setUser(em.getReference(User.class, user)).setDepartment(em.getReference(Department.class, dept)));
     }
     public void clearInactiveDepartment(long user) {
-        update("""
-                update User u set u.activeDepartment = null
-                where u.id = :user and u.activeDepartment.id not in (select m.department.id from Membership m where m.user.id = :user)""", "user", user);
+        User u = em.find(User.class, user, LockModeType.PESSIMISTIC_WRITE);
+        if (u != null && u.getActiveDepartment() != null && em.createQuery(
+                "select m.department.id from Membership m where m.user.id=:user and m.department.id=:dept", Long.class)
+                .setParameter("user", user).setParameter("dept", u.getActiveDepartment().getId()).getResultList().isEmpty()) {
+            u.setActiveDepartment(null);
+            em.flush();
+        }
     }
     public boolean member(long user, long dept) {
         return count("select count(m) from Membership m where m.user.id = :user and m.department.id = :dept", "user", user, "dept", dept) > 0;
@@ -538,7 +567,7 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
     }
     public List<Map<String,Object>> roleMembers(long role) {
         return rows("""
-                select u.id as id, u.name as name, u.externalId as externalId, u.email as email, u.enabled as enabled
+                select u.id as id, u as name, u.externalId as externalId, u.email as email, u.enabled as enabled
                 from UserRole ur join ur.user u where ur.role.id = :role order by u.id""", "role", role);
     }
     public List<Long> roleMemberIds(long role) {
@@ -566,9 +595,9 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
         var where = new Jpql.Where().and("m.department.id = ?", dept);
         if (keyword != null && !keyword.isBlank()) {
             String pattern = like(keyword.strip());
-            where.and("(u.name like ? escape '!' or u.externalId like ? escape '!' or u.email like ? escape '!')", pattern, pattern, pattern);
+            where.and("(u.nameIndex = ? or u.externalId like ? escape '!' or u.email like ? escape '!')", exact(pattern), pattern, pattern);
         }
-        return Jpql.page(em, "select u.id as id, u.name as name, u.externalId as externalId, u.email as email, u.enabled as enabled",
+        return Jpql.page(em, "select u.id as id, u as name, u.externalId as externalId, u.email as email, u.enabled as enabled",
                 "from Membership m join m.user u", where, "u.id", page, size);
     }
     public List<Map<String,Object>> domainRolePairs(long dept, long app, Collection<Long> users) {
@@ -685,7 +714,7 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
             users.add(t.get(1, Long.class));
         }
         var query = holders("""
-                select u.id as userId, u.name as userName, u.externalId as externalId, ur.departmentId as departmentId, d.name as departmentName,
+                select u.id as userId, u as userName, u.externalId as externalId, ur.departmentId as departmentId, d.name as departmentName,
                        r.id as roleId, r.name as roleName, r.code as roleCode, ur.expiresAt as expiresAt""",
                 dept, visibleDepartments, app, code, " and u.id in :users order by ur.departmentId, u.id, r.id");
         return Jpql.rows(query.setParameter("users", users).getResultList()).stream()
@@ -697,7 +726,7 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
         if (visible.departments() != null) where.in("ur.departmentId", visible.departments());
         if (app != null) where.and("ur.applicationId = ?", app);
         return Jpql.rows(where.bind(em.createQuery("""
-                select u.id as userId, u.name as userName, u.externalId as externalId, r.id as roleId, r.name as roleName, r.code as roleCode,
+                select u.id as userId, u as userName, u.externalId as externalId, r.id as roleId, r.name as roleName, r.code as roleCode,
                        ur.departmentId as departmentId, d.name as departmentName, ur.applicationId as applicationId, a.name as applicationName,
                        ur.expiresAt as expiresAt, ur.grantedBy as grantedBy, ur.grantedAt as grantedAt
                 from UserRole ur join ur.user u join ur.role r join ur.department d join ur.application a""" + where.text + " order by ur.expiresAt", Tuple.class))
@@ -721,9 +750,9 @@ select distinct p.code from RolePermission rp join rp.permission p join rp.role 
 
     // ---- console search and status ----
     public List<Map<String,Object>> searchUsers(String pattern, Collection<Long> visibleDepartments) {
-        var where = new Jpql.Where().and("(u.name like ? escape '!' or u.externalId like ? escape '!' or u.email like ? escape '!')", pattern, pattern, pattern);
+        var where = new Jpql.Where().and("(u.nameIndex = ? or u.externalId like ? escape '!' or u.email like ? escape '!')", exact(pattern), pattern, pattern);
         if (visibleDepartments != null) members(where, visibleDepartments);
-        return Jpql.rows(where.bind(em.createQuery("select u.id as id, u.name as name, u.externalId as externalId, u.enabled as enabled from User u"
+        return Jpql.rows(where.bind(em.createQuery("select u.id as id, u as name, u.externalId as externalId, u.enabled as enabled from User u"
                 + where.text + " order by u.id", Tuple.class)).setMaxResults(5).getResultList());
     }
     public List<Map<String,Object>> searchDepartments(String pattern, Collection<Long> visibleDepartments) {

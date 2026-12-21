@@ -21,9 +21,11 @@ class R02a_UserBulkImportIntegrationTest extends GovernanceIntegrationSupport {
         assertThat(((Number) result.get("updated")).intValue()).isEqualTo(1);
         assertThat(((List<?>) result.get("failed")).size()).isEqualTo(1);
         var imported = db.queryForMap("SELECT name FROM users WHERE external_id=?", external + "-new");
-        assertThat(imported.get("name")).isEqualTo("新员工");
+        assertThat(cipher.decrypt((String) imported.get("name"))).isEqualTo("新员工");
         assertThat(db.queryForObject("SELECT COUNT(*) FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.external_id=?", Long.class, external + "-new"))
                 .isEqualTo(2);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id=?", Long.class, u1)).isEqualTo(2);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired private com.melonhub.rbac.security.integrity.RecordProtection cipher;
 }

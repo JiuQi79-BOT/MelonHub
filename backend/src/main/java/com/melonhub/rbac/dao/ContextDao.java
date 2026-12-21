@@ -75,8 +75,9 @@ public class ContextDao {
                 .setParameter("user", user).setParameter("dept", dept).setParameter("app", app).getResultList();
     }
     public void switchDepartment(long user, long dept, long version) {
-        update("update User u set u.activeDepartment = :dept, u.contextVersion = :version where u.id = :user",
-                "dept", em.getReference(Department.class, dept), "version", version, "user", user);
+        User person = em.find(User.class, user);
+        person.setActiveDepartment(em.getReference(Department.class, dept)).setContextVersion(version);
+        em.flush();
     }
     /** Context roles go with their context (ON DELETE CASCADE). */
     public void clearStaleContexts(long user, long version) {
@@ -98,14 +99,14 @@ public class ContextDao {
     /** Lock-free validation; callers run it inside one transaction so every query reads the same snapshot. */
     public Optional<ContextState> state(String hash) {
         return em.createQuery("""
-                select c.user.id, c.departmentId, c.applicationId, c.contextVersion, c.expiresAt,
+                select u, c.departmentId, c.applicationId, c.contextVersion, c.expiresAt,
                        case when u.enabled = true and a.enabled = true and u.contextVersion = c.contextVersion
                                  and u.activeDepartment.id = c.departmentId
                                  and exists (select 1 from Membership m where m.user.id = u.id and m.department.id = c.departmentId)
                             then true else false end
                 from PermissionContext c join c.user u join c.application a where c.id = :hash""", Tuple.class)
                 .setParameter("hash", hash).getResultStream().findFirst()
-                .map(t -> new ContextState(new ContextRow(t.get(0, Long.class), t.get(1, Long.class), t.get(2, Long.class), t.get(3, Long.class),
+                .map(t -> new ContextState(new ContextRow(t.get(0, User.class).getId(), t.get(1, Long.class), t.get(2, Long.class), t.get(3, Long.class),
                         t.get(4, Instant.class)), Boolean.TRUE.equals(t.get(5))));
     }
     public List<Map<String,Object>> effectiveRoles(long user, String hash, long dept, long app) {

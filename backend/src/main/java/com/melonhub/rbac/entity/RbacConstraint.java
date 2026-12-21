@@ -16,6 +16,7 @@ import org.hibernate.type.SqlTypes;
 
 /** MySQL 中保存的 RBAC2 约束定义，参数使用 JSON 以支持后续类型扩展。 */
 @Entity
+@jakarta.persistence.EntityListeners(com.melonhub.rbac.security.integrity.SignedRows.class)
 @Table(name = "rbac_constraints")
 @lombok.AllArgsConstructor
 @lombok.Getter
@@ -51,4 +52,8 @@ public class RbacConstraint {
     public Map<String, Object> params() { return Map.copyOf(params); }
 
     public boolean enabled() { return enabled; }
+
+    @Column(length = 128) private String signature;
+    public String signature() { return signature; }
+    public void signature(String value) { signature = value; }
 }

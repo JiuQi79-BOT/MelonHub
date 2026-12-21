@@ -20,7 +20,7 @@ class R02_UserAndAuditExportIntegrationTest extends SecurityIntegrationSupport {
         String bearer = "Bearer " + auth.login(new Requests.Login(manager, PASSWORD)).get("token");
         var rows = new java.util.ArrayList<Object[]>();
         for (int i = 0; i < 205; i++) rows.add(new Object[]{"Export", "export-" + suffix + "-" + i, ""});
-        db.batchUpdate("INSERT INTO users(name,external_id,email) VALUES (?,?,?)", rows);
+        rows.forEach(row -> r.user(new Requests.User((String) row[0], (String) row[1], "", List.of()), null, "test"));
         mvc.perform(get("/api/admin/users/export").header("Authorization", bearer).param("keyword", "export-" + suffix))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(205)).andExpect(jsonPath("$.items.length()").value(205));
         r.audit("export-" + suffix, "EXPORT_TEST", "visible", d1, a1, "");

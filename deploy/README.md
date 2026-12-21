@@ -112,3 +112,7 @@ docker service logs --since 2m --timestamps -f melonhub_melonhub-backend
 ## 历史业务库迁移和核对
 
 正式环境已经切换到 MySQL。后续发布跳过历史导入。仅在恢复旧备份时，在隔离 V34–V36 副本上用 `scripts/export-mongodb-to-mysql.py backup.gz --import-missing private.sql --reconcile counts.sql` 生成受限文件。先核对表和主键归属，再通过 MySQL 客户端执行 private.sql（禁止 force，任一错误断开回滚），执行 counts.sql，逐表对比源行数、目标行数、相同行数。再执行一次核实没有新增、旧行未被改写。冲突必须人工复核，尤其是审计锚点与角色 ID。演练完成且有可恢复的备份后才可在停写窗口操作正式库。完成后运行签名回填，销毁临时 SQL，核对健康接口、控制台和课程身份。禁止将明文快照导入已加密的库。
+
+## V37、V38 安全迁移
+
+先停旧写入方并备份 MySQL，在同版本副本用单副本演练。V37 扩容，V38 由 Spring 注入 Flyway 的 Java 迁移分批加密签名。验证前后表计数、用户密文和角色签名，清空本应用旧缓存或切换前缀，再放流。旧程序无法读密文，回滚必须恢复对应备份与密钥。密钥由 configtree 读取，AES 和 HMAC 必须分开，禁止提交实际值。轮换时先配置新版本、新密钥与上一版三项配置，单副本启用 MELONHUB_ROTATE_KEYS，异步任务先验旧签名再轮换。核对全部签名版本和计数后关闭任务并卸载旧 Secret。多副本不可混跑不同当前版本。

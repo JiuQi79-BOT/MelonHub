@@ -375,6 +375,6 @@ public class JpaAuthorizationRepository implements AuthorizationStore {
                 row.getScope(),
                 row.getType(),
                 row.getParams(),
-                row.isEnabled());
+                row.isEnabled(), null);
     }
 }

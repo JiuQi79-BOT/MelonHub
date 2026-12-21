@@ -125,6 +125,9 @@ public class ApiErrors {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String,Object>> unexpected(Exception e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ApiException api && "INTEGRITY_VIOLATION".equals(api.code())) return respond(api);
+        }
         log.error("Unhandled request failure", e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body("INTERNAL_ERROR", "服务内部错误，请联系管理员并提供请求编号"));
     }

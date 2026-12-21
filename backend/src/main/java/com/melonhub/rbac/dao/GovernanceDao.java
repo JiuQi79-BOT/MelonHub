@@ -22,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 @Transactional
 public class GovernanceDao {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.melonhub.rbac.security.integrity.RecordProtection protection;
+
     private final EntityManager em;
     public GovernanceDao(EntityManager em) { this.em = em; }
 
@@ -70,7 +73,7 @@ public class GovernanceDao {
                 + "r.decisionComment = :comment where " + path + " = :id and r.status = 'PENDING'", "comment", comment, "id", id);
     }
     private static final String REQUEST_SELECT = """
-            select r.id as id, u.id as userId, coalesce(u.name, r.userName) as userName, coalesce(u.externalId, r.externalId) as externalId,
+            select r.id as id, u.id as userId, u as userName, r.userName as historicalName, coalesce(u.externalId, r.externalId) as externalId,
                    d.id as departmentId, coalesce(d.name, r.departmentName) as departmentName, a.id as applicationId, a.name as applicationName,
                    ro.id as roleId, coalesce(ro.name, r.roleName) as roleName, coalesce(ro.code, r.roleCode) as roleCode, ro.enabled as roleEnabled,
                    r.reason as reason, r.durationDays as durationDays, r.status as status, r.requestedBy as requestedBy, r.decidedBy as decidedBy,
@@ -88,8 +91,8 @@ public class GovernanceDao {
         if (status != null && !status.isBlank()) where.and("r.status = ?", status.strip());
         if (keyword != null && !keyword.isBlank()) {
             String pattern = Jpql.like(keyword.strip());
-            where.and("(coalesce(u.name, r.userName) like ? escape '!' or coalesce(u.externalId, r.externalId) like ? escape '!' "
-                    + "or coalesce(ro.name, r.roleName) like ? escape '!' or coalesce(ro.code, r.roleCode) like ? escape '!')", pattern, pattern, pattern, pattern);
+            where.and("(u.nameIndex = ? or coalesce(u.externalId, r.externalId) like ? escape '!' "
+                    + "or coalesce(ro.name, r.roleName) like ? escape '!' or coalesce(ro.code, r.roleCode) like ? escape '!')", protection.index(keyword.strip()), pattern, pattern, pattern);
         }
         return Jpql.page(em, REQUEST_SELECT, REQUEST_FROM, where, "r.id desc", page, size);
     }
@@ -173,7 +176,7 @@ public class GovernanceDao {
         var where = new Jpql.Where().and("ur.applicationId = ?", app).and("(ur.expiresAt is null or ur.expiresAt > current_timestamp)");
         if (dept != null) where.and("ur.departmentId = ?", dept);
         var assignments = where.bind(em.createQuery("""
-                select u.id, r.id, ur.departmentId, ur.grantId, u.name, u.externalId, r.code, r.name, d.name
+                select u.id, r.id, ur.departmentId, ur.grantId, u, u.externalId, r.code, r.name, d.name
                 from UserRole ur join ur.user u join ur.role r join ur.department d""" + where.text + " order by ur.departmentId, u.id, r.id", Tuple.class))
                 .getResultList();
         var owner = em.getReference(AccessReview.class, review);
@@ -181,7 +184,7 @@ public class GovernanceDao {
         for (var t : assignments) {
             em.persist(new AccessReviewItem().setReview(owner).setUser(em.getReference(User.class, t.get(0, Long.class)))
                     .setRole(em.getReference(Role.class, t.get(1, Long.class))).setDepartmentId(t.get(2, Long.class)).setGrantId(t.get(3, String.class))
-                    .setUserName(t.get(4, String.class)).setExternalId(t.get(5, String.class)).setRoleCode(t.get(6, String.class))
+                    .setUserName(t.get(4, User.class).getName()).setExternalId(t.get(5, String.class)).setRoleCode(t.get(6, String.class))
                     .setRoleName(t.get(7, String.class)).setDepartmentName(t.get(8, String.class)).setDecision("PENDING").setComment(""));
             if (++count % 500 == 0) em.flush();
         }
@@ -192,7 +195,7 @@ public class GovernanceDao {
         var where = new Jpql.Where().and("i.review.id = ?", review);
         if (decision != null && !decision.isBlank()) where.and("i.decision = ?", decision.strip());
         return Jpql.page(em, """
-                select i.id as id, u.id as userId, coalesce(u.name, i.userName) as userName, coalesce(u.externalId, i.externalId) as externalId,
+                select i.id as id, u.id as userId, u as userName, i.userName as historicalName, coalesce(u.externalId, i.externalId) as externalId,
                        r.id as roleId, coalesce(r.name, i.roleName) as roleName, coalesce(r.code, i.roleCode) as roleCode, i.departmentId as departmentId,
                        coalesce(d.name, i.departmentName) as departmentName, i.decision as decision, i.comment as comment, i.decidedBy as decidedBy,
                        i.decidedAt as decidedAt, i.applied as applied, i.skipped as skipped""",
