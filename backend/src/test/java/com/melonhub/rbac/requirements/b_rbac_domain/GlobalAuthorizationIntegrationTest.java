@@ -35,6 +35,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @TestPropertySource(properties = "melonhub.identity.course-global-enabled=true")
+@org.springframework.context.annotation.Import(GlobalAuthorizationIntegrationTest.Extension.class)
 class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
     private static final String AUTHORIZATION = "/api/admin/authorization";
     @Autowired private IdentityUseCase identity;

@@ -1,6 +1,7 @@
 package com.melonhub.rbac.service.fullpower.application.authorization;
 
-import com.melonhub.rbac.service.port.common.AuthorizationCache;
+import com.melonhub.rbac.service.fullpower.application.cache.FullPowerReads;
+
 import com.melonhub.rbac.service.fullpower.domain.repository.AuthorizationStore;
 import com.melonhub.rbac.service.port.authorization.AuthorizationSubjects;
 import com.melonhub.rbac.dto.ApiCatalogContracts.Change;
@@ -34,11 +35,11 @@ public class ApiCatalog {
     private final AuthorizationSubjects subjects;
     private final AuthorizationUseCase authorization;
     private final AuditWriter rbac;
-    private final AuthorizationCache cache;
+    private final FullPowerReads cache;
     private final AuthorizationEventSink webhooks;
 
     public ApiCatalog(AuthorizationStore dao, AuthorizationSubjects subjects, AuthorizationUseCase authorization, AuditWriter rbac,
-                             AuthorizationCache cache, AuthorizationEventSink webhooks) {
+                             FullPowerReads cache, AuthorizationEventSink webhooks) {
         this.dao = dao;
         this.subjects = subjects;
         this.authorization = authorization;
@@ -48,8 +49,10 @@ public class ApiCatalog {
     }
 
     public List<Operation> operations(long app) {
-        requireApplication(app);
-        return dao.operations(app).stream().map(ApiCatalog::operation).toList();
+        return cache.operations(app, () -> {
+            requireApplication(app);
+            return dao.operations(app).stream().map(ApiCatalog::operation).toList();
+        });
     }
 
     public Operation save(long app, Long id, OperationInput input, String actor) {

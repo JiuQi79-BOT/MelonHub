@@ -1,6 +1,7 @@
 package com.melonhub.rbac.service.ddd.application.authorization;
 
-import com.melonhub.rbac.service.port.common.AuthorizationCache;
+import com.melonhub.rbac.service.ddd.application.cache.DddReads;
+
 import com.melonhub.rbac.service.ddd.domain.repository.AuthorizationStore;
 import com.melonhub.rbac.service.port.authorization.AuthorizationSubjects;
 import com.melonhub.rbac.dto.ApiCatalogContracts.Change;
@@ -37,11 +38,11 @@ public class DddApiCatalogService implements ApiCatalogUseCase {
     private final AuthorizationSubjects subjects;
     private final AuthorizationUseCase authorization;
     private final AuditWriter rbac;
-    private final AuthorizationCache cache;
+    private final DddReads cache;
     private final AuthorizationEventSink webhooks;
 
     public DddApiCatalogService(AuthorizationStore dao, AuthorizationSubjects subjects, AuthorizationUseCase authorization, AuditWriter rbac,
-                             AuthorizationCache cache, AuthorizationEventSink webhooks) {
+                             DddReads cache, AuthorizationEventSink webhooks) {
         this.dao = dao;
         this.subjects = subjects;
         this.authorization = authorization;
@@ -52,8 +53,10 @@ public class DddApiCatalogService implements ApiCatalogUseCase {
 
     @Override
     public List<Operation> operations(long app) {
-        requireApplication(app);
-        return dao.operations(app).stream().map(DddApiCatalogService::operation).toList();
+        return cache.operations(app, () -> {
+            requireApplication(app);
+            return dao.operations(app).stream().map(DddApiCatalogService::operation).toList();
+        });
     }
 
     @Override

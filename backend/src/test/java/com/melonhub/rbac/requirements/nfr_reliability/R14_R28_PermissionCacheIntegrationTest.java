@@ -1,5 +1,8 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
+import com.melonhub.rbac.service.structured.cache.StructuredReads;
+import com.melonhub.rbac.cache.EpochCacheManager;
+
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
@@ -122,9 +125,9 @@ class R14_R28_PermissionCacheIntegrationTest {
         unavailableRedis.afterPropertiesSet();
         try {
             var remoteCache = new PermissionCache(redis, localMetrics, true, cachePrefix);
-            var reader = new StructuredAuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, remoteCache, webhooks, mapper, transactions);
+            var reader = new StructuredAuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, reads(remoteCache), webhooks, transactions);
             var unreachableCache = new PermissionCache(new StringRedisTemplate(unavailableRedis), localMetrics, true, cachePrefix);
-            var fallbackReader = new StructuredAuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, unreachableCache, webhooks, mapper, transactions);
+            var fallbackReader = new StructuredAuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, reads(unreachableCache), webhooks, transactions);
             var root = new PermissionInput(null, "login", "登录", PermissionKind.LOGIN, null, 0, true);
             long p1 = authorization.savePermission(a1, null, root, ACTOR).id();
             long p2 = authorization.savePermission(otherApp, null, root, ACTOR).id();
@@ -296,5 +299,17 @@ class R14_R28_PermissionCacheIntegrationTest {
         long id = ((Number) r.keys(a1).get(0).get("id")).longValue();
         r.revokeKey(a1, id, ACTOR);
         assertThatThrownBy(() -> auth.application(key)).isInstanceOf(ApiException.class);
+    }
+
+    /** 将第二个 Redis 客户端绑定到独立的 Spring Cache 代理，模拟另一实例。 */
+    private StructuredReads reads(PermissionCache backend) {
+        org.springframework.cache.interceptor.CacheInterceptor advice = new org.springframework.cache.interceptor.CacheInterceptor();
+        advice.setCacheManager(new EpochCacheManager(backend, mapper));
+        advice.setCacheOperationSource(new org.springframework.cache.annotation.AnnotationCacheOperationSource());
+        advice.afterPropertiesSet();
+        advice.afterSingletonsInstantiated();
+        org.springframework.aop.framework.ProxyFactory factory = new org.springframework.aop.framework.ProxyFactory(new StructuredReads());
+        factory.addAdvice(advice);
+        return (StructuredReads) factory.getProxy();
     }
 }

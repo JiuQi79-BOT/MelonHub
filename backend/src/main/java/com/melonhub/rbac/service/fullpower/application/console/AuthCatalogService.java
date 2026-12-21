@@ -1,5 +1,8 @@
 package com.melonhub.rbac.service.fullpower.application.console;
 
+import com.melonhub.rbac.service.fullpower.application.cache.FullPowerReads;
+import com.melonhub.rbac.service.port.common.ReadModels.Key;
+
 import com.melonhub.rbac.service.fullpower.application.common.FullPowerBoundary;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.exception.ApiException;
@@ -10,8 +13,6 @@ import com.melonhub.rbac.service.fullpower.domain.model.AdminCredentialAccount;
 import com.melonhub.rbac.service.fullpower.domain.model.AdminHierarchy;
 import com.melonhub.rbac.service.fullpower.domain.repository.AdminAccountRepositoryPort;
 import com.melonhub.rbac.service.fullpower.domain.repository.AdminRoleRepositoryPort;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.CacheGateway;
-import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.CacheLookupStatus;
 import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.CryptoGateway;
 import com.melonhub.rbac.service.fullpower.domain.repository.PlatformGatewayPorts.JsonCodec;
 import com.melonhub.rbac.service.fullpower.domain.value.AdminScope;
@@ -46,15 +47,13 @@ import org.springframework.dao.DataAccessException;
 @org.springframework.stereotype.Component
 @ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "fullpower")
 public class AuthCatalogService {
-    private record KeyMeta(String a, long k) {}
-    private record KeyState(boolean valid, Long exp) {}
 
     private static final Logger log = LoggerFactory.getLogger(AuthCatalogService.class);
 
     private final AdminAccountRepositoryPort accounts;
     private final AdminRoleRepositoryPort roles;
     private final RbacUseCase rbac;
-    private final CacheGateway cache;
+    private final FullPowerReads cache;
     private final CryptoGateway crypto;
     private final JsonCodec json;
     private final String bootstrapUser;
@@ -68,7 +67,7 @@ public class AuthCatalogService {
     private final Set<Long> usedKeys = ConcurrentHashMap.newKeySet();
 
     public AuthCatalogService(AdminAccountRepositoryPort accounts, AdminRoleRepositoryPort roles, RbacUseCase rbac,
-                          CacheGateway cache, CryptoGateway crypto, JsonCodec json,
+                          FullPowerReads cache, CryptoGateway crypto, JsonCodec json,
                           @Value("${melonhub.admin-username}") String bootstrapUser,
                           @Value("${melonhub.admin-password}") String bootstrapPassword,
                           @Value("${melonhub.admin-password-reset:false}") boolean bootstrapReset,
@@ -285,26 +284,14 @@ public class AuthCatalogService {
     public ApplicationCaller application(String key) {
         String hash = crypto.hashTokenOrNull(key);
         if (hash == null) throw ApiException.unauthorized();
-        var lookup = cache.lookupApiKey(hash);
-        if (lookup.status() == CacheLookupStatus.HIT) {
-            KeyMeta meta = json.readOrNull(lookup.meta(), KeyMeta.class);
-            KeyState state = json.readOrNull(lookup.payload(), KeyState.class);
-            if (meta == null || state == null) throw ApiException.unauthorized();
-            if (!state.valid() || state.exp() != null && state.exp() <= Instant.now().getEpochSecond()) {
-                throw ApiException.unauthorized();
-            }
-            return used(Long.parseLong(meta.a()), meta.k());
-        }
-        var row = accounts.findApiKeyByHash(hash).orElseThrow(ApiException::unauthorized);
-        if (lookup.status() == CacheLookupStatus.NONE) {
-            cache.putApiKey(hash, json.write(new KeyMeta(String.valueOf(row.applicationId()), row.keyId())));
-        }
-        if (lookup.status() == CacheLookupStatus.MISS) {
-            Long exp = row.expiresAt() == null ? null : row.expiresAt().getEpochSecond();
-            cache.storePayload(lookup.storeKey(), json.write(new KeyState(row.valid(), exp)), CacheGateway.DEFAULT_TTL_SECONDS);
-        }
-        if (!row.valid()) throw ApiException.unauthorized();
-        return used(row.applicationId(), row.keyId());
+        Key state = cache.key(hash, () -> {
+            return accounts.findApiKeyByHash(hash).map(row ->
+                    new Key(row.applicationId(), row.keyId(), row.valid(), row.expiresAt()))
+                    .orElseThrow(ApiException::unauthorized);
+        });
+        if (!state.valid() || state.expiresAt() != null && !state.expiresAt().isAfter(Instant.now()))
+            throw ApiException.unauthorized();
+        return used(state.applicationId(), state.keyId());
     }
 
     public void flushKeyUsage() {

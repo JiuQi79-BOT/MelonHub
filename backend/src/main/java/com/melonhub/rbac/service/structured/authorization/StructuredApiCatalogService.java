@@ -1,6 +1,7 @@
 package com.melonhub.rbac.service.structured.authorization;
 
-import com.melonhub.rbac.cache.PermissionCache;
+import com.melonhub.rbac.service.structured.cache.StructuredReads;
+
 import com.melonhub.rbac.dao.AuthorizationStore;
 import com.melonhub.rbac.service.port.authorization.AuthorizationSubjects;
 import com.melonhub.rbac.dto.ApiCatalogContracts.Change;
@@ -37,11 +38,11 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
     private final AuthorizationSubjects subjects;
     private final AuthorizationUseCase authorization;
     private final AuditWriter rbac;
-    private final PermissionCache cache;
+    private final StructuredReads cache;
     private final AuthorizationEventSink webhooks;
 
     public StructuredApiCatalogService(AuthorizationStore dao, AuthorizationSubjects subjects, AuthorizationUseCase authorization, AuditWriter rbac,
-                             PermissionCache cache, AuthorizationEventSink webhooks) {
+                             StructuredReads cache, AuthorizationEventSink webhooks) {
         this.dao = dao;
         this.subjects = subjects;
         this.authorization = authorization;
@@ -52,8 +53,10 @@ public class StructuredApiCatalogService implements ApiCatalogUseCase {
 
     @Override
     public List<Operation> operations(long app) {
-        requireApplication(app);
-        return dao.operations(app).stream().map(StructuredApiCatalogService::operation).toList();
+        return cache.operations(app, () -> {
+            requireApplication(app);
+            return dao.operations(app).stream().map(StructuredApiCatalogService::operation).toList();
+        });
     }
 
     @Override

@@ -1,8 +1,8 @@
 package com.melonhub.rbac.service.structured.authorization;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.melonhub.rbac.cache.PermissionCache;
+import com.melonhub.rbac.service.structured.cache.StructuredReads;
+import com.melonhub.rbac.service.port.common.ReadModels.Snapshot;
+
 import com.melonhub.rbac.dao.AuthorizationStore;
 import com.melonhub.rbac.service.port.authorization.AuthorizationSubjects;
 import com.melonhub.rbac.service.port.identity.IdentityDirectoryStore;
@@ -77,16 +77,15 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     private final IdentitySessionStore identities;
     private final AuthorizationSubjects subjects;
     private final AuditWriter rbac;
-    private final PermissionCache cache;
+    private final StructuredReads cache;
     private final AuthorizationEventSink webhooks;
-    private final ObjectMapper json;
     private final TransactionTemplate authorizationSnapshot;
     @org.springframework.beans.factory.annotation.Autowired private ConstraintUseCase rules;
 
     public StructuredAuthorizationService(AuthorizationStore dao, IdentityDirectoryStore directory, IdentitySessionStore identities,
                                 AuthorizationSubjects subjects, AuditWriter rbac,
-                                PermissionCache cache, AuthorizationEventSink webhooks,
-                                ObjectMapper json, PlatformTransactionManager transactions) {
+                                StructuredReads cache, AuthorizationEventSink webhooks,
+                                PlatformTransactionManager transactions) {
         this.dao = dao;
         this.directory = directory;
         this.identities = identities;
@@ -94,7 +93,6 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
         this.rbac = rbac;
         this.cache = cache;
         this.webhooks = webhooks;
-        this.json = json;
         this.authorizationSnapshot = new TransactionTemplate(transactions);
         this.authorizationSnapshot.setReadOnly(true);
         this.authorizationSnapshot.setIsolationLevel(TransactionTemplate.ISOLATION_REPEATABLE_READ);
@@ -107,8 +105,10 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
 
     @Override
     public List<Permission> permissions(long applicationId) {
-        requireApplication(applicationId);
-        return dao.permissions(applicationId).stream().map(StructuredAuthorizationService::permission).toList();
+        return cache.tree(applicationId, () -> {
+            requireApplication(applicationId);
+            return dao.permissions(applicationId).stream().map(StructuredAuthorizationService::permission).toList();
+        });
     }
 
     @Override
@@ -551,39 +551,26 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             return computePermissions(userId, applicationId).permissions();
         }
-        var lookup = cache.globalPermissions(userId, applicationId);
-        if (lookup.status() == PermissionCache.Status.HIT) {
-            try {
-                var stored = json.readValue(lookup.payload(), PermissionSnapshot.class);
-                if (stored != null && stored.permissions() != null && !stored.expired()) return stored.permissions();
-            } catch (JsonProcessingException ignored) { /* 用数据库重建不兼容的缓存项。 */ }
-        }
-        var loaded = authorizationSnapshot.execute(status -> computePermissions(userId, applicationId));
-        if (lookup.storeKey() != null) {
-            long ttl = PermissionCache.ENTRY_TTL_SECONDS;
-            if (loaded.expiresAt() != null) ttl = Math.min(ttl, loaded.expiresAt().getEpochSecond() - Instant.now().getEpochSecond());
-            try {
-                cache.store(lookup.storeKey(), json.writeValueAsString(loaded), ttl);
-            } catch (JsonProcessingException ignored) { /* 数据库结果仍可返回。 */ }
-        }
-        return loaded.permissions();
+        return cache.user(userId, applicationId, () ->
+                authorizationSnapshot.execute(status -> computePermissions(userId, applicationId))).permissions();
     }
 
-    private record PermissionSnapshot(EffectivePermissions permissions, Instant expiresAt) {
-        boolean expired() { return expiresAt != null && !expiresAt.isAfter(Instant.now()); }
-    }
-
-    private PermissionSnapshot computePermissions(long userId, long applicationId) {
+    private Snapshot computePermissions(long userId, long applicationId) {
         var denied = new EffectivePermissions(userId, applicationId, false, List.of(), List.of());
-        if (!dao.applicationEnabled(applicationId)) return new PermissionSnapshot(denied, null);
+        if (!cache.enabled(applicationId, () -> dao.applicationEnabled(applicationId))) return new Snapshot(denied, null);
         var active = dao.activeGrants(userId, Instant.now());
-        if (active.isEmpty()) return new PermissionSnapshot(denied, null);
+        if (active.isEmpty()) return new Snapshot(denied, null);
         Map<Long, GlobalRole> graph = roleGraph();
         Set<Long> roleIds = reachableRoles(active.stream().map(AuthorizationStore.ActiveGrant::roleId).toList(), graph, true);
         Map<Long, ApplicationPermission> tree = permissionTree(applicationId);
         Set<Long> direct = new LinkedHashSet<>();
         Set<Long> inherited = new LinkedHashSet<>();
-        for (long granted : permissionIds(roleIds, graph)) {
+        Set<Long> effective = new LinkedHashSet<>();
+        for (Long roleId : roleIds) {
+            effective.addAll(cache.role(roleId, applicationId, () -> graph.get(roleId).permissionIds().stream()
+                    .filter(tree::containsKey).collect(Collectors.toSet())));
+        }
+        for (long granted : effective) {
             var path = enabledPath(tree, granted);
             if (path.isEmpty()) continue;
             direct.add(granted);
@@ -594,7 +581,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
                 || inherited.stream().anyMatch(id -> tree.get(id).kind() == ApplicationPermission.Kind.LOGIN);
         Instant expiry = active.stream().map(AuthorizationStore.ActiveGrant::expiresAt).filter(Objects::nonNull)
                 .min(Comparator.naturalOrder()).orElse(null);
-        return new PermissionSnapshot(new EffectivePermissions(userId, applicationId, login,
+        return new Snapshot(new EffectivePermissions(userId, applicationId, login,
                 orderedPermissions(tree, direct), orderedPermissions(tree, inherited)), expiry);
     }
 

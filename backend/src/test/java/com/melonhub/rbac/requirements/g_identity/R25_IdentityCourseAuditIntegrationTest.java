@@ -73,7 +73,7 @@ class R25_IdentityCourseAuditIntegrationTest {
         mvc.perform(get("/auth/api-permissions/listAuditLogs").header("Authorization", token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
         mvc.perform(get(AUDIT_PATH).header("Authorization", token).param("pageSize", "1")
-                        .param("actorId", Long.toString(user)).param("actor", "审计测试")
+                        .param("actorId", Long.toString(user)).param("actor", "审计测试教师")
                         .param("target", "课程日志"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.pageSize").value(1)).andExpect(jsonPath("$.total").value(2))

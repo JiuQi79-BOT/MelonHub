@@ -82,7 +82,7 @@ public class PermissionCache implements com.melonhub.rbac.service.port.common.Au
         local ug, ub = gen(p .. 'gen:u:' .. ARGV[2], ARGV[3])
         local ag, ab = gen(p .. 'gen:a:' .. ARGV[4], ARGV[5])
         if ub or ab then return {'MISS', '', ''} end
-        local key = p .. 'global:' .. ARGV[2] .. ':' .. ARGV[4] .. ':' .. epoch .. ':' .. ug .. ':' .. ag
+        local key = p .. (ARGV[6] or 'global') .. ':' .. ARGV[2] .. ':' .. ARGV[4] .. ':' .. epoch .. ':' .. ug .. ':' .. ag
         local value = redis.call('GET', key)
         if value then return {'HIT', '', value} end
         return {'MISS', '', key}
@@ -266,4 +266,15 @@ public class PermissionCache implements com.melonhub.rbac.service.port.common.Au
     }
 
     private static String fresh() { return Long.toHexString(ThreadLocalRandom.current().nextLong()) + Long.toHexString(System.nanoTime()); }
+
+    /** 同一 Lua 脚本在读取时固定代标记，迟到的写回只能写入旧代。 */
+    public Lookup snapshot(String region, String subject, long application) {
+        return lookup(GLOBAL_LOOKUP, region, subject, fresh(), Long.toString(application), fresh(), region);
+    }
+
+    public void advanceEpoch() {
+        if (!enabled) return;
+        try { redis.opsForValue().increment(prefix + "epoch"); }
+        catch (RuntimeException unavailable) { failed(unavailable); }
+    }
 }

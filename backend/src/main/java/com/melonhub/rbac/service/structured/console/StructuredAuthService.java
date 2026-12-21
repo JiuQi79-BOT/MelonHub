@@ -1,12 +1,14 @@
 package com.melonhub.rbac.service.structured.console;
 
+import com.melonhub.rbac.service.structured.cache.StructuredReads;
+import com.melonhub.rbac.service.port.common.ReadModels.Key;
+
 import com.melonhub.rbac.service.structured.admin.StructuredAdminHierarchyProcedures;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.AdminRoleDao;
 import com.melonhub.rbac.dao.AuthDao;
 import com.melonhub.rbac.dto.Requests;
@@ -48,14 +50,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     /** BCrypt only reads the first 72 bytes of a password; longer ones would be silently cut. */
     public static final int PASSWORD_MAX_BYTES = 72;
-    private record KeyMeta(String a, long k) {}
-    private record KeyState(boolean valid, Long exp) {}
 
     private static final Logger log = LoggerFactory.getLogger(StructuredAuthService.class);
     private final AuthDao dao;
     private final AdminRoleDao roles;
     private final RbacUseCase rbac;
-    private final PermissionCache cache;
+    private final StructuredReads cache;
     private final ObjectMapper json;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(12);
     private final String bootstrapUser;
@@ -69,7 +69,7 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     private final String dummyHash;
     private final Set<Long> usedKeys = ConcurrentHashMap.newKeySet();
 
-    public StructuredAuthService(AuthDao dao, AdminRoleDao roles, RbacUseCase rbac, PermissionCache cache, ObjectMapper json,
+    public StructuredAuthService(AuthDao dao, AdminRoleDao roles, RbacUseCase rbac, StructuredReads cache, ObjectMapper json,
                        @Value("${melonhub.admin-username}") String bootstrapUser,
                        @Value("${melonhub.admin-password}") String bootstrapPassword,
                        @Value("${melonhub.admin-password-reset:false}") boolean bootstrapReset,
@@ -241,22 +241,14 @@ public class StructuredAuthService implements AuthUseCase, ApplicationRunner {
     public ApplicationCaller application(String key) {
         String hash = Credentials.hashOrNull(key);
         if (hash == null) throw ApiException.unauthorized();
-        var lookup = cache.applicationKey(hash);
-        if (lookup.status() == PermissionCache.Status.HIT) {
-            KeyMeta meta = read(lookup.meta(), KeyMeta.class);
-            KeyState state = read(lookup.payload(), KeyState.class);
-            if (meta == null || state == null) throw ApiException.unauthorized();
-            if (!state.valid() || state.exp() != null && state.exp() <= Instant.now().getEpochSecond()) throw ApiException.unauthorized();
-            return used(Long.parseLong(meta.a()), meta.k());
-        }
-        var row = dao.applicationKey(hash).orElseThrow(ApiException::unauthorized);
-        if (lookup.status() == PermissionCache.Status.NONE) cache.putApplicationKey(hash, write(new KeyMeta(String.valueOf(row.applicationId()), row.keyId())));
-        if (lookup.status() == PermissionCache.Status.MISS) {
-            Long exp = row.expiresAt() == null ? null : row.expiresAt().getEpochSecond();
-            cache.store(lookup.storeKey(), write(new KeyState(row.valid(), exp)), PermissionCache.ENTRY_TTL_SECONDS);
-        }
-        if (!row.valid()) throw ApiException.unauthorized();
-        return used(row.applicationId(), row.keyId());
+        Key state = cache.key(hash, () -> {
+            return dao.applicationKey(hash).map(row ->
+                    new Key(row.applicationId(), row.keyId(), row.valid(), row.expiresAt()))
+                    .orElseThrow(ApiException::unauthorized);
+        });
+        if (!state.valid() || state.expiresAt() != null && !state.expiresAt().isAfter(Instant.now()))
+            throw ApiException.unauthorized();
+        return used(state.applicationId(), state.keyId());
     }
 
     @Scheduled(initialDelay = 60_000, fixedDelay = 60_000)
