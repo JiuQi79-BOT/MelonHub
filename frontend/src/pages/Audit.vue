@@ -85,6 +85,9 @@ type RuntimeLog = { timestamp: string; level: string; layer: string; className: 
 const runtimeOpen = ref(false), runtimeLoading = ref(false), runtimeAvailable = ref(false), runtimeRows = ref<RuntimeLog[]>([])
 const runtimeFilters = reactive<{ requestId: string; actorId?: number; range?: [string, string] }>({ requestId: '' })
 async function loadRuntimeLogs() {
+  const id = runtimeFilters.requestId.trim()
+  if (id && !/^[A-Za-z0-9._:-]{1,128}$/.test(id)) return message.warning('请求编号格式不正确，最多 128 个字符')
+  if (runtimeFilters.actorId != null && (!Number.isSafeInteger(runtimeFilters.actorId) || runtimeFilters.actorId < 1)) return message.warning('请输入正整数操作人 ID')
   runtimeLoading.value = true
   try {
     const from = runtimeFilters.range?.[0] ? `${runtimeFilters.range[0]}T00:00:00+08:00` : undefined

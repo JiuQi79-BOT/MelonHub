@@ -511,3 +511,7 @@ MySQL 是唯一业务存储。日志单用 MongoDB。保留只读对账，增加
 ### W03 · RBAC2
 
 全局关系按用户和角色的最终集合检查。隔离域规则在 params.kind 指定 DOMAIN。三个策略分别部署基数、互斥和有向共现插件，SPI 支持增加类型而不修改引擎。R35_Rbac2ConstraintUnitTest 和 GlobalAuthorizationIntegrationTest 覆盖两侧关系、整组授予、回收、停用、越界和测试插件。
+
+### W05 · MongoDB 操作与运行日志
+
+独立 melonhub_log 库按上海时区分月。AOP 只记录路由模板、层级、操作标识、时长和结果码，异步写失败不影响业务。按请求编号、操作人和时间范围查询。R37_MongoAuditLogUnitTest 覆盖跨月查询，LayerLoggingAspectUnitTest 注入故障。

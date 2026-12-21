@@ -269,10 +269,17 @@ public class AdminController {
                                                        @RequestParam(required=false) Instant to,
                                                        @RequestParam(defaultValue="1") int page,
                                                        @RequestParam(defaultValue="50") int size) {
+        if (requestId != null && !requestId.matches("[A-Za-z0-9._:-]{1,128}")) throw ApiException.bad("请求编号格式不正确");
+        if (actorId != null && actorId <= 0) throw ApiException.bad("操作人 ID 必须是正整数");
+        Instant upper = to == null ? Instant.now() : to;
+        Instant lower = from == null ? upper.minus(java.time.Duration.ofDays(31)) : from;
+        if (!lower.isBefore(upper) || java.time.Duration.between(lower, upper).compareTo(java.time.Duration.ofDays(93)) > 0)
+            throw ApiException.bad("请选择不超过 93 天的有效时间范围");
+        if (page < 1 || size < 1 || size > 500 || (long) page * size > 10000) throw ApiException.bad("请缩小分页范围");
         AuditLogPort port = runtimeLogs.getIfAvailable();
         if (port == null) return Map.of("available", false, "items", java.util.List.of());
         try {
-            return Map.of("available", true, "items", port.query(new AuditLogQuery(requestId, actorId, from, to, page(page), size(size))));
+            return Map.of("available", true, "items", port.query(new AuditLogQuery(requestId, actorId, lower, upper, page(page), size(size))));
         } catch (RuntimeException failure) {
             log.warn("MongoDB 运行日志查询失败，异常类型={}", failure.getClass().getSimpleName());
             return Map.of("available", false, "items", java.util.List.of());
