@@ -24,11 +24,22 @@ public class V38__ProtectRecords extends BaseJavaMigration {
     public void run(Connection db, boolean initial) throws Exception {
         for (String table : List.of("users", "global_role_grants", "global_roles", "rbac_constraints")) {
             long before = count(db, table);
+            // V41 后的密钥轮换沿用原签名字段顺序，原部门占位恒为 null。
+            String columns = "*";
+            if (!initial && table.equals("users")) {
+                try (Statement metadata = db.createStatement(); ResultSet shape = metadata.executeQuery("SELECT * FROM users WHERE 1=0")) {
+                    for (int i = 1; i <= shape.getMetaData().getColumnCount(); i++) {
+                        if ("security_version".equalsIgnoreCase(shape.getMetaData().getColumnName(i))) {
+                            columns = "*,NULL AS active_department_id,security_version AS context_version";
+                        }
+                    }
+                }
+            }
             long last = -1;
             long seen = 0;
             while (true) {
                 try (PreparedStatement select = db.prepareStatement(
-                        "SELECT * FROM " + table + " WHERE id > ? ORDER BY id LIMIT 250 FOR UPDATE")) {
+                        "SELECT " + columns + " FROM " + table + " WHERE id > ? ORDER BY id LIMIT 250 FOR UPDATE")) {
                     select.setLong(1, last);
                     try (ResultSet rs = select.executeQuery()) {
                         if (!rs.next()) break;

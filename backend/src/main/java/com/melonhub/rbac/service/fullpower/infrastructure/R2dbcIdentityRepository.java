@@ -7,7 +7,6 @@ import io.r2dbc.spi.Row;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.Collectors;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.r2dbc.connection.R2dbcTransactionManager;
 import org.springframework.transaction.reactive.TransactionalOperator;
@@ -22,8 +21,8 @@ public class R2dbcIdentityRepository implements IdentityGateway {
     private final TransactionalOperator tx;
     private final AtomicLong queries = new AtomicLong();
     private static final String USER = """
-            u.id uid,u.external_id,u.name,u.email,u.position,u.telephone,u.enabled user_enabled,u.active_department_id,
-            u.context_version,u.signature user_signature,u.name_index,
+            u.id uid,u.external_id,u.name,u.email,u.position,u.telephone,u.enabled user_enabled,
+            u.security_version,u.signature user_signature,u.name_index,
             CAST(UNIX_TIMESTAMP(u.created_at)*1000000 AS SIGNED) created_micros
             """;
 
@@ -53,7 +52,7 @@ public class R2dbcIdentityRepository implements IdentityGateway {
         boolean enabled = Boolean.TRUE.equals(row.get("user_enabled", Boolean.class));
         security.verify(row.get("user_signature", String.class), "users", uid, name, no,
                 row.get("email", String.class), row.get("position", String.class), security.decrypt(row.get("telephone", String.class)),
-                enabled, row.get("active_department_id", Long.class), row.get("context_version", Long.class),
+                enabled, null, row.get("security_version", Long.class),
                 instant(row, "created_micros"), row.get("name_index", String.class));
         if (!enabled) throw ApiException.unauthorized();
         return new Account(uid, no, name, instant(row, "expiry"));
@@ -84,70 +83,30 @@ public class R2dbcIdentityRepository implements IdentityGateway {
     }
 
     @Override
-    public Mono<View> view(String hash, String primary, String application, String subject, boolean legacy) {
+    public Mono<View> view(String hash, String primary, String application, String subject) {
         return sql("SELECT " + USER + """
                 ,CAST(UNIX_TIMESTAMP(s.expires_at)*1000000 AS SIGNED) expiry FROM identity_sessions s
                 JOIN users u ON u.id=s.user_id WHERE s.token_hash=:hash AND s.audience=:primary
                 AND s.revoked_at IS NULL AND s.expires_at>CURRENT_TIMESTAMP(6)
                 """).bind("hash", hash).bind("primary", primary).map((row, meta) -> account(row)).one()
                 .filter(user -> user.no().equals(subject)).switchIfEmpty(Mono.error(ApiException.unauthorized()))
-                .flatMap(user -> app(application, legacy).flatMap(app -> legacy ? legacy(user, app) : global(user, app)))
+                .flatMap(user -> app(application).flatMap(app -> global(user, app)))
                 .as(tx::transactional);
     }
 
     @Override
     public Mono<Void> requireLogin(long id, String application) {
-        return app(application, false).flatMap(app -> global(new Account(id, "", "", Instant.MAX), app))
+        return app(application).flatMap(app -> global(new Account(id, "", "", Instant.MAX), app))
                 .as(tx::transactional).then();
     }
 
-    private Mono<Long> app(String code, boolean legacy) {
+    private Mono<Long> app(String code) {
         return sql("SELECT id,enabled FROM applications WHERE code=:code").bind("code", code)
                 .map((r,m) -> {
                     if (!Boolean.TRUE.equals(r.get("enabled", Boolean.class))) throw ApiException.forbidden("目标应用已停用");
                     return r.get("id", Long.class);
-                }).one().switchIfEmpty(legacy ? Mono.just(0L) : Mono.error(ApiException.forbidden("未获授权登录目标应用")));
+                }).one().switchIfEmpty(Mono.error(ApiException.forbidden("未获授权登录目标应用")));
     }
-
-    private Mono<View> legacy(Account user, long app) {
-        return sql("""
-                WITH RECURSIVE assigned(id,root,expiry) AS (
-                    SELECT r.id,r.id,CAST(UNIX_TIMESTAMP(u.expires_at)*1000000 AS SIGNED)
-                    FROM user_roles u JOIN roles r ON r.id=u.role_id
-                    WHERE u.user_id=:user AND u.application_id=:app AND r.enabled=1
-                      AND (u.expires_at IS NULL OR u.expires_at>CURRENT_TIMESTAMP(6))
-                    UNION DISTINCT
-                    SELECT i.parent_role_id,a.root,a.expiry FROM role_inheritances i JOIN assigned a ON a.id=i.child_role_id
-                )
-                SELECT r.code role_code,p.code permission_code,a.expiry,a.root,r.id role_id,
-                       u.department_id dept,u.granted_by,u.grant_id,u.signature grant_signature,
-                       CAST(UNIX_TIMESTAMP(u.granted_at)*1000000 AS SIGNED) granted,
-                       rp.permission_id,rp.department_id link_dept,rp.application_id link_app,rp.signature link_signature
-                FROM assigned a JOIN roles r ON r.id=a.id AND r.enabled=1
-                JOIN user_roles u ON u.role_id=a.root AND u.user_id=:user
-                LEFT JOIN role_permissions rp ON rp.role_id=r.id LEFT JOIN permissions p ON p.id=rp.permission_id
-                """).bind("user", user.id()).bind("app", app).map((r,m) -> {
-                    Instant expiry = instant(r, "expiry");
-                    security.verify(r.get("grant_signature", String.class), "domain-grant", user.id(),
-                            r.get("root", Long.class), r.get("dept", Long.class), app, expiry,
-                            r.get("granted_by", String.class), instant(r, "granted"), r.get("grant_id", String.class));
-                    Long permission = r.get("permission_id", Long.class);
-                    if (permission != null) security.verify(r.get("link_signature", String.class), "domain-permission",
-                            r.get("role_id", Long.class), permission, r.get("link_dept", Long.class), r.get("link_app", Long.class));
-                    return new LegacyRole(r.get("role_code", String.class), r.get("permission_code", String.class), expiry);
-                }).all().collectList().map(rows -> {
-                    TreeSet<String> roles = new TreeSet<>(), codes = new TreeSet<>();
-                    Instant expiry = user.expiry();
-                    for (LegacyRole row : rows) {
-                        roles.add(row.role());
-                        if (row.code() != null) codes.add(row.code());
-                        if (row.expiry() != null && row.expiry().isBefore(expiry)) expiry = row.expiry();
-                    }
-                    return new View(user.no(), user.name(), roles.stream().map(r -> r.toLowerCase(Locale.ROOT)).toList(),
-                            List.copyOf(codes), List.copyOf(codes), expiry);
-                });
-    }
-    private record LegacyRole(String role, String code, Instant expiry) {}
 
     private record Grant(long role, Instant expiry) {}
     private record Node(long id, Long parent, String kind, String code, boolean enabled) {}

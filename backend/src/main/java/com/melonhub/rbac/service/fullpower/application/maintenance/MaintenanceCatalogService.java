@@ -1,6 +1,5 @@
 package com.melonhub.rbac.service.fullpower.application.maintenance;
 
-import com.melonhub.rbac.service.fullpower.domain.repository.PermissionContextRepositoryPort;
 import com.melonhub.rbac.service.fullpower.domain.repository.WebhookRepositoryPort;
 import com.melonhub.rbac.service.port.audit.AuditSealUseCase;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
@@ -23,7 +22,6 @@ public class MaintenanceCatalogService {
     private static final int EXPIRE_BATCH = 500;
     private static final int MAX_BATCHES = 200;
 
-    private final PermissionContextRepositoryPort contexts;
     private final AuthUseCase auth;
     private final GovernanceUseCase governance;
     private final WebhookRepositoryPort webhooks;
@@ -31,11 +29,13 @@ public class MaintenanceCatalogService {
     private final int auditDays;
     private final int webhookDays;
 
-    public MaintenanceCatalogService(PermissionContextRepositoryPort contexts, AuthUseCase auth, GovernanceUseCase governance,
-                                 WebhookRepositoryPort webhooks, AuditSealUseCase audit,
-                                 @Value("${melonhub.retention.audit-days:180}") int auditDays,
-                                 @Value("${melonhub.retention.webhook-days:30}") int webhookDays) {
-        this.contexts = contexts;
+    public MaintenanceCatalogService(AuthUseCase auth,
+            GovernanceUseCase governance,
+            WebhookRepositoryPort webhooks,
+            AuditSealUseCase audit,
+            @Value("${melonhub.retention.audit-days:180}") int auditDays,
+            @Value("${melonhub.retention.webhook-days:30}") int webhookDays) {
+
         this.auth = auth;
         this.governance = governance;
         this.webhooks = webhooks;
@@ -55,12 +55,11 @@ public class MaintenanceCatalogService {
 
     public void purgeExpired() {
         try {
-            int droppedContexts = drain(BATCH, () -> contexts.purgeExpired(BATCH));
             int droppedSessions = auth.purgeSessions();
             int droppedDeliveries = webhookDays > 0 ? drain(BATCH, () -> webhooks.purgeDeliveries(webhookDays, BATCH)) : 0;
-            if (droppedContexts + droppedSessions + droppedDeliveries > 0) {
-                log.info("Purged {} contexts, {} sessions, {} webhook deliveries",
-                        droppedContexts, droppedSessions, droppedDeliveries);
+            if (droppedSessions + droppedDeliveries > 0) {
+                log.info("Purged {} sessions, {} webhook deliveries",
+                        droppedSessions, droppedDeliveries);
             }
         } catch (DataAccessException e) {
             log.warn("Expired data cleanup skipped: {}", e.getClass().getSimpleName());

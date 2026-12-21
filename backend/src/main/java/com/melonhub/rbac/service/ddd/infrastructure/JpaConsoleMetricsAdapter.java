@@ -4,7 +4,6 @@ import static com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdap
 import static com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdapter.ts;
 import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.AuditDao;
-import com.melonhub.rbac.dao.GovernanceDao;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dao.WebhookDao;
 import com.melonhub.rbac.service.ddd.domain.repository.ConsoleMetricsPort;
@@ -20,14 +19,17 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "ddd")
 public class JpaConsoleMetricsAdapter implements ConsoleMetricsPort {
     private final RbacDao rbac;
-    private final GovernanceDao governance;
+
     private final WebhookDao webhooks;
     private final AuditDao audit;
     private final PermissionCache cache;
 
-    public JpaConsoleMetricsAdapter(RbacDao rbac, GovernanceDao governance, WebhookDao webhooks, AuditDao audit, PermissionCache cache) {
+    public JpaConsoleMetricsAdapter(RbacDao rbac,
+            WebhookDao webhooks,
+            AuditDao audit,
+            PermissionCache cache) {
         this.rbac = rbac;
-        this.governance = governance;
+
         this.webhooks = webhooks;
         this.audit = audit;
         this.cache = cache;
@@ -48,8 +50,8 @@ public class JpaConsoleMetricsAdapter implements ConsoleMetricsPort {
     @Override public String cacheHealth() { return cache.health(); }
     @Override public boolean databaseHealthy() { return rbac.healthy(); }
     @Override public Map<String, Object> consoleCounts() { return rbac.consoleCounts(); }
-    @Override public long pendingRequestCount(DomainVisibility visibility) { return governance.pendingCount(toVisibility(visibility)); }
-    @Override public long openReviewCount(DomainVisibility visibility) { return governance.openReviewCount(toVisibility(visibility)); }
+    @Override public long pendingRequestCount(DomainVisibility visibility) { return rbac.pendingCount(toVisibility(visibility)); }
+    @Override public long openReviewCount(DomainVisibility visibility) { return rbac.openReviewCount(toVisibility(visibility)); }
     @Override public long webhookBacklog() { return webhooks.backlog(); }
     @Override public long expiringAssignmentCount(Instant deadline) { return rbac.expiringCount(ts(deadline)); }
     @Override public Map<String, Object> auditSealState() { return audit.sealState(); }

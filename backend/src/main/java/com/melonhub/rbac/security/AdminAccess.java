@@ -35,11 +35,6 @@ public final class AdminAccess {
             throw ApiException.forbidden("当前账号未被授权管理所选部门");
         return principal;
     }
-    /** One isolation domain: the department and the application must both be within the operator's scope. */
-    public static AdminPrincipal domain(HttpServletRequest request, Long department, long application) {
-        application(request, application);
-        return department(request, department);
-    }
     /** Operations over every department at once, such as bulk import, need an account that manages all departments. */
     public static AdminPrincipal allDepartments(HttpServletRequest request) {
         AdminPrincipal principal = of(request);

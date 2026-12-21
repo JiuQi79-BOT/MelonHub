@@ -14,13 +14,10 @@ import com.melonhub.rbac.entity.User;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Repository;
@@ -34,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore, CourseAuditStore {
     @org.springframework.beans.factory.annotation.Autowired
     private com.melonhub.rbac.security.integrity.RecordProtection protection;
-
 
     private static final List<String> COURSE_AUDIT_TYPES =
             List.of("score_changed", "group_changed", "milestone_changed", "roster_changed");
@@ -152,74 +148,6 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
                 .getResultStream().findFirst().map(IdentityDao::userRow);
     }
 
-    /**
-     * 读取用户在指定软件中的有效角色编码。
-     *
-     * @param userId 用户主键
-     * @param applicationCode 软件编码
-     * @return 角色编码
-     */
-    public List<String> roles(long userId, String applicationCode) {
-        List<Long> roles = effectiveRoleIds(userId, applicationCode);
-        if (roles.isEmpty()) return List.of();
-        return entityManager.createQuery("select distinct r.code from Role r where r.id in :roles and r.enabled = true order by r.code", String.class)
-                .setParameter("roles", roles).getResultList();
-    }
-
-    /**
-     * 读取用户在指定软件中的有效权限编码。
-     *
-     * @param userId 用户主键
-     * @param applicationCode 软件编码
-     * @return 权限编码
-     */
-    public List<String> permissions(long userId, String applicationCode) {
-        List<Long> roles = effectiveRoleIds(userId, applicationCode);
-        if (roles.isEmpty()) return List.of();
-        return entityManager.createQuery("""
-select p.code, rp from RolePermission rp join rp.permission p join rp.role r
-                where rp.role.id in :roles and r.enabled = true order by p.code""", Tuple.class)
-                .setParameter("roles", roles).getResultList()
-                .stream().map(row -> row.get(0, String.class)).distinct().toList();
-    }
-
-    /** 读取有效查看权限所在的部门，避免把单部门授权用于整个软件。 */
-    public List<Long> permissionDepartments(long userId, String applicationCode, String permission) {
-        List<Long> roles = effectiveRoleIds(userId, applicationCode);
-        if (roles.isEmpty()) return List.of();
-        return entityManager.createQuery("""
-select p.department.id, rp from RolePermission rp join rp.permission p join rp.role r
-                where r.id in :roles and r.enabled = true and p.code = :permission order by p.department.id""", Tuple.class)
-                .setParameter("roles", roles)
-                .setParameter("permission", permission).getResultList()
-                .stream().map(row -> row.get(0, Long.class)).distinct().toList();
-    }
-
-    private List<Long> effectiveRoleIds(long userId, String applicationCode) {
-        List<Tuple> direct = entityManager.createQuery("""
-select ur.role.id, ur.departmentId, ur.application.id, ur from UserRole ur join ur.role r join r.application a
-                where ur.user.id = :user and a.code = :app and a.enabled = true and r.enabled = true
-                and (ur.expiresAt is null or ur.expiresAt > current_timestamp)""", Tuple.class)
-                .setParameter("user", userId).setParameter("app", applicationCode).getResultList();
-        LinkedHashSet<Long> result = new LinkedHashSet<Long>();
-        for (Tuple row : direct) {
-            long root = row.get(0, Long.class), dept = row.get(1, Long.class), app = row.get(2, Long.class);
-            HashMap<Long, List<Long>> parents = new HashMap<Long, List<Long>>();
-            for (Tuple edge : entityManager.createQuery("""
-select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
-                    where ri.childRole.department.id = :dept and ri.childRole.application.id = :app""", Tuple.class)
-                    .setParameter("dept", dept).setParameter("app", app).getResultList())
-                parents.computeIfAbsent(edge.get(0, Long.class), k -> new ArrayList<>()).add(edge.get(1, Long.class));
-            ArrayList<Long> pending = new ArrayList<Long>(); pending.add(root);
-            while (!pending.isEmpty()) {
-                long role = pending.remove(pending.size() - 1);
-                if (!result.add(role)) continue;
-                pending.addAll(parents.getOrDefault(role, List.of()));
-            }
-        }
-        return new ArrayList<>(result);
-    }
-
     /** 在授权部门内查询课程业务事件及操作人的资料。 */
     public CourseAuditStore.AuditPage courseAuditEvents(String applicationCode, List<Long> departments, String actor, Long actorId,
                                         String target, Instant from, Instant to, int page, int pageSize) {
@@ -243,27 +171,6 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
                 """, "from AuditEvent e join e.application a left join User u on u.externalId = e.actor",
                 where, "e.createdAt desc, e.id desc", page, pageSize);
         return new CourseAuditStore.AuditPage(result.items(), result.total());
-    }
-
-    /** 批量读取当前角色，限制在查询者有权查看的部门。 */
-    public Map<Long, List<String>> auditActorRoles(Collection<Long> userIds, String applicationCode, List<Long> departments) {
-        if (userIds.isEmpty()) return Map.of();
-        Map<Long, List<String>> result = new HashMap<>();
-        List<Tuple> rows = entityManager.createQuery("""
-                select distinct ur.user.id as userId, r.code as code, ur as verifiedRelation from UserRole ur join ur.role r join r.application a
-                where ur.user.id in :userIds and a.code = :applicationCode and a.enabled = true and r.enabled = true
-                  and ur.departmentId in :departments and (ur.expiresAt is null or ur.expiresAt > current_timestamp)
-                order by r.code
-                """, Tuple.class)
-                .setParameter("userIds", userIds)
-                .setParameter("applicationCode", applicationCode)
-                .setParameter("departments", departments)
-                .getResultList();
-        for (Tuple row : rows) {
-            result.computeIfAbsent(row.get("userId", Long.class), ignored -> new ArrayList<>())
-                    .add(row.get("code", String.class).toLowerCase(Locale.ROOT));
-        }
-        return result;
     }
 
     /**
@@ -449,13 +356,14 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
     }
 
     /** 在用户写锁内撤销统一身份会话。 */
-    public void revokeUserSessions(long userId) {
-        entityManager.createQuery("update IdentitySession s set s.revokedAt = :now "
+    public int revokeUserSessions(long userId) {
+        int changed = entityManager.createQuery("update IdentitySession s set s.revokedAt = :now "
                         + "where s.user.id = :userId and s.revokedAt is null")
                 .setParameter("now", Instant.now())
                 .setParameter("userId", userId)
                 .executeUpdate();
         entityManager.clear();
+        return changed;
     }
 
     /**

@@ -1,3 +1,4 @@
+-- 仅适用于 V41 之前仍保留历史表的副本。V41 及以后请使用全局授权查询。
 -- 在 V34 或保留新旧授权表的后续版本中，通过批准的只读连接运行。
 -- 结果包含内部用户 ID 和权限配置，只保存在受控位置。
 SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;

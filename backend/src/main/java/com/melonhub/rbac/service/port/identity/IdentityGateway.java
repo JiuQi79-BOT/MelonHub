@@ -11,6 +11,6 @@ public interface IdentityGateway {
                 List<String> operations, Instant expiresAt) {}
     Mono<Credential> credential(String username);
     Mono<Void> create(Credential verified, String hash, String audience, Instant expiry);
-    Mono<View> view(String hash, String primary, String application, String subject, boolean legacy);
+    Mono<View> view(String hash, String primary, String application, String subject);
     Mono<Void> requireLogin(long userId, String application);
 }

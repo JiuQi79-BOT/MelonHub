@@ -87,6 +87,13 @@ class LegacyAuthorizationMigrationTest {
         assertThat(protection.decrypt(encrypted)).isEqualTo("Migration user");
         assertThat(db.queryForObject("SELECT signature FROM users WHERE id=1", String.class)).startsWith("1:");
         assertThat(snapshot(db)).isEqualTo(before);
+        try (java.sql.Connection connection = source.getConnection()) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                    () -> new com.melonhub.rbac.security.integrity.V41__GlobalRolesOnly().apply(connection))
+                    .isInstanceOf(java.sql.SQLException.class).hasMessageContaining("V41");
+        }
+        assertThat(snapshot(db)).isEqualTo(before);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM users WHERE active_department_id IS NULL", Long.class)).isNotNull();
         assertThat(db.queryForObject("SELECT COUNT(*) FROM global_role_grants WHERE user_id=1", Long.class)).isZero();
         if (backup != null) restoreLegacyDatabase(backup, port, before);
     }

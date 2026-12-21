@@ -77,11 +77,6 @@ public class SpringPlatformGatewaysAdapter
     @Override public void touchUser(long userId) { cache.touchUser(userId); }
     @Override public void touchApplication(long applicationId) { cache.touchApplication(applicationId); }
     @Override public void touchKeys(long applicationId) { cache.touchKeys(applicationId); }
-    @Override public void touchDomain(long departmentId, long applicationId) { cache.touchDomain(departmentId, applicationId); }
-    @Override public CacheLookup lookupContext(String hash) { return toLookup(cache.context(hash)); }
-    @Override public void putContextAfterCommit(String hash, String metaJson, long ttlSeconds) { cache.putContextAfterCommit(hash, metaJson, ttlSeconds); }
-    @Override public void putContext(String hash, String metaJson, long ttlSeconds) { cache.putContext(hash, metaJson, ttlSeconds); }
-    @Override public void forgetContextAfterCommit(String hash) { cache.forgetContextAfterCommit(hash); }
     @Override public CacheLookup lookupApiKey(String hash) { return toLookup(cache.applicationKey(hash)); }
     @Override public void putApiKey(String hash, String metaJson) { cache.putApplicationKey(hash, metaJson); }
     @Override public void storePayload(String key, String value, long ttlSeconds) { cache.store(key, value, ttlSeconds); }

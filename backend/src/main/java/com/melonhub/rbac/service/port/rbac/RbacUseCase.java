@@ -27,10 +27,6 @@ public interface RbacUseCase extends AuditWriter {
 
     Map<String, Object> health();
 
-    void domain(long dept, long app);
-
-    void scoped(String table, long id, long dept, long app);
-
     List<Map<String, Object>> departments(Collection<Long> visible);
 
     long department(Requests.Department body, Long id, String actor);
@@ -75,70 +71,22 @@ public interface RbacUseCase extends AuditWriter {
 
     String lockOwnedUser(long id, Collection<Long> scope);
 
-    Map<String, Object> userAccess(long id, Visibility visible);
-
-    int revokeUserContexts(long id, String actor, Collection<Long> scope);
-
-    List<Map<String, Object>> roles(long dept, long app);
-
-    long role(Requests.Role body, Long id, long dept, long app, String actor);
-
-    void roleStatus(long id, long dept, long app, boolean enabled, String actor);
-
-    void deleteRole(long id, long dept, long app, String actor);
-
-    List<Map<String, Object>> permissions(long dept, long app);
-
-    long permission(Requests.Permission body, Long id, long dept, long app, String actor);
-
-    void deletePermission(long id, long dept, long app, String actor);
-
-    void rolePermissions(long role, long dept, long app, List<Long> permissions, String actor);
-
-    void roleParents(long role, long dept, long app, List<Long> parents, String actor);
-
-    List<Map<String, Object>> roleMembers(long role, long dept, long app);
-
-    void roleMembers(long role, long dept, long app, List<Long> users, String actor);
-
-    Map<String, Object> assignments(long user, long dept, long app);
-
-    Map<String, Object> domainAssignments(long dept, long app, String keyword, int page, int size);
-
-    Map<String, Object> addUserRoles(long dept, long app, Requests.BatchUserRoles body, String actor);
-
-    default void userRoles(long user, long dept, long app, List<Long> roles, String actor) {
-        userRoles(user, dept, app, roles, null, null, actor);
-    }
-
-    default void userRoles(long user, long dept, long app, List<Long> roles, Integer expiresInDays, String actor) {
-        userRoles(user, dept, app, roles, expiresInDays, null, actor);
-    }
-
-    void userRoles(long user, long dept, long app, List<Long> roles, Integer expiresInDays,
-                   List<Requests.RoleExpiry> expiries, String actor);
+    int revokeUserSessions(long id, String actor, Collection<Long> scope);
 
     void applicationRateLimit(long id, Integer perSecond, String actor);
-
-    Map<String, Object> copyDomain(Requests.DomainCopy body, String actor);
-
-    Map<String, Object> simulate(Requests.Simulation body);
 
     Map<String, Object> events(Long dept, Long app, Visibility visible, String actor, String action, String keyword,
                                LocalDate from, LocalDate to, int page, int size);
 
-    Map<String, Object> overview(long dept, long app);
-
-    /** domain 的类型化入口，旧客户端沿用原签名。 */
-    record RbacCommand(long dept, long app) {}
-    record RbacResult(boolean value) {}
-
-    default RbacResult execute(RbacCommand command) {
-        domain(command.dept(), command.app());
-        return new RbacResult(true);
-    }
-
     /** 仅供有用户管理权且覆盖该用户全部部门的操作员单条查看。 */
     record Contact(String name, String telephone) {}
     Contact contact(long id, Visibility visible);
+
+    record RbacCommand(String keyword, Long department, Boolean enabled, Collection<Long> visibleDepartments, int page, int size) {}
+    record RbacResult(Map<String, Object> value) {}
+
+    default RbacResult execute(RbacCommand command) {
+        return new RbacResult(users(command.keyword(), command.department(), command.enabled(),
+                command.visibleDepartments(), command.page(), command.size()));
+    }
 }

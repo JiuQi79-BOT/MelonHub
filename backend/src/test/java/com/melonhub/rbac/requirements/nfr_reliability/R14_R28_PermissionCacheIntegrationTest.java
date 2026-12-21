@@ -19,13 +19,10 @@ import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
 import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
-import com.melonhub.rbac.service.port.context.ContextUseCase;
-import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -63,15 +60,12 @@ import org.springframework.beans.factory.annotation.Value;
 class R14_R28_PermissionCacheIntegrationTest {
     private static final String ACTOR = "cache-test";
     @Autowired RbacUseCase r;
-    @Autowired ContextUseCase c;
     @Autowired AuthUseCase auth;
     @Autowired AuthorizationUseCase authorization;
-    @Autowired GovernanceUseCase g;
     @Autowired WebhookUseCase webhooks;
     @Autowired PermissionCache cache;
     @Autowired MeterRegistry metrics;
     @Autowired JdbcTemplate db;
-    @Autowired protected com.melonhub.rbac.security.integrity.RecordProtection domainKeys;
     @Autowired StringRedisTemplate redis;
     @Autowired AuthorizationDao authorizationDao;
     @Autowired IdentityDao identityDao;
@@ -79,7 +73,7 @@ class R14_R28_PermissionCacheIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired PlatformTransactionManager transactions;
     @Value("${melonhub.cache.prefix}") String cachePrefix;
-    long d1, d2, a1, u1, r1, r2;
+    long d1, d2, a1, u1;
     String external, key;
 
     @BeforeEach void fixture() {
@@ -93,24 +87,10 @@ class R14_R28_PermissionCacheIntegrationTest {
         a1 = ((Number) app.get("id")).longValue();
         key = (String) app.get("apiKey");
         u1 = r.user(new Requests.User("Cache User", external, "", List.of(d1, d2)), null, ACTOR);
-        long p1 = r.permission(new Requests.Permission("Read", "item:read", "item", "read"), null, d1, a1, ACTOR);
-        long p2 = r.permission(new Requests.Permission("Write", "item:write", "item", "write"), null, d1, a1, ACTOR);
-        long pOther = r.permission(new Requests.Permission("Read", "item:read", "item", "read"), null, d2, a1, ACTOR);
-        r1 = r.role(new Requests.Role("Reader", "reader", ""), null, d1, a1, ACTOR);
-        r2 = r.role(new Requests.Role("Writer", "writer", ""), null, d1, a1, ACTOR);
-        long rOther = r.role(new Requests.Role("Reader", "reader", ""), null, d2, a1, ACTOR);
-        r.rolePermissions(r1, d1, a1, List.of(p1), ACTOR);
-        r.rolePermissions(r2, d1, a1, List.of(p2), ACTOR);
-        r.rolePermissions(rOther, d2, a1, List.of(pOther), ACTOR);
-        r.userRoles(u1, d1, a1, List.of(r1, r2), ACTOR);
-        r.userRoles(u1, d2, a1, List.of(rOther), ACTOR);
     }
 
     @AfterEach void cleanup() {
         db.update("DELETE FROM users WHERE id=?", u1);
-        db.update("DELETE FROM permission_contexts WHERE application_id=?", a1);
-        db.update("DELETE FROM roles WHERE application_id=?", a1);
-        db.update("DELETE FROM permissions WHERE application_id=?", a1);
         db.update("DELETE FROM applications WHERE id=?", a1);
         db.update("DELETE FROM departments WHERE id IN (?,?)", d1, d2);
         db.update("DELETE FROM audit_events WHERE actor=? OR application_id=?", ACTOR, a1);
@@ -170,22 +150,9 @@ class R14_R28_PermissionCacheIntegrationTest {
         }
     }
 
-    private String issue(long dept) { return (String) c.issue(a1, new Requests.Context(external, dept, null), ACTOR).get("contextToken"); }
-
     private double count(String kind, String result) {
         Counter counter = metrics.find("melonhub.cache.lookups").tags("kind", kind, "result", result).counter();
         return counter == null ? 0 : counter.count();
-    }
-
-    @DisplayName("R28 重复校验命中 Redis 缓存且撤权后立即失效")
-    @Test void repeatedChecksAreServedFromRedisAndRevocationIsImmediate() {
-        String token = issue(d1);
-        double hits = count("context", "hit");
-        for (int i = 0; i < 3; i++) assertThat(c.check(a1, token, List.of("item:write")).get("allowed")).isEqualTo(true);
-        assertThat(count("context", "hit") - hits).isGreaterThanOrEqualTo(2);
-        r.rolePermissions(r2, d1, a1, List.of(), ACTOR);
-        assertThat(c.check(a1, token, List.of("item:write")).get("allowed")).isEqualTo(false);
-        assertThat(c.check(a1, token, List.of("item:read")).get("allowed")).isEqualTo(true);
     }
 
     @DisplayName("R28 修改全局角色使所有受影响应用进入新缓存代")
@@ -222,73 +189,6 @@ class R14_R28_PermissionCacheIntegrationTest {
             db.update("DELETE FROM application_permissions WHERE application_id IN (?,?)", a1, secondApp);
             db.update("DELETE FROM applications WHERE id=?", secondApp);
         }
-    }
-
-    @DisplayName("R28 部门切换与停用用户不受旧缓存影响立即生效")
-    @Test void departmentSwitchAndUserDisableApplyDespiteCachedDecisions() {
-        String token = issue(d1);
-        c.effective(a1, token);
-        c.effective(a1, token);
-        String next = issue(d2);
-        assertThatThrownBy(() -> c.effective(a1, token)).isInstanceOf(ApiException.class);
-        assertThat(c.effective(a1, next).get("permissions")).isEqualTo(List.of("item:read"));
-        double hits = count("context", "hit");
-        c.effective(a1, next);
-        c.effective(a1, next);
-        assertThat(count("context", "hit") - hits).isGreaterThanOrEqualTo(1);
-        r.userStatus(u1, false, ACTOR);
-        assertThatThrownBy(() -> c.effective(a1, next)).isInstanceOf(ApiException.class);
-    }
-
-    @DisplayName("R14/R28 角色分配到期时刻缓存即时失效并广播到期事件")
-    @Test void lapsedAssignmentEndsCachedDecisionsOnTimeAndIsAnnounced() throws Exception {
-        webhooks.create(a1, new Requests.Webhook("expiry", "http://127.0.0.1:1/hook", null, List.of("user.roles.expired"), true), ACTOR);
-        db.update("UPDATE user_roles SET expires_at=TIMESTAMPADD(SECOND,3,CURRENT_TIMESTAMP) WHERE user_id=? AND role_id=?", u1, r2);
-        com.melonhub.rbac.requirements.support.DomainGrantFixture.sign(db, domainKeys, u1, r2);
-        Instant lapse = db.queryForObject("SELECT expires_at FROM user_roles WHERE user_id=? AND role_id=?", Timestamp.class, u1, r2).toInstant();
-        String token = issue(d1);
-        double hits = count("context", "hit");
-        assertThat(c.check(a1, token, List.of("item:write")).get("allowed")).isEqualTo(true);
-        assertThat(c.check(a1, token, List.of("item:write")).get("allowed")).isEqualTo(true);
-        assertThat(count("context", "hit") - hits).isGreaterThanOrEqualTo(1);
-        Thread.sleep(Math.max(0, Duration.between(Instant.now(), lapse).toMillis()) + 300);
-        // Nothing was written, yet the cached decision does not outlive the assignment.
-        assertThat(c.check(a1, token, List.of("item:write")).get("allowed")).isEqualTo(false);
-        assertThat(c.check(a1, token, List.of("item:read")).get("allowed")).isEqualTo(true);
-        assertThat(g.expireAssignments(500)).isGreaterThanOrEqualTo(1);
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM user_roles WHERE user_id=? AND role_id=?", Long.class, u1, r2)).isZero();
-        String payload = db.queryForObject("SELECT d.payload FROM webhook_deliveries d JOIN webhooks w ON w.id=d.webhook_id "
-                + "WHERE w.application_id=? AND d.event_type='user.roles.expired'", String.class, a1);
-        assertThat(payload).contains(external).contains("\"roleIds\":[" + r2 + "]");
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='USER_ROLES_EXPIRED' AND target=?", Long.class, external)).isEqualTo(1);
-        // A second run finds nothing left to announce.
-        g.expireAssignments(500);
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM audit_events WHERE action='USER_ROLES_EXPIRED' AND target=?", Long.class, external)).isEqualTo(1);
-    }
-
-    @DisplayName("R14/R28 已到期的起始角色不再贡献继承权限")
-    @Test void expiredStartingRoleDoesNotKeepInheritedPermissions() throws Exception {
-        r.roleParents(r2, d1, a1, List.of(r1), ACTOR);
-        r.userRoles(u1, d1, a1, List.of(r2), ACTOR);
-        db.update("UPDATE user_roles SET expires_at=TIMESTAMPADD(SECOND,10,CURRENT_TIMESTAMP) WHERE user_id=? AND role_id=?", u1, r2);
-        com.melonhub.rbac.requirements.support.DomainGrantFixture.sign(db, domainKeys, u1, r2);
-        Instant lapse = db.queryForObject("SELECT expires_at FROM user_roles WHERE user_id=? AND role_id=?", Timestamp.class, u1, r2).toInstant();
-        String token = issue(d1);
-
-        assertThat(c.effective(a1, token).get("permissions")).isEqualTo(List.of("item:read", "item:write"));
-        Thread.sleep(Math.max(0, Duration.between(Instant.now(), lapse).toMillis()) + 300);
-        assertThat((List<?>) c.effective(a1, token).get("permissions")).isEmpty();
-    }
-
-    @DisplayName("R28 批量授角失效旧缓存且新上下文包含新增角色")
-    @Test void batchGrantInvalidatesCachedContextAndNewContextIncludesTheRole() {
-        r.userRoles(u1, d1, a1, List.of(), ACTOR);
-        String token = issue(d1);
-        assertThat(c.check(a1, token, List.of("item:write")).get("allowed")).isEqualTo(false);
-        c.effective(a1, token);
-        r.addUserRoles(d1, a1, new Requests.BatchUserRoles(List.of(u1), List.of(r2), null), ACTOR);
-        assertThatThrownBy(() -> c.effective(a1, token)).isInstanceOf(ApiException.class);
-        assertThat(c.check(a1, issue(d1), List.of("item:write")).get("allowed")).isEqualTo(true);
     }
 
     @DisplayName("R3/R4/R28 吊销密钥或停用软件后缓存密钥立即失效")

@@ -86,7 +86,7 @@ public class ApiErrors {
         String message = switch (vendorCode) {
             case 1062 -> "编码或标识已存在，请更换后重试";
             case 1451 -> "存在仍在使用的关联数据，请先解除关联";
-            case 1452 -> "关联的记录不存在或不属于当前隔离域";
+            case 1452 -> "关联的记录不存在或已删除";
             default -> "数据与现有记录冲突";
         };
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body(vendorCode == 1062 ? "DUPLICATE" : "CONFLICT", message));

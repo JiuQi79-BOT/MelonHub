@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 全局角色、授予和审批。 Legacy isolation domains use their existing use cases. */
+/** 全局角色、授予和审批。 */
 @Service
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "fullpower")
 @Transactional(readOnly = true)

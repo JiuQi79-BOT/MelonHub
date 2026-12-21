@@ -11,10 +11,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.dto.Requests;
+import com.melonhub.rbac.dto.AuthorizationContracts.*;
+import java.util.Set;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
-import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -44,17 +45,17 @@ import org.springframework.transaction.annotation.Transactional;
 @ContextConfiguration(initializers = CloudTestDatabaseGuard.class)
 class R19_AdminTreeIntegrationTest {
     private static final String PASSWORD = "Tree-Test-Passw0rd";
-    private static final List<String> DEPARTMENT_FUNCTIONS = List.of("org.view", "domain.view", "domain.configure", "domain.assign",
+    private static final List<String> DEPARTMENT_FUNCTIONS = List.of("org.view", "authorization.view", "authorization.configure", "authorization.assign",
             "governance.view", "request.approve", "review.manage", "audit.view", "user.status");
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired AuthUseCase auth;
     @Autowired RbacUseCase r;
-    @Autowired GovernanceUseCase g;
+    @Autowired com.melonhub.rbac.service.port.authorization.AuthorizationUseCase authorization;
     @Value("${melonhub.admin-username}") String bootstrap;
 
     String s, top, managerRole, departmentRole;
-    long d1, d2, d3, a1, inBoth, inD1, inD2, roleD1, roleD2;
+    long d1, d2, d3, a1, inBoth, inD1, inD2;
 
     @BeforeEach void fixture() throws Exception {
         s = Credentials.token().substring(0, 8).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "x");
@@ -65,8 +66,6 @@ class R19_AdminTreeIntegrationTest {
         inBoth = r.user(new Requests.User("Both " + s, "both-" + s, "", List.of(d1, d2)), null, "test");
         inD1 = r.user(new Requests.User("One " + s, "one-" + s, "", List.of(d1)), null, "test");
         inD2 = r.user(new Requests.User("Two " + s, "two-" + s, "", List.of(d2)), null, "test");
-        roleD1 = r.role(new Requests.Role("Reader", "reader", ""), null, d1, a1, "test");
-        roleD2 = r.role(new Requests.Role("Reader", "reader", ""), null, d2, a1, "test");
         // A super administrator below the bootstrap account sets up the hierarchy through the API.
         auth.createAccount(new Requests.Account("top-" + s, null, AdminPrincipal.SUPER_ADMIN, PASSWORD, true, null), auth.principal(bootstrap));
         top = login("top-" + s);
@@ -141,13 +140,9 @@ class R19_AdminTreeIntegrationTest {
                 .andExpect(jsonPath("$.allDepartments").value(false)).andExpect(jsonPath("$.departmentIds[0]").value(d1));
         as(dep, get("/api/admin/departments"), null).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(d1));
 
-        as(dep, get("/api/admin/roles").param("departmentId", "" + d1).param("applicationId", "" + a1), null).andExpect(status().isOk());
-        as(dep, get("/api/admin/roles").param("departmentId", "" + d2).param("applicationId", "" + a1), null).andExpect(status().isForbidden());
-        as(dep, post("/api/admin/roles").param("departmentId", "" + d2).param("applicationId", "" + a1), Map.of("name", "W", "code", "w"))
-                .andExpect(status().isForbidden());
-        as(dep, post("/api/admin/roles").param("departmentId", "" + d1).param("applicationId", "" + a1), Map.of("name", "W", "code", "w"))
-                .andExpect(status().isOk());
 
+        as(dep, get("/api/admin/authorization/users/" + inD2 + "/roles"), null).andExpect(status().isForbidden());
+        as(dep, get("/api/admin/authorization/governance"), null).andExpect(status().isForbidden());
         // Department staff see their own members and can change the account status within scope.
         as(dep, get("/api/admin/users").param("keyword", s), null).andExpect(jsonPath("$.total").value(2));
         as(dep, get("/api/admin/users").param("departmentId", "" + d2), null).andExpect(status().isForbidden());
@@ -158,18 +153,7 @@ class R19_AdminTreeIntegrationTest {
         as(dep, put("/api/admin/users/" + inBoth), new Requests.User("Both " + s, "both-" + s, "", List.of(d2))).andExpect(status().isForbidden());
         as(dep, patch("/api/admin/users/" + inD2 + "/status"), Map.of("enabled", false)).andExpect(status().isForbidden());
         as(dep, patch("/api/admin/users/" + inD1 + "/status"), Map.of("enabled", false)).andExpect(status().isOk());
-        as(dep, get("/api/admin/users/" + inD2 + "/access"), null).andExpect(status().isForbidden());
 
-        // Approvals follow the department of the request.
-        long own = ((Number) g.submit(a1, new Requests.AccessRequestSubmit("one-" + s, d1, roleD1, "需要", null), "app:" + a1).get("id")).longValue();
-        long other = ((Number) g.submit(a1, new Requests.AccessRequestSubmit("two-" + s, d2, roleD2, "需要", null), "app:" + a1).get("id")).longValue();
-        as(dep, get("/api/admin/access-requests").param("applicationId", "" + a1), null).andExpect(jsonPath("$.total").value(1));
-        as(dep, post("/api/admin/access-requests/" + other + "/approve"), new Requests.RequestApprove(null, "")).andExpect(status().isForbidden());
-        as(dep, post("/api/admin/access-requests/" + own + "/approve"), new Requests.RequestApprove(null, "")).andExpect(status().isOk());
-
-        // Reviews over every department and audit records of other departments stay out of reach.
-        as(dep, post("/api/admin/reviews"), new Requests.ReviewCreate("All", a1, null, 7)).andExpect(status().isForbidden());
-        as(dep, post("/api/admin/reviews"), new Requests.ReviewCreate("Own", a1, d1, 7)).andExpect(status().isOk());
         as(dep, get("/api/admin/audit").param("departmentId", "" + d2), null).andExpect(jsonPath("$.total").value(0));
         as(dep, get("/api/admin/audit").param("departmentId", "" + d1), null).andExpect(jsonPath("$.total").value(org.hamcrest.Matchers.greaterThan(0)));
         as(dep, post("/api/admin/users/import"), new Requests.UserImport(List.of(new Requests.UserImportRow("I", "imp-" + s, "", List.of("t1-" + s)))))
@@ -184,7 +168,7 @@ class R19_AdminTreeIntegrationTest {
         ArrayList<String> withAccounts = new ArrayList<>(DEPARTMENT_FUNCTIONS);
         withAccounts.add("account.manage");
         as(top, put("/api/admin/admin-roles/" + departmentRole), new Requests.AdminRoleUpdate("部门管理员", "", withAccounts)).andExpect(status().isConflict());
-        ArrayList<String> narrower = new ArrayList<>(List.of("org.view", "domain.view", "account.manage"));
+        ArrayList<String> narrower = new ArrayList<>(List.of("org.view", "authorization.view", "account.manage"));
         as(top, put("/api/admin/admin-roles/" + managerRole), new Requests.AdminRoleUpdate("部门经理", "", narrower)).andExpect(status().isConflict());
         ArrayList<String> wider = new ArrayList<>(DEPARTMENT_FUNCTIONS);
         wider.addAll(List.of("account.manage", "application.manage", "system.view"));
@@ -215,6 +199,14 @@ class R19_AdminTreeIntegrationTest {
         as(platform, put("/api/admin/users/" + id), profile).andExpect(status().isOk());
 
         IdentityLogin login = new Requests.IdentityLogin("credential-" + s, initial, List.of("course-project-management"));
+        mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(login))).andExpect(status().isForbidden());
+        long course = ((Number) r.application(new Requests.Application("课程系统", "course-project-management", ""), "test").get("id")).longValue();
+        long permission = authorization.savePermission(course, null, new PermissionInput(null, "login", "登录",
+                PermissionKind.LOGIN, null, 0, true), "test").id();
+        long roleId = authorization.saveRole(null, new RoleInput("course-" + s, "课程", "", true,
+                Set.of(), Set.of(permission)), "test").id();
+        authorization.grant(id, roleId, new GrantInput(null), "test");
         String oldSession = "Bearer " + json(mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(login))).andExpect(status().isOk())).get("accessToken").asText();
         IdentityPassword reset = new Requests.IdentityPassword(replacement);
@@ -259,18 +251,13 @@ class R19_AdminTreeIntegrationTest {
         String departmentToken = login("dept-axis-" + s);
         as(departmentToken, get("/api/auth/me"), null).andExpect(jsonPath("$.allApplications").value(true))
                 .andExpect(jsonPath("$.allDepartments").value(false));
-        as(departmentToken, post("/api/admin/roles").param("departmentId", "" + d1).param("applicationId", "" + anotherApp),
-                new Requests.Role("Other app role", "other-app", "")).andExpect(status().isOk());
-        as(departmentToken, get("/api/admin/roles").param("departmentId", "" + d2).param("applicationId", "" + a1), null)
-                .andExpect(status().isForbidden());
 
+        as(departmentToken, get("/api/admin/authorization/roles"), null).andExpect(status().isForbidden());
         String softwareToken = login("app-axis-" + s);
         as(softwareToken, get("/api/auth/me"), null).andExpect(jsonPath("$.allApplications").value(false))
                 .andExpect(jsonPath("$.allDepartments").value(true));
-        as(softwareToken, post("/api/admin/roles").param("departmentId", "" + d2).param("applicationId", "" + a1),
-                new Requests.Role("Other department role", "other-dept", "")).andExpect(status().isOk());
-        as(softwareToken, get("/api/admin/roles").param("departmentId", "" + d1).param("applicationId", "" + anotherApp), null)
-                .andExpect(status().isForbidden());
+        as(softwareToken, get("/api/admin/authorization/applications/" + a1 + "/permissions"), null).andExpect(status().isOk());
+        as(softwareToken, get("/api/admin/authorization/applications/" + anotherApp + "/permissions"), null).andExpect(status().isForbidden());
     }
 
     @DisplayName("R1/R19 被管理员部门范围引用的部门不可删除")

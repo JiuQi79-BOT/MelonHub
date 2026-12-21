@@ -4,7 +4,6 @@ import com.melonhub.rbac.service.port.console.ConsoleUseCase;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.AuditDao;
-import com.melonhub.rbac.dao.GovernanceDao;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dao.WebhookDao;
@@ -12,7 +11,6 @@ import java.lang.management.ManagementFactory;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,13 +25,16 @@ public class StructuredConsoleService implements ConsoleUseCase {
             List.of("counts", "pendingRequests", "openReviews", "webhookBacklog", "expiringIn7Days", "audit");
 
     private final RbacDao dao;
-    private final GovernanceDao gov;
+
     private final WebhookDao webhooks;
     private final AuditDao audit;
     private final PermissionCache cache;
 
-    public StructuredConsoleService(RbacDao dao, GovernanceDao gov, WebhookDao webhooks, AuditDao audit, PermissionCache cache) {
-        this.dao = dao; this.gov = gov; this.webhooks = webhooks; this.audit = audit; this.cache = cache;
+    public StructuredConsoleService(RbacDao dao,
+            WebhookDao webhooks,
+            AuditDao audit,
+            PermissionCache cache) {
+        this.dao = dao; this.webhooks = webhooks; this.audit = audit; this.cache = cache;
     }
 
     public Map<String,Object> search(String keyword, Visibility visible) {
@@ -74,8 +75,8 @@ public class StructuredConsoleService implements ConsoleUseCase {
         if (database) {
             try {
                 details.put("counts", dao.consoleCounts());
-                details.put("pendingRequests", gov.pendingCount(visible));
-                details.put("openReviews", gov.openReviewCount(visible));
+                details.put("pendingRequests", dao.pendingCount(visible));
+                details.put("openReviews", dao.openReviewCount(visible));
                 details.put("webhookBacklog", webhooks.backlog());
                 details.put("expiringIn7Days", dao.expiringCount(Timestamp.from(Instant.now().plus(7, ChronoUnit.DAYS))));
                 details.put("audit", audit.sealState());

@@ -4,7 +4,6 @@ import com.melonhub.rbac.service.port.audit.AuditSealUseCase;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
 import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
 import com.melonhub.rbac.service.port.maintenance.MaintenanceUseCase;
-import com.melonhub.rbac.dao.ContextDao;
 import com.melonhub.rbac.dao.WebhookDao;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,7 +22,6 @@ public class StructuredMaintenanceService implements MaintenanceUseCase {
     private static final int EXPIRY_BATCH = 500;
     private static final int MAX_BATCHES = 200;
 
-    private final ContextDao contexts;
     private final AuthUseCase auth;
     private final GovernanceUseCase governance;
     private final WebhookDao webhooks;
@@ -31,10 +29,13 @@ public class StructuredMaintenanceService implements MaintenanceUseCase {
     private final int auditDays;
     private final int webhookDays;
 
-    public StructuredMaintenanceService(ContextDao contexts, AuthUseCase auth, GovernanceUseCase governance, WebhookDao webhooks, AuditSealUseCase audit,
-                              @Value("${melonhub.retention.audit-days:180}") int auditDays,
-                              @Value("${melonhub.retention.webhook-days:30}") int webhookDays) {
-        this.contexts = contexts; this.auth = auth; this.governance = governance; this.webhooks = webhooks; this.audit = audit;
+    public StructuredMaintenanceService(AuthUseCase auth,
+            GovernanceUseCase governance,
+            WebhookDao webhooks,
+            AuditSealUseCase audit,
+            @Value("${melonhub.retention.audit-days:180}") int auditDays,
+            @Value("${melonhub.retention.webhook-days:30}") int webhookDays) {
+        this.auth = auth; this.governance = governance; this.webhooks = webhooks; this.audit = audit;
         this.auditDays = auditDays; this.webhookDays = webhookDays;
     }
 
@@ -52,11 +53,10 @@ public class StructuredMaintenanceService implements MaintenanceUseCase {
     @Scheduled(initialDelay = 60_000, fixedDelay = 300_000)
     public void purgeExpired() {
         try {
-            int removedContexts = drain(BATCH, () -> contexts.purgeExpired(BATCH));
             int removedSessions = auth.purgeSessions();
             int removedDeliveries = webhookDays > 0 ? drain(BATCH, () -> webhooks.purge(webhookDays, BATCH)) : 0;
-            if (removedContexts + removedSessions + removedDeliveries > 0)
-                log.info("Purged {} contexts, {} sessions, {} webhook deliveries", removedContexts, removedSessions, removedDeliveries);
+            if (removedSessions + removedDeliveries > 0)
+                log.info("Purged {} sessions, {} webhook deliveries", removedSessions, removedDeliveries);
         } catch (DataAccessException e) {
             log.warn("Expired data cleanup skipped: {}", e.getClass().getSimpleName());
         }

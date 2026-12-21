@@ -1,32 +1,4 @@
 {
-  "GET /api/admin/access-requests" : {
-    "items" : [ {
-      "applicationId" : "integer",
-      "applicationName" : "string",
-      "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-      "decidedAt" : "null",
-      "decidedBy" : "null",
-      "decisionComment" : "string",
-      "departmentId" : "integer",
-      "departmentName" : "string",
-      "durationDays" : "integer",
-      "externalId" : "string",
-      "grantExpiresAt" : "null",
-      "id" : "integer",
-      "reason" : "string",
-      "requestedBy" : "string",
-      "roleCode" : "string",
-      "roleEnabled" : "boolean",
-      "roleId" : "integer",
-      "roleName" : "string",
-      "status" : "string",
-      "userId" : "integer",
-      "userName" : "string"
-    } ],
-    "page" : "integer",
-    "size" : "integer",
-    "total" : "integer"
-  },
   "GET /api/admin/accounts" : [ {
     "activeSessions" : "integer",
     "allApplications" : "boolean",
@@ -60,8 +32,7 @@
     "name" : "string",
     "owner" : "string",
     "permissionCount" : "integer",
-    "rateLimit" : "null",
-    "roleCount" : "integer"
+    "rateLimit" : "null"
   } ],
   "GET /api/admin/applications/{id}/keys" : [ {
     "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
@@ -86,37 +57,6 @@
     "pending" : "integer",
     "url" : "string"
   } ],
-  "GET /api/admin/assignments" : {
-    "items" : [ {
-      "email" : "string",
-      "enabled" : "boolean",
-      "externalId" : "string",
-      "id" : "integer",
-      "name" : "string",
-      "roleExpiries" : {
-        "<number>" : "absent|datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd"
-      },
-      "roleIds" : [ "integer" ]
-    } ],
-    "page" : "integer",
-    "size" : "integer",
-    "total" : "integer"
-  },
-  "GET /api/admin/assignments/expiring" : [ {
-    "applicationId" : "integer",
-    "applicationName" : "string",
-    "departmentId" : "integer",
-    "departmentName" : "string",
-    "expiresAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "externalId" : "string",
-    "grantedAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "grantedBy" : "string",
-    "roleCode" : "string",
-    "roleId" : "integer",
-    "roleName" : "string",
-    "userId" : "integer",
-    "userName" : "string"
-  } ],
   "GET /api/admin/audit" : {
     "items" : [ {
       "action" : "string",
@@ -124,8 +64,8 @@
       "applicationId" : "integer",
       "applicationName" : "string",
       "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-      "departmentId" : "integer|null",
-      "departmentName" : "null|string",
+      "departmentId" : "null",
+      "departmentName" : "null",
       "detail" : "string",
       "id" : "integer",
       "sourceIp" : "string",
@@ -142,8 +82,8 @@
       "applicationId" : "integer",
       "applicationName" : "string",
       "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-      "departmentId" : "integer|null",
-      "departmentName" : "null|string",
+      "departmentId" : "null",
+      "departmentName" : "null",
       "detail" : "string",
       "id" : "integer",
       "sourceIp" : "string",
@@ -153,158 +93,30 @@
     "size" : "integer",
     "total" : "integer"
   },
+  "GET /api/admin/authorization/applications/{app}/permissions" : [ ],
+  "GET /api/admin/authorization/constraints" : [ ],
+  "GET /api/admin/authorization/roles" : [ {
+    "code" : "string",
+    "description" : "string",
+    "enabled" : "boolean",
+    "id" : "integer",
+    "name" : "string",
+    "parentIds" : [ ],
+    "permissionIds" : [ "integer" ]
+  } ],
+  "GET /api/admin/authorization/users/{user}/applications/{app}/permissions" : {
+    "applicationId" : "integer",
+    "direct" : [ ],
+    "inherited" : [ ],
+    "loginAllowed" : "boolean",
+    "userId" : "integer"
+  },
+  "GET /api/admin/authorization/users/{user}/roles" : [ ],
   "GET /api/admin/departments" : [ {
     "code" : "string",
     "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
     "id" : "integer",
     "memberCount" : "integer",
-    "name" : "string",
-    "roleCount" : "integer"
-  } ],
-  "GET /api/admin/manifest" : {
-    "application" : {
-      "code" : "string",
-      "name" : "string"
-    },
-    "departments" : [ {
-      "code" : "string",
-      "name" : "string",
-      "permissions" : [ {
-        "action" : "string",
-        "code" : "string",
-        "name" : "string",
-        "resource" : "string"
-      } ],
-      "roles" : [ {
-        "code" : "string",
-        "description" : "string",
-        "enabled" : "boolean",
-        "name" : "string",
-        "permissions" : [ "string" ]
-      } ]
-    } ],
-    "exportedAt" : "instant:utc",
-    "version" : "integer"
-  },
-  "GET /api/admin/overview" : {
-    "activeContexts" : "integer",
-    "activeKeys" : "integer",
-    "applications" : "integer",
-    "auditLast24h" : "integer",
-    "departmentMembers" : "integer",
-    "departments" : "integer",
-    "enabledApplications" : "integer",
-    "enabledUsers" : "integer",
-    "members" : "integer",
-    "permissions" : "integer",
-    "roles" : "integer",
-    "users" : "integer"
-  },
-  "GET /api/admin/permissions" : [ {
-    "action" : "string",
-    "code" : "string",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "id" : "integer",
-    "name" : "string",
-    "resource" : "string",
-    "roleCount" : "integer"
-  } ],
-  "GET /api/admin/permissions/who" : {
-    "applicationId" : "integer",
-    "code" : "string",
-    "holders" : [ {
-      "departmentId" : "integer",
-      "departmentName" : "string",
-      "externalId" : "string",
-      "roles" : [ {
-        "code" : "string",
-        "expiresAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd|null",
-        "id" : "integer",
-        "name" : "string"
-      } ],
-      "userId" : "integer",
-      "userName" : "string"
-    } ],
-    "total" : "integer",
-    "truncated" : "boolean"
-  },
-  "GET /api/admin/reviews" : [ {
-    "applicationId" : "integer",
-    "applicationName" : "string",
-    "closedAt" : "null",
-    "closedBy" : "null",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "createdBy" : "string",
-    "departmentId" : "integer",
-    "departmentName" : "string",
-    "dueAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "id" : "integer",
-    "items" : "integer",
-    "kept" : "integer",
-    "name" : "string",
-    "pending" : "integer",
-    "revoked" : "integer",
-    "skipped" : "integer",
-    "status" : "string"
-  } ],
-  "GET /api/admin/reviews/{id}" : {
-    "applicationId" : "integer",
-    "applicationName" : "string",
-    "closedAt" : "null",
-    "closedBy" : "null",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "createdBy" : "string",
-    "departmentId" : "integer",
-    "departmentName" : "string",
-    "dueAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "id" : "integer",
-    "items" : "integer",
-    "kept" : "integer",
-    "name" : "string",
-    "pending" : "integer",
-    "revoked" : "integer",
-    "skipped" : "integer",
-    "status" : "string",
-    "summary" : "string"
-  },
-  "GET /api/admin/reviews/{id}/items" : {
-    "items" : [ {
-      "applied" : "boolean",
-      "comment" : "string",
-      "decidedAt" : "null",
-      "decidedBy" : "null",
-      "decision" : "string",
-      "departmentId" : "integer",
-      "departmentName" : "string",
-      "externalId" : "string",
-      "id" : "integer",
-      "roleCode" : "string",
-      "roleId" : "integer",
-      "roleName" : "string",
-      "skipped" : "boolean",
-      "userId" : "integer",
-      "userName" : "string"
-    } ],
-    "page" : "integer",
-    "size" : "integer",
-    "total" : "integer"
-  },
-  "GET /api/admin/roles" : [ {
-    "code" : "string",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "description" : "string",
-    "enabled" : "boolean",
-    "id" : "integer",
-    "memberCount" : "integer",
-    "name" : "string",
-    "parentRoleIds" : [ "integer" ],
-    "permissionIds" : [ "integer" ]
-  } ],
-  "GET /api/admin/roles/{id}/members" : [ {
-    "email" : "string",
-    "enabled" : "boolean",
-    "externalId" : "string",
-    "id" : "integer",
     "name" : "string"
   } ],
   "GET /api/admin/search" : {
@@ -319,15 +131,7 @@
       "id" : "integer",
       "name" : "string"
     } ],
-    "roles" : [ {
-      "applicationId" : "integer",
-      "applicationName" : "string",
-      "code" : "string",
-      "departmentId" : "integer",
-      "departmentName" : "string",
-      "id" : "integer",
-      "name" : "string"
-    } ],
+    "roles" : [ ],
     "users" : [ {
       "enabled" : "boolean",
       "externalId" : "string",
@@ -348,7 +152,7 @@
     },
     "cache" : "string",
     "counts" : {
-      "activeContexts" : "integer",
+      "activeSessions" : "integer",
       "applications" : "integer",
       "assignments" : "integer",
       "departments" : "integer",
@@ -370,8 +174,6 @@
   },
   "GET /api/admin/users" : {
     "items" : [ {
-      "activeDepartmentId" : "null",
-      "contextVersion" : "integer",
       "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
       "departmentIds" : [ "integer" ],
       "email" : "string",
@@ -386,8 +188,6 @@
   },
   "GET /api/admin/users/export" : {
     "items" : [ {
-      "activeDepartmentId" : "null",
-      "contextVersion" : "integer",
       "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
       "departmentIds" : [ "integer" ],
       "email" : "string",
@@ -400,55 +200,8 @@
     "size" : "integer",
     "total" : "integer"
   },
-  "GET /api/admin/users/{id}/access" : {
-    "contexts" : [ ],
-    "domains" : [ {
-      "applicationEnabled" : "boolean",
-      "applicationId" : "integer",
-      "applicationName" : "string",
-      "departmentId" : "integer",
-      "departmentName" : "string",
-      "permissions" : [ "string" ],
-      "roles" : [ {
-        "code" : "string",
-        "enabled" : "boolean",
-        "expiresAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-        "grantedBy" : "string",
-        "id" : "integer",
-        "name" : "string"
-      } ]
-    } ],
-    "user" : {
-      "activeDepartmentId" : "null",
-      "contextVersion" : "integer",
-      "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-      "departmentIds" : [ "integer" ],
-      "email" : "string",
-      "enabled" : "boolean",
-      "externalId" : "string",
-      "id" : "integer",
-      "name" : "string"
-    }
-  },
-  "GET /api/admin/users/{id}/roles" : {
-    "roleExpiries" : {
-      "<number>" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd"
-    },
-    "roleIds" : [ "integer" ]
-  },
   "GET /api/admin/webhooks/{id}/deliveries" : {
-    "items" : [ {
-      "attempts" : "integer",
-      "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-      "deliveredAt" : "null",
-      "eventId" : "string",
-      "eventType" : "string",
-      "id" : "integer",
-      "lastError" : "string",
-      "lastStatus" : "null",
-      "nextAttemptAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-      "status" : "string"
-    } ],
+    "items" : [ ],
     "page" : "integer",
     "size" : "integer",
     "total" : "integer"
@@ -475,69 +228,12 @@
     "status" : "string",
     "storage" : "string"
   },
-  "GET /api/v1/access-requests" : [ {
-    "applicationId" : "integer",
-    "applicationName" : "string",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "decidedAt" : "null",
-    "decidedBy" : "null",
-    "decisionComment" : "string",
-    "departmentId" : "integer",
-    "departmentName" : "string",
-    "durationDays" : "integer",
-    "externalId" : "string",
-    "grantExpiresAt" : "null",
-    "id" : "integer",
-    "reason" : "string",
-    "requestedBy" : "string",
-    "roleCode" : "string",
-    "roleEnabled" : "boolean",
-    "roleId" : "integer",
-    "roleName" : "string",
-    "status" : "string",
-    "userId" : "integer",
-    "userName" : "string"
-  } ],
-  "GET /api/v1/contexts/effective" : {
-    "applicationId" : "integer",
-    "contextVersion" : "integer",
-    "departmentId" : "integer",
-    "expiresAt" : "datetime:dddd-dd-ddTdd:dd:ddZ",
-    "permissions" : [ "string" ],
-    "roles" : [ {
-      "code" : "string",
-      "id" : "integer",
-      "name" : "string"
-    } ],
-    "userId" : "integer"
-  },
   "GET /api/v1/departments" : [ {
     "code" : "string",
     "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
     "id" : "integer",
     "memberCount" : "integer",
-    "name" : "string",
-    "roleCount" : "integer"
-  } ],
-  "GET /api/v1/departments/{dept}/permissions" : [ {
-    "action" : "string",
-    "code" : "string",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "id" : "integer",
-    "name" : "string",
-    "resource" : "string",
-    "roleCount" : "integer"
-  } ],
-  "GET /api/v1/departments/{dept}/roles" : [ {
-    "code" : "string",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "description" : "string",
-    "enabled" : "boolean",
-    "id" : "integer",
-    "memberCount" : "integer",
-    "name" : "string",
-    "parentRoleIds" : [ "integer" ],
-    "permissionIds" : [ "integer" ]
+    "name" : "string"
   } ],
   "GET /api/v1/departments/{dept}/users" : [ {
     "enabled" : "boolean",
@@ -545,48 +241,6 @@
     "id" : "integer",
     "name" : "string"
   } ],
-  "GET /api/v1/departments/{dept}/users/{id}/roles" : {
-    "roleExpiries" : {
-      "<number>" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd"
-    },
-    "roleIds" : [ "integer" ]
-  },
-  "GET /api/v1/users/access" : {
-    "applicationId" : "integer",
-    "departmentId" : "integer",
-    "permissions" : [ "string" ],
-    "roles" : [ {
-      "code" : "string",
-      "enabled" : "boolean",
-      "expiresAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-      "id" : "integer",
-      "name" : "string"
-    } ],
-    "userId" : "integer"
-  },
-  "POST /api/admin/access-requests/{id}/approve" : {
-    "applicationId" : "integer",
-    "applicationName" : "string",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "decidedAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "decidedBy" : "string",
-    "decisionComment" : "string",
-    "departmentId" : "integer",
-    "departmentName" : "string",
-    "durationDays" : "integer",
-    "externalId" : "string",
-    "grantExpiresAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "id" : "integer",
-    "reason" : "string",
-    "requestedBy" : "string",
-    "roleCode" : "string",
-    "roleEnabled" : "boolean",
-    "roleId" : "integer",
-    "roleName" : "string",
-    "status" : "string",
-    "userId" : "integer",
-    "userName" : "string"
-  },
   "POST /api/admin/applications" : {
     "apiKey" : "string",
     "id" : "integer",
@@ -602,104 +256,6 @@
   "POST /api/admin/applications/{id}/webhooks" : {
     "id" : "integer",
     "secret" : "string"
-  },
-  "POST /api/admin/assignments/batch" : {
-    "changedUsers" : "integer",
-    "grantsAdded" : "integer",
-    "users" : "integer"
-  },
-  "POST /api/admin/domains/copy" : {
-    "permissionsCreated" : "integer",
-    "permissionsSkipped" : "integer",
-    "rolesCreated" : "integer",
-    "rolesSkipped" : "integer"
-  },
-  "POST /api/admin/manifest/import" : {
-    "permissionsCreated" : "integer",
-    "permissionsUpdated" : "integer",
-    "rolesCreated" : "integer",
-    "rolesUpdated" : "integer"
-  },
-  "POST /api/admin/reviews" : {
-    "applicationId" : "integer",
-    "applicationName" : "string",
-    "closedAt" : "null",
-    "closedBy" : "null",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "createdBy" : "string",
-    "departmentId" : "integer",
-    "departmentName" : "string",
-    "dueAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "id" : "integer",
-    "items" : "integer",
-    "kept" : "integer",
-    "name" : "string",
-    "pending" : "integer",
-    "revoked" : "integer",
-    "skipped" : "integer",
-    "status" : "string",
-    "summary" : "string"
-  },
-  "POST /api/admin/reviews/{id}/close" : {
-    "applicationId" : "integer",
-    "applicationName" : "string",
-    "closedAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "closedBy" : "string",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "createdBy" : "string",
-    "departmentId" : "integer",
-    "departmentName" : "string",
-    "dueAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "id" : "integer",
-    "items" : "integer",
-    "kept" : "integer",
-    "name" : "string",
-    "pending" : "integer",
-    "revoked" : "integer",
-    "skipped" : "integer",
-    "status" : "string",
-    "summary" : "string"
-  },
-  "POST /api/admin/simulate" : {
-    "allowed" : "boolean",
-    "applicationEnabled" : "boolean",
-    "decisions" : {
-      "item:delete" : "boolean",
-      "item:read" : "boolean",
-      "item:write" : "boolean"
-    },
-    "eligible" : "boolean",
-    "issues" : [ ],
-    "member" : "boolean",
-    "notices" : [ ],
-    "permissions" : [ {
-      "action" : "string",
-      "code" : "string",
-      "grantedBy" : [ "integer" ],
-      "id" : "integer",
-      "name" : "string",
-      "resource" : "string"
-    } ],
-    "roles" : [ {
-      "active" : "boolean",
-      "code" : "string",
-      "enabled" : "boolean",
-      "expired" : "boolean",
-      "expiresAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-      "id" : "integer",
-      "name" : "string"
-    } ],
-    "switchesDepartment" : "boolean",
-    "user" : {
-      "activeDepartmentId" : "null",
-      "contextVersion" : "integer",
-      "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-      "email" : "string",
-      "enabled" : "boolean",
-      "externalId" : "string",
-      "id" : "integer",
-      "name" : "string"
-    }
   },
   "POST /api/admin/users/import" : {
     "created" : "integer",
@@ -718,8 +274,8 @@
     "displayName" : "string",
     "expiresIn" : "integer",
     "functions" : [ "string" ],
-    "idleTimeout" : "integer",
     "id" : "integer",
+    "idleTimeout" : "integer",
     "kind" : "string",
     "mfaEnabled" : "boolean",
     "role" : "string",
@@ -728,56 +284,28 @@
     "token" : "string",
     "username" : "string"
   },
-  "POST /api/v1/access-requests" : {
-    "applicationId" : "integer",
-    "applicationName" : "string",
-    "createdAt" : "datetime:dddd-dd-ddTdd:dd:dd.ddd+dd:dd",
-    "decidedAt" : "null",
-    "decidedBy" : "null",
-    "decisionComment" : "string",
-    "departmentId" : "integer",
-    "departmentName" : "string",
-    "durationDays" : "integer",
-    "externalId" : "string",
-    "grantExpiresAt" : "null",
-    "id" : "integer",
-    "reason" : "string",
-    "requestedBy" : "string",
-    "roleCode" : "string",
-    "roleEnabled" : "boolean",
-    "roleId" : "integer",
-    "roleName" : "string",
-    "status" : "string",
-    "userId" : "integer",
-    "userName" : "string"
-  },
-  "POST /api/v1/contexts" : {
-    "applicationId" : "integer",
-    "contextToken" : "string",
-    "contextVersion" : "integer",
-    "departmentId" : "integer",
-    "expiresAt" : "datetime:dddd-dd-ddTdd:dd:ddZ",
-    "permissions" : [ "string" ],
-    "roles" : [ {
-      "code" : "string",
-      "id" : "integer",
-      "name" : "string"
-    } ],
-    "userId" : "integer"
-  },
-  "POST /api/v1/contexts/check" : {
-    "allowed" : "boolean",
-    "contextVersion" : "integer",
-    "decisions" : {
-      "item:delete" : "boolean",
-      "item:read" : "boolean"
-    }
-  },
   "identityContracts" : {
-    "POST /auth/login" : { "accessToken" : "string", "tokenType" : "string", "expiresIn" : "integer" },
-    "GET /auth/me" : { "name" : "string", "no" : "string", "permissions" : [ "string" ], "roles" : [ "string" ], "subject" : "string" },
-    "GET /auth/permissions/orders" : { "allowed" : "boolean" },
-    "GET /auth/api-permissions" : { "operationIds" : [ ] },
-    "GET /auth/api-permissions/OA" : { "operationId" : "string", "allowed" : "boolean" }
+    "POST /auth/login" : {
+      "accessToken" : "string",
+      "tokenType" : "string",
+      "expiresIn" : "integer"
+    },
+    "GET /auth/me" : {
+      "name" : "string",
+      "no" : "string",
+      "permissions" : [ "string" ],
+      "roles" : [ "string" ],
+      "subject" : "string"
+    },
+    "GET /auth/permissions/orders" : {
+      "allowed" : "boolean"
+    },
+    "GET /auth/api-permissions" : {
+      "operationIds" : [ ]
+    },
+    "GET /auth/api-permissions/OA" : {
+      "operationId" : "string",
+      "allowed" : "boolean"
+    }
   }
 }

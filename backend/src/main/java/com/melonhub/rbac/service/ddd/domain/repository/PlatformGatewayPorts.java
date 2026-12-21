@@ -26,15 +26,10 @@ public final class PlatformGatewayPorts {
 
         void touchKeys(long applicationId);
 
-        void touchDomain(long departmentId, long applicationId);
 
-        CacheLookup lookupContext(String hash);
 
-        void putContextAfterCommit(String hash, String metaJson, long ttlSeconds);
 
-        void putContext(String hash, String metaJson, long ttlSeconds);
 
-        void forgetContextAfterCommit(String hash);
 
         CacheLookup lookupApiKey(String hash);
 

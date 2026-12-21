@@ -85,21 +85,11 @@ public class R31_ApiContractIntegrationTest {
                 new Requests.Application("Contract App " + s, "ca-" + s, "contract fixture", "owner"), true);
         long a1 = created.get("id").asLong();
         apiKey = created.get("apiKey").asText();
-        String domain = "departmentId=" + d1 + "&applicationId=" + a1;
 
         long u1 = r.user(new Requests.User("Contract User " + s, external, "u1@example.com", List.of(d1, d2)), null, "contract");
         long u2 = r.user(new Requests.User("Contract Second " + s, external2, "", List.of(d1)), null, "contract");
-        long p1 = r.permission(new Requests.Permission("Read", "item:read", "item", "read"), null, d1, a1, "contract");
-        long p2 = r.permission(new Requests.Permission("Write", "item:write", "item", "write"), null, d1, a1, "contract");
-        long r1 = r.role(new Requests.Role("Reader " + s, "reader", "reads items"), null, d1, a1, "contract");
-        long r2 = r.role(new Requests.Role("Writer " + s, "writer", ""), null, d1, a1, "contract");
-        r.rolePermissions(r1, d1, a1, List.of(p1), "contract");
-        r.rolePermissions(r2, d1, a1, List.of(p1, p2), "contract");
-        r.roleParents(r2, d1, a1, List.of(r1), "contract");
         JsonNode hook = record("POST /api/admin/applications/{id}/webhooks", post("/api/admin/applications/" + a1 + "/webhooks"),
                 new Requests.Webhook("Contract hook", "http://127.0.0.1:1/hook", null, List.of("*"), true), true);
-        r.userRoles(u1, d1, a1, List.of(r1, r2), 30, "contract");
-        r.roleMembers(r1, d1, a1, List.of(u1, u2), "contract");
 
         // ---- organisation and applications ----
         record("GET /api/admin/departments", get("/api/admin/departments"), ids(d1, d2));
@@ -108,57 +98,21 @@ public class R31_ApiContractIntegrationTest {
         record("GET /api/admin/applications/{id}/keys", get("/api/admin/applications/" + a1 + "/keys"));
         record("GET /api/admin/users", get("/api/admin/users?keyword=" + s + "&page=1&size=20"));
         record("GET /api/admin/users/export", get("/api/admin/users/export?keyword=" + s));
-        record("GET /api/admin/users/{id}/access", get("/api/admin/users/" + u1 + "/access"));
         record("POST /api/admin/users/import", post("/api/admin/users/import"), new Requests.UserImport(List.of(
                 new Requests.UserImportRow("Imported " + s, "imp-" + s, "", List.of(code1)),
                 new Requests.UserImportRow("Broken " + s, "bad-" + s, "", List.of("no-such-department-" + s)))), true);
 
-        // ---- one isolation domain ----
-        record("GET /api/admin/roles", get("/api/admin/roles?" + domain));
-        record("GET /api/admin/roles/{id}/members", get("/api/admin/roles/" + r1 + "/members?" + domain));
-        record("GET /api/admin/permissions", get("/api/admin/permissions?" + domain));
-        record("GET /api/admin/users/{id}/roles", get("/api/admin/users/" + u1 + "/roles?" + domain));
-        record("GET /api/admin/assignments", get("/api/admin/assignments?" + domain + "&page=1&size=20"));
-        record("POST /api/admin/assignments/batch", post("/api/admin/assignments/batch?" + domain),
-                new Requests.BatchUserRoles(List.of(u2), List.of(r2), 15), true);
-        record("GET /api/admin/overview", get("/api/admin/overview?" + domain));
-        record("POST /api/admin/simulate", post("/api/admin/simulate"),
-                new Requests.Simulation(u1, d1, a1, null, List.of("item:read", "item:write", "item:delete")), true);
-        record("POST /api/admin/domains/copy", post("/api/admin/domains/copy"), new Requests.DomainCopy(a1, d1, d2), true);
-        record("GET /api/admin/manifest", get("/api/admin/manifest?applicationId=" + a1));
-        record("POST /api/admin/manifest/import", post("/api/admin/manifest/import?applicationId=" + a1), new Requests.Manifest(1, List.of(
-                new Requests.ManifestDepartment(code2,
-                        List.of(new Requests.ManifestPermission("item:export", "Export", "item", "export")),
-                        List.of(new Requests.ManifestRole("exporter", "Exporter", "", true, List.of("item:export", "item:read")))))), true);
-        record("GET /api/admin/permissions/who", get("/api/admin/permissions/who?applicationId=" + a1 + "&code=item:read"));
-        record("GET /api/admin/assignments/expiring", get("/api/admin/assignments/expiring?days=60&applicationId=" + a1));
+        String root = "/api/admin/authorization";
+        record("GET /api/admin/authorization/roles", get(root + "/roles"));
+        record("GET /api/admin/authorization/applications/{app}/permissions", get(root + "/applications/" + a1 + "/permissions"));
+        record("GET /api/admin/authorization/users/{user}/roles", get(root + "/users/" + u1 + "/roles"));
+        record("GET /api/admin/authorization/users/{user}/applications/{app}/permissions",
+                get(root + "/users/" + u1 + "/applications/" + a1 + "/permissions"));
+        record("GET /api/admin/authorization/constraints", get(root + "/constraints"));
 
         // ---- business API ----
         record("GET /api/v1/departments", business(get("/api/v1/departments")), ids(d1, d2));
         record("GET /api/v1/departments/{dept}/users", business(get("/api/v1/departments/" + d1 + "/users")));
-        record("GET /api/v1/departments/{dept}/roles", business(get("/api/v1/departments/" + d1 + "/roles")));
-        record("GET /api/v1/departments/{dept}/permissions", business(get("/api/v1/departments/" + d1 + "/permissions")));
-        record("GET /api/v1/departments/{dept}/users/{id}/roles", business(get("/api/v1/departments/" + d1 + "/users/" + u1 + "/roles")));
-        JsonNode context = record("POST /api/v1/contexts", business(post("/api/v1/contexts")), new Requests.Context(external, d1, null), false);
-        String token = context.get("contextToken").asText();
-        record("GET /api/v1/contexts/effective", business(get("/api/v1/contexts/effective")).header("X-Context-Token", token));
-        record("POST /api/v1/contexts/check", business(post("/api/v1/contexts/check")).header("X-Context-Token", token),
-                new Requests.Check(List.of("item:read", "item:delete")), false);
-        JsonNode submitted = record("POST /api/v1/access-requests", business(post("/api/v1/access-requests")),
-                new Requests.AccessRequestSubmit(external2, d1, r1, "contract", 7), false);
-        record("GET /api/v1/access-requests", business(get("/api/v1/access-requests?externalId=" + external2)));
-        record("GET /api/v1/users/access", business(get("/api/v1/users/access?externalId=" + external + "&departmentId=" + d1)));
-
-        // ---- governance ----
-        record("GET /api/admin/access-requests", get("/api/admin/access-requests?applicationId=" + a1));
-        record("POST /api/admin/access-requests/{id}/approve", post("/api/admin/access-requests/" + submitted.get("id").asLong() + "/approve"),
-                new Requests.RequestApprove(30, "approved"), true);
-        JsonNode review = record("POST /api/admin/reviews", post("/api/admin/reviews"), new Requests.ReviewCreate("Contract review", a1, d1, 7), true);
-        long reviewId = review.get("id").asLong();
-        record("GET /api/admin/reviews", get("/api/admin/reviews?applicationId=" + a1));
-        record("GET /api/admin/reviews/{id}", get("/api/admin/reviews/" + reviewId));
-        record("GET /api/admin/reviews/{id}/items", get("/api/admin/reviews/" + reviewId + "/items"));
-        record("POST /api/admin/reviews/{id}/close", post("/api/admin/reviews/" + reviewId + "/close"), null, true);
         record("GET /api/admin/applications/{id}/webhooks", get("/api/admin/applications/" + a1 + "/webhooks"));
         record("GET /api/admin/webhooks/{id}/deliveries", get("/api/admin/webhooks/" + hook.get("id").asLong() + "/deliveries"));
 

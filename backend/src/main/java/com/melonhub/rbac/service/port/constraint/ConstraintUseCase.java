@@ -11,8 +11,5 @@ public interface ConstraintUseCase {
     void delete(long id, String actor);
     ConstraintResult status(Long userId, Long roleId, Long applicationId);
     void validate(ConstraintScope scope, ConstraintContext context);
-    void domainRoles(long user, long department, long application, Collection<Long> add, Collection<Long> remove);
 
-    record ReviewGrant(long user, long department, long role, String grantId) {}
-    void review(long application, List<ReviewGrant> revocations);
 }

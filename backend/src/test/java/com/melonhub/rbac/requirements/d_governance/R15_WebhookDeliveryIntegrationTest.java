@@ -41,7 +41,7 @@ class R15_WebhookDeliveryIntegrationTest extends GovernanceIntegrationSupport {
             String secret = "wh-test-secret-0123456789";
             webhooks.create(a1, new Requests.Webhook("测试钩子", "http://127.0.0.1:" + server.getAddress().getPort() + "/hook",
                     secret, List.of("user.roles.changed"), true), ACTOR);
-            r.userRoles(u1, d1, a1, List.of(r1, r2), ACTOR);
+            webhooks.emitAll("user.roles.changed", Map.of("userId", u1, "externalId", external));
             webhooks.deliverNow();
             assertThat(received.await(5, TimeUnit.SECONDS)).as("webhook delivered").isTrue();
             assertThat(event.get()).isEqualTo("user.roles.changed");
@@ -56,7 +56,7 @@ class R15_WebhookDeliveryIntegrationTest extends GovernanceIntegrationSupport {
         }
         // A dead endpoint stays PENDING with backoff instead of being lost.
         webhooks.create(a1, new Requests.Webhook("不可用钩子", "http://127.0.0.1:1/hook", null, List.of("user.roles.changed"), true), ACTOR);
-        r.userRoles(u1, d1, a1, List.of(r1), ACTOR);
+        webhooks.emitAll("user.roles.changed", Map.of("userId", u1, "externalId", external));
         webhooks.deliverNow();
         Map<String, Object> row = db.queryForMap("SELECT status,attempts,last_error FROM webhook_deliveries ORDER BY id DESC LIMIT 1");
         assertThat(row.get("status")).isEqualTo("PENDING");
@@ -68,7 +68,7 @@ class R15_WebhookDeliveryIntegrationTest extends GovernanceIntegrationSupport {
     @Test void disabledWebhookKeepsItsQueueUntilEnabledAgain() {
         Webhook hook = new Requests.Webhook("停用钩子", "http://127.0.0.1:1/hook", null, List.of("user.roles.changed"), true);
         long id = ((Number) webhooks.create(a1, hook, ACTOR).get("id")).longValue();
-        r.userRoles(u1, d1, a1, List.of(r1, r2), ACTOR);
+        webhooks.emitAll("user.roles.changed", Map.of("userId", u1, "externalId", external));
         webhooks.update(id, new Requests.Webhook(hook.name(), hook.url(), null, hook.events(), false), ACTOR);
         webhooks.deliverNow();
         Map<String, Object> queued = db.queryForMap("SELECT status,attempts FROM webhook_deliveries WHERE webhook_id=?", id);
@@ -83,7 +83,7 @@ class R15_WebhookDeliveryIntegrationTest extends GovernanceIntegrationSupport {
     @Test void staleWebhookReadsCannotClaimOrFinishADelivery() {
         long hook = ((Number) webhooks.create(a1, new Requests.Webhook("认领", "http://127.0.0.1:1/hook", null, List.of("user.roles.changed"), true), ACTOR)
                 .get("id")).longValue();
-        r.userRoles(u1, d1, a1, List.of(r1, r2), ACTOR);
+        webhooks.emitAll("user.roles.changed", Map.of("userId", u1, "externalId", external));
         long delivery = db.queryForObject("SELECT id FROM webhook_deliveries WHERE webhook_id=?", Long.class, hook);
         assertThat(webhookDao.claim(delivery, 1)).as("attempt count differs from the read").isZero();
         db.update("UPDATE webhook_deliveries SET next_attempt_at=TIMESTAMPADD(MINUTE,5,CURRENT_TIMESTAMP) WHERE id=?", delivery);
@@ -99,19 +99,12 @@ class R15_WebhookDeliveryIntegrationTest extends GovernanceIntegrationSupport {
         assertThat(webhookDao.delivered(delivery, 2, 200)).isEqualTo(1);
     }
 
-    @DisplayName("R15 Webhook 列表返回数组契约且权限变更触发通知")
-    @Test void webhookListReturnsArraysAndPermissionMutationsAreAnnounced() {
-        long hook = requestId(webhooks.create(a1, new Requests.Webhook("变更", "http://127.0.0.1:1/hook", null, List.of("*"), true), ACTOR));
-        assertThat(webhooks.webhooks(a1).get(0).get("events")).isEqualTo(List.of("*"));
-        webhooks.update(hook, new Requests.Webhook("变更", "http://127.0.0.1:1/hook", null, List.of("permission.updated", "permission.deleted", "role.enabled", "role.deleted", "user.contexts.revoked"), true), ACTOR);
-        assertThat((List<?>) webhooks.webhooks(a1).get(0).get("events")).hasSize(5);
-        long permission = db.queryForObject("SELECT id FROM permissions WHERE department_id=? AND application_id=? AND code='item:write'", Long.class, d1, a1);
-        r.permission(new Requests.Permission("Write", "item:edit", "item", "edit"), permission, d1, a1, ACTOR);
-        r.deletePermission(permission, d1, a1, ACTOR);
-        r.roleStatus(r2, d1, a1, true, ACTOR);
-        r.deleteRole(r2, d1, a1, ACTOR);
-        r.revokeUserContexts(u1, ACTOR, null);
-        assertThat(db.queryForList("SELECT event_type FROM webhook_deliveries WHERE webhook_id=? ORDER BY id", String.class, hook))
-                .containsExactly("permission.updated", "permission.deleted", "role.enabled", "role.deleted", "user.contexts.revoked");
+
+    @Test void revokingUserSessionsPublishesTheNewEventToMatchingSubscriptions() {
+        long hook = requestId(webhooks.create(a1, new Requests.Webhook("强制下线", "http://127.0.0.1:1/hook",
+                null, List.of("user.sessions.revoked"), true), ACTOR));
+        r.revokeUserSessions(u1, ACTOR, null);
+        assertThat(db.queryForList("SELECT event_type FROM webhook_deliveries WHERE webhook_id=?", String.class, hook))
+                .containsExactly("user.sessions.revoked");
     }
 }

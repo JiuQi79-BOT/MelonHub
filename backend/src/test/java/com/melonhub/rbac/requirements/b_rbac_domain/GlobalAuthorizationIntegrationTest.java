@@ -35,10 +35,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-@TestPropertySource(properties = "melonhub.identity.course-global-enabled=true")
 @org.springframework.context.annotation.Import(GlobalAuthorizationIntegrationTest.Extension.class)
 class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
     private static final String AUTHORIZATION = "/api/admin/authorization";
@@ -162,6 +160,9 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
 
         send(get(effectivePath(a1)), null).andExpect(status().isOk())
                 .andExpect(jsonPath("$.loginAllowed").value(false));
+        assertThat(governance.expireAssignments(50)).isPositive();
+        assertThat(governance.expireAssignments(50)).isZero();
+        send(get(AUTHORIZATION + "/users/" + user + "/roles"), null).andExpect(jsonPath("$").isEmpty());
     }
 
     @Test
@@ -340,7 +341,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         long login = db.queryForObject("SELECT id FROM application_permissions WHERE application_id=? AND code=?",
                 Long.class, console, "console.login");
         long view = db.queryForObject("SELECT id FROM application_permissions WHERE application_id=? AND code=?",
-                Long.class, console, "domain.view");
+                Long.class, console, "authorization.view");
         Map<String, String> loginBody = java.util.Map.of("username", username, "password", PASSWORD);
         send(post("/api/auth/console/login"), loginBody).andExpect(status().isForbidden());
 
@@ -364,7 +365,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
                 .contentType(MediaType.APPLICATION_JSON).content(json(new RoleInput("blocked-" + suffix, "禁止", "", true, Set.of(), Set.of()))))
                 .andExpect(status().isForbidden());
         long configure = db.queryForObject("SELECT id FROM application_permissions WHERE application_id=? AND code=?",
-                Long.class, console, "domain.configure");
+                Long.class, console, "authorization.configure");
         long configureRole = role(Set.of(configure), Set.of());
         send(put(grantPath(configureRole)), Map.of()).andExpect(status().isOk());
         mvc.perform(post(AUTHORIZATION + "/roles").header("Authorization", token)
@@ -473,7 +474,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
     }
 
     @Test
-    void courseDirectoryUsesGlobalPermissionsWithoutFallingBackToLegacyRoles() throws Exception {
+    void courseDirectoryUsesGlobalPermissions() throws Exception {
         String username = "global-org-" + suffix;
         long department = r.department(new Requests.Department("联调组织", "global-org-" + suffix), null, "test");
         user = identity.provisionUser(new Requests.User("目录验收", username, "", List.of(department)), PASSWORD, "test");
@@ -842,7 +843,8 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         String route = AUTHORIZATION + "/constraints";
         for (Map<String, Object> params : List.<Map<String, Object>>of(Map.of(), Map.of("minimum", -1),
                 Map.of("maximum", 2147483648L), Map.of("maximum", "4"), Map.of("minimum", 1.25),
-                Map.of("maximum", 2, "kind", "LOCAL"), Map.of("maximum", 2, "applicationId", 0),
+                Map.of("maximum", 2, "kind", "LOCAL"), Map.of("maximum", 2, "kind", "DOMAIN"),
+                Map.of("maximum", 2, "departmentId", 1), Map.of("maximum", 2, "applicationId", 0),
                 Map.of("maximum", 2, "userId", "3"), Map.of("maximum", 2, "roleId", 1.5))) {
             send(post(route), Map.of("scope","USER_ROLE", "type","CARDINALITY", "params",params, "enabled",true))
                     .andExpect(status().isBadRequest());
@@ -869,7 +871,6 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         long role = role(Set.of(loginOne), Set.of());
         long id = constraint("ROLE_PERMISSION", "CARDINALITY", Map.of("roleId", role, "applicationId", a1, "maximum", 0));
         constraint("ROLE_PERMISSION", "CARDINALITY", Map.of("roleId", 2147483648L, "minimum", 0));
-        constraint("USER_ROLE", "CARDINALITY", Map.of("kind", "DOMAIN", "maximum", 2147483647));
         send(get(route).param("roleId", Long.toString(role)).param("applicationId", Long.toString(a1)), null)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rules.length()").value(1))
                 .andExpect(jsonPath("$.violations[0].constraintId").value(id));
@@ -880,5 +881,193 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         send(put(AUTHORIZATION + "/constraints/" + id + "/enabled"), Map.of("enabled", false)).andExpect(status().isOk());
         send(get(route).param("roleId", Long.toString(role)), null)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.rules").isEmpty());
+    }
+    @Autowired private com.melonhub.rbac.service.port.audit.AuditSealUseCase sealer;
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("R25 POST /auth/audit-logs 按应用隔离幂等键并返回可查询的哈希审计记录")
+    void writesIdempotentCourseAuditWithinItsApplication() throws Exception {
+        String AUDIT_PATH = "/auth/audit-logs";
+        String username = "audit-write-" + suffix;
+        long department = r.department(new Requests.Department("课程写入部门", "audit-write-dept-" + suffix), null, "test");
+        long other = a2;
+        user = identity.provisionUser(new Requests.User("审计写入教师", username, "", List.of(department)), PASSWORD, "test");
+        long course = courseApplication();
+        long login = permission(course, null, "course.login", PermissionKind.LOGIN);
+        long audit = permission(course, login, "AV", PermissionKind.PAGE);
+        long loginRole = role(Set.of(login), Set.of());
+        long auditRole = role(Set.of(audit), Set.of());
+        send(put(grantPath(loginRole)), Map.of()).andExpect(status().isOk());
+        send(put(grantPath(auditRole)), Map.of()).andExpect(status().isOk());
+        String token = courseToken(username);
+        String auditPath = "/auth/audit-logs";
+        String scope = AUTHORIZATION + "/users/" + user + "/applications/" + course + "/audit-scope";
+        String catalogPath = AUTHORIZATION + "/applications/" + course + "/api-catalog";
+        long operation = responseId(send(post(catalogPath),
+                new OperationInput("queryAuditLogs", "查审计", Method.GET, "/audit-logs", true, "AV"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsByteArray());
+        String mapping = catalogPath + "/" + operation + "/permissions";
+        send(put(mapping), new PermissionMapping(Set.of(audit))).andExpect(status().isOk());
+        send(put(scope), Map.of("departmentIds", List.of(department))).andExpect(status().isNoContent());
+        String courseKey = (String) r.createKey(course, new Requests.ApiKey("课程审计调用", null), "test").get("apiKey");
+        String otherKey = (String) r.createKey(other, new Requests.ApiKey("其他应用审计调用", null), "test").get("apiKey");
+        String requestId = java.util.UUID.randomUUID().toString();
+        Map<String, Object> body = Map.of("requestId", requestId, "type", "score_changed", "objectType", "course",
+                "objectId", "cpm-course-42", "target", "课程 42", "departmentId", department, "before", Map.of("score", 70), "after", Map.of("score", 80));
+
+        r.audit(username, "OTHER_APPLICATION_EVENT", "其他应用事件", department, other);
+        Long otherEventId = db.queryForObject("SELECT MAX(id) FROM audit_events WHERE application_id=?", Long.class, other);
+        db.update("UPDATE audit_events SET request_id=? WHERE id=?", requestId, otherEventId);
+
+        MockHttpServletResponse first = mvc.perform(post(AUDIT_PATH).header("Authorization", token).header("X-API-Key", courseKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(body)))
+                .andExpect(status().isCreated()).andReturn().getResponse();
+        long eventId = mapper.readTree(first.getContentAsByteArray()).get("id").asLong();
+        mvc.perform(post(AUDIT_PATH).header("Authorization", token).header("X-API-Key", courseKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(body)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(eventId));
+
+        Map<String, Object> changedBody = Map.of("requestId", requestId, "type", "score_changed", "objectType", "course",
+                "objectId", "cpm-course-42", "target", "课程 42 变更", "before", Map.of("score", 70), "after", Map.of("score", 80));
+        mvc.perform(post(AUDIT_PATH).header("Authorization", token).header("X-API-Key", courseKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(changedBody)))
+                .andExpect(status().isConflict());
+        mvc.perform(post(AUDIT_PATH).header("Authorization", token).header("X-API-Key", otherKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsBytes(body)))
+                .andExpect(status().isForbidden());
+
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM audit_events WHERE application_id=? AND request_id=?", Integer.class,
+                course, requestId)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM audit_events WHERE application_id=? AND request_id=?", Integer.class,
+                other, requestId)).isEqualTo(1);
+        mvc.perform(get(AUDIT_PATH).header("Authorization", token).param("target", "课程 42"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].type").value("score_changed"));
+        sealer.sealNow();
+        Long sequence = db.queryForObject("SELECT seal_seq FROM audit_events WHERE id=?", Long.class, eventId);
+        assertThat(sealer.verify(sequence, 10_000).get("ok")).isEqualTo(true);
+    }
+
+    @Autowired private com.melonhub.rbac.service.port.governance.GovernanceUseCase governance;
+
+    @Test
+    void departmentTransfersAndDepartureKeepGlobalRolesAndLoginAcrossApplications() throws Exception {
+        long d2 = r.department(new Requests.Department("调入部门", "next-" + suffix), null, "test");
+        String username = "transfer-" + suffix;
+        user = identity.provisionUser(new Requests.User("员工", username, "", List.of(d1)), PASSWORD, "test");
+        long role = role(Set.of(buttonOne, loginTwo), Set.of());
+        String grantId = mapper.readTree(send(put(grantPath(role)), Map.of()).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray()).get("grantId").asText();
+        String bearer = "Bearer " + mapper.readTree(mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(json(new Requests.IdentityLogin(username, PASSWORD, List.of("s1-" + suffix, "s2-" + suffix)))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).get("accessToken").asText();
+        for (List<Long> memberships : List.of(List.of(d2), List.of(d1, d2), List.<Long>of())) {
+            r.user(new Requests.User("员工", username, "", memberships), user, "test");
+            persistence.flush();
+            persistence.clear();
+            send(get(AUTHORIZATION + "/users/" + user + "/roles"), null)
+                    .andExpect(jsonPath("$[0].grantId").value(grantId)).andExpect(jsonPath("$.length()").value(1));
+            for (long app : List.of(a1, a2)) {
+                send(get(effectivePath(app)), null).andExpect(status().isOk()).andExpect(jsonPath("$.loginAllowed").value(true));
+            }
+            mvc.perform(get("/auth/me").header("Authorization", bearer).header("X-MelonHub-Application", "s1-" + suffix))
+                    .andExpect(status().isOk());
+        }
+        send(delete("/api/admin/users/" + user + "/sessions"), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.revoked").value(1));
+        mvc.perform(get("/auth/me").header("Authorization", bearer).header("X-MelonHub-Application", "s1-" + suffix))
+                .andExpect(status().isUnauthorized());
+        send(get(effectivePath(a1)), null).andExpect(jsonPath("$.loginAllowed").value(true));
+    }
+
+    @Test
+    void emptyDepartmentCanBeDeletedWhileApplicationWithPermissionsCannot() throws Exception {
+        long dept = r.department(new Requests.Department("待移除", "empty-" + suffix), null, "test");
+        r.user(new Requests.User("员工", "global-user-" + suffix, "", List.of(dept)), user, "test");
+        long role = role(Set.of(buttonOne), Set.of());
+        send(put(grantPath(role)), Map.of()).andExpect(status().isOk());
+        send(delete("/api/admin/departments/" + dept), null).andExpect(status().isConflict());
+        r.user(new Requests.User("员工", "global-user-" + suffix, "", List.of()), user, "test");
+        send(delete("/api/admin/departments/" + dept), null).andExpect(status().is2xxSuccessful());
+        send(delete("/api/admin/applications/" + a1), null).andExpect(status().isConflict());
+        send(get(effectivePath(a1)), null).andExpect(jsonPath("$.loginAllowed").value(true));
+    }
+
+    @Test
+    void noDepartmentAuthorizationStorageOrRoutesRemain() throws Exception {
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()
+                AND table_name IN ('roles','permissions','role_inheritances','permission_contexts','context_roles',
+                'user_roles','role_permissions','access_requests','access_reviews','access_review_items',
+                'permission_merge_archive','permission_migration_archive','role_migration_archive')
+                """, Integer.class)).isZero();
+        assertThat(db.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
+                AND table_name='users' AND column_name IN ('active_department_id','context_version')
+                """, Integer.class)).isZero();
+        for (String path : List.of("/roles", "/permissions", "/assignments", "/domains/copy", "/manifest")) {
+            send(get("/api/admin" + path), null).andExpect(status().isNotFound());
+        }
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM admin_functions WHERE code LIKE 'domain.%'", Integer.class)).isZero();
+    }
+
+    @Test
+    void renameAndDisableInvalidateExistingSessionsWithoutRemovingGrants() throws Exception {
+        String username = "rename-" + suffix;
+        user = identity.provisionUser(new Requests.User("课程员工", username, "", List.of(d1)), PASSWORD, "test");
+        long course = courseApplication();
+        long login = permission(course, null, "course.login", PermissionKind.LOGIN);
+        long teacher = role(Set.of(login), Set.of());
+        send(put(grantPath(teacher)), Map.of()).andExpect(status().isOk());
+        String token = courseToken(username);
+        r.user(new Requests.User("新姓名", username, "", List.of(d1)), user, "test");
+        mvc.perform(get("/auth/me").header("Authorization", token)).andExpect(status().isOk());
+        r.user(new Requests.User("新姓名", username + "-new", "", List.of(d1)), user, "test");
+        mvc.perform(get("/auth/me").header("Authorization", token)).andExpect(status().isUnauthorized());
+        String next = courseToken(username + "-new");
+        r.userStatus(user, false, "test");
+        mvc.perform(get("/auth/me").header("Authorization", next)).andExpect(status().isUnauthorized());
+        r.userStatus(user, true, "test");
+        mvc.perform(get("/auth/me").header("Authorization", next)).andExpect(status().isUnauthorized());
+        String fresh = courseToken(username + "-new");
+        mvc.perform(get("/auth/me").header("Authorization", fresh)).andExpect(status().isOk());
+    }
+
+    @Test
+    void retiringCrossApplicationRoleRevokesBothApplicationsWithoutChangingMembership() throws Exception {
+        long id = role(Set.of(loginOne, loginTwo), Set.of());
+        long rule = constraint("USER_ROLE", "CARDINALITY", Map.of("maximum", 0));
+        send(put(grantPath(id)), Map.of()).andExpect(status().isConflict());
+        send(put(AUTHORIZATION + "/constraints/" + rule), Map.of("scope", "USER_ROLE", "type", "CARDINALITY",
+                "enabled", true, "params", Map.of("maximum", 1))).andExpect(status().isOk());
+        send(put(grantPath(id)), Map.of()).andExpect(status().isOk());
+        for (long app : List.of(a1, a2)) {
+            send(get(effectivePath(app)), null).andExpect(jsonPath("$.loginAllowed").value(true));
+        }
+        send(delete(grantPath(id)), null).andExpect(status().isNoContent());
+        send(delete(AUTHORIZATION + "/roles/" + id), null).andExpect(status().isNoContent());
+        for (long app : List.of(a1, a2)) {
+            send(get(effectivePath(app)), null).andExpect(jsonPath("$.loginAllowed").value(false));
+        }
+        send(get(AUTHORIZATION + "/users/" + user + "/roles"), null).andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void catalogRetirementRequiresRemovingPermissionMappingBeforeDeletingOperation() throws Exception {
+        String catalog = AUTHORIZATION + "/applications/" + a1 + "/api-catalog";
+        OperationInput operation = new OperationInput("read-order", "订单", Method.GET, "/orders/{id}", true);
+        long id = responseId(send(post(catalog), operation).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsByteArray());
+        String resource = catalog + "/" + id;
+        send(put(resource), new OperationInput(operation.code(), "查看订单", Method.GET, "/orders/{id}", true))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("查看订单"));
+        long permission = permission(a1, pageOne, "orders:read", PermissionKind.BUTTON);
+        send(put(resource + "/permissions"), new PermissionMapping(Set.of(permission))).andExpect(status().isOk());
+        send(delete(resource), null).andExpect(status().isConflict());
+        send(put(resource + "/permissions"), new PermissionMapping(Set.of())).andExpect(status().isOk());
+        send(delete(resource), null).andExpect(status().isNoContent());
+        send(delete(permissionPath(a1) + "/" + permission), null).andExpect(status().isNoContent());
+        send(get(catalog), null).andExpect(jsonPath("$").isEmpty());
+        send(get(permissionPath(a1)), null).andExpect(jsonPath("$[?(@.code == 'orders:read')]").isEmpty());
     }
 }

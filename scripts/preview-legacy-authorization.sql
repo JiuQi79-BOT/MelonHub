@@ -1,3 +1,4 @@
+-- 仅适用于 V41 之前仍保留历史表的副本。V41 及以后请使用全局授权查询。
 -- 通过批准的只读 MySQL 连接运行。适用于 V17 及保留旧授权表的迁移版本。
 -- 结果含内部记录 ID 和权限配置，只保存在受控位置；不查询姓名、凭据、令牌或密钥。
 SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;

@@ -115,7 +115,6 @@ melonhub:
     expires-seconds: ${IDENTITY_JWT_EXPIRES_SECONDS:7200}
     bootstrap-console-admin: ${MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN:false}
     unified-console-enabled: ${MELONHUB_UNIFIED_CONSOLE_ENABLED:false}
-    course-global-enabled: ${MELONHUB_IDENTITY_COURSE_GLOBAL_ENABLED:false}
   security:
     bcrypt-strength: ${BCRYPT_STRENGTH:10}
     aes-key: ${MELONHUB_AES_KEY:}

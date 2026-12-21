@@ -30,7 +30,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-
 import static com.melonhub.rbac.requirements.nfr_reliability.R31_ApiContractIntegrationTest.shape;
 import com.melonhub.rbac.service.fullpower.infrastructure.R2dbcIdentityRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -45,7 +44,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import reactor.netty.DisposableServer;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"melonhub.identity.course-global-enabled=true", "melonhub.cache.enabled=true",
+        properties = {"melonhub.cache.enabled=true",
                 "melonhub.cache.prefix=melonhub-test:rx:"})
 @ExtendWith(OutputCaptureExtension.class)
 class R39_ReactiveHttpIntegrationTest extends SecurityIntegrationSupport {
@@ -79,10 +78,6 @@ class R39_ReactiveHttpIntegrationTest extends SecurityIntegrationSupport {
         long page = permission(a1,root,"orders",PermissionKind.PAGE);
         long role = role(Set.of(page),Set.of());
         send(put(grantPath(role)),Map.of()).andExpect(status().isOk());
-        long local = r.role(new Requests.Role("Reader", "reader", ""), null, d1, a1, "fixture");
-        long permission = r.permission(new Requests.Permission("Read", "item:read", "item", "read"), null, d1, a1, "fixture");
-        r.rolePermissions(local, d1, a1, List.of(permission), "fixture");
-        r.userRoles(user, d1, a1, List.of(local), "fixture");
         db.update("UPDATE admin_accounts SET enabled=FALSE WHERE username=?", admin);
         TestTransaction.flagForCommit();
         TestTransaction.end();
@@ -119,7 +114,6 @@ class R39_ReactiveHttpIntegrationTest extends SecurityIntegrationSupport {
             assertThat(cold).isPositive();
             call(port,"/auth/me",auth,null,200);
             assertThat(repository.queryCount()).isEqualTo(cold);
-            verifySignedDomain(name, local);
             assertThat(logs.getOut()).containsPattern("thread=reactor-(tcp|http)");
             if (System.getenv("K6_EXE") != null) {
                 benchmark(mvcPort,auth,"mvc");
@@ -164,31 +158,4 @@ class R39_ReactiveHttpIntegrationTest extends SecurityIntegrationSupport {
 
     private String grantPath(long role) { return AUTHORIZATION + "/users/" + user + "/roles/" + role; }
 
-    /** 用真实登录产生的会话验证兼容模式的响应式读取，覆盖两种关联签名。 */
-    private void verifySignedDomain(String name, long role) {
-        String app = "s1-" + suffix;
-        String hash = db.queryForObject("SELECT token_hash FROM identity_sessions WHERE user_id=? AND revoked_at IS NULL LIMIT 1",
-                String.class, user);
-        reactor.core.publisher.Mono<com.melonhub.rbac.service.port.identity.IdentityGateway.View> view =
-                repository.view(hash, app, app, name, true);
-        java.time.Duration timeout = java.time.Duration.ofSeconds(10);
-        assertThat(view.block(timeout).permissions()).containsExactly("item:read");
-        try {
-            db.update("UPDATE user_roles SET granted_by='changed' WHERE user_id=? AND role_id=?", user, role);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> view.block(timeout))
-                    .isInstanceOf(com.melonhub.rbac.service.port.error.ApiException.class)
-                    .hasMessageContaining("完整性");
-        } finally {
-            db.update("UPDATE user_roles SET granted_by='fixture' WHERE user_id=? AND role_id=?", user, role);
-        }
-        String signature = db.queryForObject("SELECT signature FROM role_permissions WHERE role_id=?", String.class, role);
-        try {
-            db.update("UPDATE role_permissions SET signature=NULL WHERE role_id=?", role);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> view.block(timeout))
-                    .isInstanceOf(com.melonhub.rbac.service.port.error.ApiException.class)
-                    .hasMessageContaining("完整性");
-        } finally {
-            db.update("UPDATE role_permissions SET signature=? WHERE role_id=?", signature, role);
-        }
-    }
 }

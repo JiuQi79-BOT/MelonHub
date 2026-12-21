@@ -11,8 +11,8 @@ public class ReactiveReads {
     public ReactiveReads(IdentityGateway gateway) { this.gateway = gateway; }
 
     @Cacheable(cacheNames = "rxIdentity", cacheManager = "reactiveCacheManager",
-            key = "#p0 + ':' + #p2 + ':' + #p4", sync = true)
-    public Mono<IdentityGateway.View> view(String hash, String primary, String application, String subject, boolean legacy) {
-        return gateway.view(hash, primary, application, subject, legacy);
+            key = "#p0 + ':' + #p2 + ':global'", sync = true)
+    public Mono<IdentityGateway.View> view(String hash, String primary, String application, String subject) {
+        return gateway.view(hash, primary, application, subject);
     }
 }

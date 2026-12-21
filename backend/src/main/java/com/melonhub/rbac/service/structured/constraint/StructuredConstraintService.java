@@ -23,7 +23,7 @@ public class StructuredConstraintService implements ConstraintUseCase {
     public ConstraintDefinition save(Long id, ConstraintCommand command, String actor) {
         repository.lock();
         Map<String, Object> params = command.params();
-        if (params.values().stream().anyMatch(Objects::isNull) || !Set.of("GLOBAL", "DOMAIN").contains(params.getOrDefault("kind", "GLOBAL")))
+        if (params.values().stream().anyMatch(Objects::isNull) || !"GLOBAL".equals(params.getOrDefault("kind", "GLOBAL")) || params.containsKey("departmentId"))
             throw ApiException.bad("约束范围或参数无效");
         for (String key : List.of("applicationId", "userId", "roleId")) {
             if (params.containsKey(key) && (!(params.get(key) instanceof Integer || params.get(key) instanceof Long)
@@ -62,7 +62,7 @@ public class StructuredConstraintService implements ConstraintUseCase {
         long user = userId == null ? 0 : userId;
         long role = roleId == null ? 0 : roleId;
         ConstraintContext state = new ConstraintContext(user, role,
-                user == 0 ? Set.of() : repository.roles(user, 0, 0),
+                user == 0 ? Set.of() : repository.roles(user),
                 role == 0 ? Set.of() : repository.permissions(role), applicationId == null ? 0 : applicationId, "status");
         return evaluate(user == 0 ? ConstraintScope.ROLE_PERMISSION : ConstraintScope.USER_ROLE, state);
     }
@@ -73,29 +73,19 @@ public class StructuredConstraintService implements ConstraintUseCase {
         if (!errors.isEmpty()) throw new ConstraintConflict(errors);
     }
 
-    @Override
-    public void domainRoles(long user, long department, long application, Collection<Long> add, Collection<Long> remove) {
-        Set<Long> roles = new HashSet<>(repository.roles(user, department, application));
-        roles.removeAll(remove);
-        roles.addAll(add);
-        validate(ConstraintScope.USER_ROLE, new ConstraintContext(user, 0, roles, Set.of(), application, "domain"));
-    }
-
     private long app(ConstraintDefinition rule) {
         return ((Number) rule.params().getOrDefault("applicationId", 0)).longValue();
     }
 
     private ConstraintResult evaluate(ConstraintScope scope, ConstraintContext state) {
-        boolean domain = state.operation().equals("domain");
         String key = scope == ConstraintScope.USER_ROLE ? "userId" : "roleId";
         long subject = scope == ConstraintScope.USER_ROLE ? state.userId() : state.roleId();
         java.util.function.Predicate<ConstraintDefinition> applies = d -> d.enabled() && d.scope() == scope
-                && domain == "DOMAIN".equals(d.params().get("kind"))
                 && ((Number) d.params().getOrDefault(key, subject)).longValue() == subject
-                && (!(domain || state.operation().equals("status")) || state.applicationId() == 0
+                && (!state.operation().equals("status") || state.applicationId() == 0
                     || app(d) == 0 || app(d) == state.applicationId());
         Function<ConstraintDefinition, ConstraintContext> projected = d -> {
-            if (domain || app(d) == 0) return state;
+            if (app(d) == 0) return state;
             return new ConstraintContext(state.userId(), state.roleId(),
                     repository.filter(ConstraintScope.USER_ROLE, state.roleIds(), app(d)),
                     repository.filter(ConstraintScope.ROLE_PERMISSION, state.permissionIds(), app(d)), app(d), state.operation());
@@ -118,18 +108,6 @@ public class StructuredConstraintService implements ConstraintUseCase {
         return violations;
     }
 
-    @Override
-    public void review(long application, List<ReviewGrant> revocations) {
-        record Subject(long user, long dept) {}
-        Map<Subject, Set<Long>> removals = new LinkedHashMap<>();
-        for (ReviewGrant row : revocations) {
-            if (repository.matches(row.user(), row.role(), row.grantId())) {
-                removals.computeIfAbsent(new Subject(row.user(), row.department()), key -> new HashSet<>()).add(row.role());
-            }
-        }
-        removals.forEach((subject, roles) -> domainRoles(subject.user(), subject.dept(), application, List.of(), roles));
-    }
-
     /** 每条生效规则按主体集合检查一次。仅返回数量，避免泄露关联主体的信息。 */
     private ConstraintResult applicationStatus(long applicationId) {
         List<ConstraintDefinition> rules = list().stream().filter(ConstraintDefinition::enabled)
@@ -143,11 +121,10 @@ public class StructuredConstraintService implements ConstraintUseCase {
                 errors.add(new ConstraintViolation(rule.id(),"CONSTRAINT_INVALID","约束未注册或参数无效"));
                 continue;
             }
-            boolean domain = "DOMAIN".equals(rule.params().get("kind"));
             boolean user = rule.scope() == ConstraintScope.USER_ROLE;
             long target = ((Number)rule.params().getOrDefault(user ? "userId" : "roleId", 0)).longValue();
             List<ConstraintViolation> matches = samples.stream()
-                    .filter(s -> s.domain() == domain && s.scope() == rule.scope())
+                    .filter(s -> s.scope() == rule.scope())
                     .map(s -> app(rule) == 0 ? s.complete() : s.inApplication())
                     .filter(c -> target == 0 || target == (user ? c.userId() : c.roleId()))
                     .map(c -> checker.validate(rule,c)).flatMap(Optional::stream).toList();

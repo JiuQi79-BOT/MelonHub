@@ -18,7 +18,7 @@ public interface IdentitySessionStore {
     Optional<UserRow> userById(long id);
     void upsertCredential(long userId, String username, String passwordHash);
     void renameCredential(long userId, String username);
-    void revokeUserSessions(long userId);
+    int revokeUserSessions(long userId);
     boolean createSession(String tokenHash, CredentialRow verified, String audience, Instant expiresAt);
     Optional<UserRow> sessionUser(String tokenHash, String audience, Instant now);
     boolean activeSession(String tokenHash, Instant now);
@@ -29,6 +29,4 @@ public interface IdentitySessionStore {
     boolean consumeIdentityMfaStep(long userId, String expectedHash, String secret, long step);
     boolean disableIdentityMfa(long userId, String expectedHash, String secret, long step, Instant revokedAt);
 
-    java.util.List<String> roles(long userId, String applicationCode);
-    java.util.List<String> permissions(long userId, String applicationCode);
 }

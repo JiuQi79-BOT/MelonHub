@@ -21,7 +21,6 @@ public class ApiException extends RuntimeException {
     public static ApiException missing() { return missing("记录不存在"); }
     public static ApiException missing(String message) { return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message); }
     public static ApiException conflict(String message) { return new ApiException(HttpStatus.CONFLICT, "CONFLICT", message); }
-    public static ApiException contextInvalid() { return new ApiException(HttpStatus.UNAUTHORIZED, "CONTEXT_INVALID", "权限上下文已失效，请重新创建"); }
     public static ApiException busy(String code, String message) { return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, code, message, 1); }
     public static ApiException rateLimited(String message) { return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", message, 1); }
 }

@@ -17,9 +17,9 @@ import org.junit.jupiter.api.Test;
 /** 对应需求：R19（见 doc/requirements.md）。同时校验 DDD 聚合根 AdminHierarchy 与结构化过程集 StructuredAdminHierarchyProcedures 的一致性。 */
 class R19_AdminTreeUnitTest {
     private static final Map<String, Set<String>> ROLES = Map.of(
-            "SUPER_ADMIN", Set.of("org.view", "domain.view", "domain.assign", "account.manage", "role.manage"),
-            "MANAGER_ROLE", Set.of("org.view", "domain.view", "domain.assign", "account.manage"),
-            "DEPT_ROLE", Set.of("org.view", "domain.view", "domain.assign"));
+            "SUPER_ADMIN", Set.of("org.view", "authorization.view", "authorization.assign", "account.manage", "role.manage"),
+            "MANAGER_ROLE", Set.of("org.view", "authorization.view", "authorization.assign", "account.manage"),
+            "DEPT_ROLE", Set.of("org.view", "authorization.view", "authorization.assign"));
 
     private static AccountNode manager(long id, String name, Long parentId, String role, Set<Long> departments) {
         return new AccountNode(id, name, parentId, "MANAGER", role, true, departments == null, departments == null ? Set.of() : departments, true, Set.of());

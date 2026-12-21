@@ -24,9 +24,7 @@ import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase;
 import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.common.ApplicationKeyAuthenticator;
-import com.melonhub.rbac.service.port.identity.IdentityUseCase;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.beans.factory.annotation.Value;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
@@ -49,7 +47,7 @@ public class IdentityProtocolCatalogService {
             "MTRD", "MTRM", "MTEC", "MTEE", "MTED", "MTEL");
     static final java.util.Set<String> COURSE_AUTHORITIES = java.util.Set.of(
             "TC", "TE", "TD", "TCM", "CV", "CR", "CRS", "CE", "CD", "CC", "CTM", "TV", "TEC", "TEE", "TED", "AV", "UL");
-    private final IdentitySessionStore identities;
+
     private final IdentitySessionStore sessions;
     private final IdentityDirectoryStore directory;
     private final CourseAuditStore courseAudits;
@@ -58,18 +56,22 @@ public class IdentityProtocolCatalogService {
     private final ApiCatalogUseCase catalog;
     private final IdentityTokenService tokens;
     private final ApplicationKeyAuthenticator auth;
-    private final IdentityUseCase legacy;
+
     private final PasswordEncoder passwords;
-    private final boolean courseGlobalEnabled;
+
     private final ObjectMapper json;
 
-    public IdentityProtocolCatalogService(IdentitySessionStore identities, IdentitySessionStore sessions, IdentityDirectoryStore directory,
-                                   CourseAuditStore courseAudits, AuthorizationStore authorizations,
-                                   AuthorizationUseCase authorization, ApiCatalogUseCase catalog,
-                                   IdentityTokenService tokens, ObjectMapper json, ApplicationKeyAuthenticator auth,
-                                   IdentityUseCase legacy, PasswordEncoder passwords,
-                                   @Value("${melonhub.identity.course-global-enabled:false}") boolean courseGlobalEnabled) {
-        this.identities = identities;
+    public IdentityProtocolCatalogService(IdentitySessionStore sessions,
+            IdentityDirectoryStore directory,
+            CourseAuditStore courseAudits,
+            AuthorizationStore authorizations,
+            AuthorizationUseCase authorization,
+            ApiCatalogUseCase catalog,
+            IdentityTokenService tokens,
+            ObjectMapper json,
+            ApplicationKeyAuthenticator auth,
+            PasswordEncoder passwords) {
+
         this.sessions = sessions;
         this.directory = directory;
         this.courseAudits = courseAudits;
@@ -78,18 +80,15 @@ public class IdentityProtocolCatalogService {
         this.catalog = catalog;
         this.tokens = tokens;
         this.auth = auth;
-        this.legacy = legacy;
+
         this.passwords = passwords;
-        this.courseGlobalEnabled = courseGlobalEnabled;
+
         this.json = json.copy().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
     }
 
     public Map<String, Object> login(Requests.IdentityLogin body) {
         if (new java.util.HashSet<>(body.systems()).size() != body.systems().size()) {
             throw ApiException.bad("systems 不能包含重复的目标系统");
-        }
-        if (body.systems().equals(List.of(COURSE)) && isLegacyCourse()) {
-            return legacy.login(body.username(), body.password(), body.systems());
         }
         CredentialRow credential = sessions.credential(body.username()).orElseThrow(ApiException::unauthorized);
         if (body.password().getBytes(StandardCharsets.UTF_8).length > 72
@@ -115,7 +114,6 @@ public class IdentityProtocolCatalogService {
 
     public Map<String, Object> currentUser(String header, String application) {
         Target target = target(header, application);
-        if (target.legacy()) return legacy.currentUser(header);
         List<String> roles = authorization.assignedRoleCodes(target.user().id(), target.applicationId());
         TreeSet<String> allPermissions = new java.util.TreeSet<String>();
         EffectivePermissions effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
@@ -132,7 +130,6 @@ public class IdentityProtocolCatalogService {
 
     public Map<String, Object> checkUiPermission(String header, String application, String permission) {
         Target target = target(header, application);
-        if (target.legacy()) return Map.of("allowed", legacy.checkPermission(header, permission).get("allowed"));
         EffectivePermissions effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
         return Map.of("allowed", java.util.stream.Stream.concat(effective.direct().stream(), effective.inherited().stream())
                 .anyMatch(p -> p.code().equals(permission) && isUiPermission(target, p)));
@@ -140,7 +137,6 @@ public class IdentityProtocolCatalogService {
 
     public Map<String, Object> checkApiPermission(String header, String application, String operationId) {
         Target target = target(header, application);
-        if (target.legacy()) return legacy.checkApiPermission(header, operationId);
         if (COURSE.equals(target.applicationCode()) && !COURSE_AUTHORITIES.contains(operationId)) {
             throw new ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "API_OPERATION_NOT_FOUND", "没有找到对应的 API 操作");
         }
@@ -150,7 +146,6 @@ public class IdentityProtocolCatalogService {
 
     public Map<String, Object> lookupUser(String header, String application, String userId) {
         Target target = target(header, application);
-        if (target.legacy()) return legacy.lookupUser(header, userId);
         if (!catalog.decideAuthorityCode(target.user().id(), target.applicationId(), "UL").allowed()) {
             throw ApiException.forbidden("没有查询统一身份用户的权限");
         }
@@ -160,10 +155,6 @@ public class IdentityProtocolCatalogService {
 
     public Map<String, Object> apiPermissions(String header, String application) {
         Target target = target(header, application);
-        if (target.legacy()) {
-            return Map.of("operationIds", identities.permissions(target.user().id(), target.applicationCode()).stream()
-                    .filter(COURSE_AUTHORITIES::contains).toList());
-        }
         List<String> codes = catalog.allowedAuthorityCodes(target.user().id(), target.applicationId());
         if (COURSE.equals(target.applicationCode())) codes = codes.stream().filter(COURSE_AUTHORITIES::contains).toList();
         return Map.of("operationIds", codes);
@@ -173,7 +164,6 @@ public class IdentityProtocolCatalogService {
     public Map<String, Object> departments(String header, String application, String keyword, Long parentId,
                                             int page, int pageSize) {
         Target target = target(header, application);
-        if (target.legacy()) return legacy.departments(header, keyword, parentId, page, pageSize);
         requireOrganizationRead(target);
         List<LinkedHashMap<String, Object>> items = directory.departments(keyword, parentId, page, pageSize).stream().map(row -> {
             LinkedHashMap<String, Object> item = new LinkedHashMap<String, Object>();
@@ -187,11 +177,10 @@ public class IdentityProtocolCatalogService {
         return page(page, pageSize, directory.departmentCount(keyword, parentId), items);
     }
 
-    /** 部门选择仅作为目录查询参数，目录读取不改变用户当前部门或应用权限。 */
+    /** 部门仅用于过滤目录成员，目录读取不改变授权。 */
     public Map<String, Object> departmentUsers(String header, String application, long departmentId, String keyword,
                                                 int page, int pageSize) {
         Target target = target(header, application);
-        if (target.legacy()) return legacy.departmentUsers(header, departmentId, keyword, page, pageSize);
         requireOrganizationRead(target);
         if (!directory.departmentExists(departmentId)) {
             throw new ApiException(org.springframework.http.HttpStatus.NOT_FOUND, "IDENTITY_DEPARTMENT_NOT_FOUND",
@@ -214,7 +203,6 @@ public class IdentityProtocolCatalogService {
     public Map<String, Object> auditLogs(String header, String actor, Long actorId, String keyword,
                                          OffsetDateTime from, OffsetDateTime to, int page, int pageSize) {
         Target target = target(header, COURSE);
-        if (target.legacy()) return legacy.auditLogs(header, actor, actorId, keyword, from, to, page, pageSize);
         if (!catalog.decideAuthorityCode(target.user().id(), target.applicationId(), "AV").allowed()) {
             throw ApiException.forbidden("没有查看课程日志的权限");
         }
@@ -289,7 +277,7 @@ public class IdentityProtocolCatalogService {
             throw ApiException.bad("对象标识与对象类型不一致");
         }
         EffectivePermissions effective = authorization.effectivePermissions(target.user().id(), target.applicationId());
-        if (!effective.loginAllowed() && (!target.legacy() || identities.roles(target.user().id(), target.applicationCode()).isEmpty())) {
+        if (!effective.loginAllowed()) {
             throw ApiException.forbidden("当前用户不能向目标应用写入审计日志");
         }
         String requestId;
@@ -373,16 +361,8 @@ public class IdentityProtocolCatalogService {
         }
         if (!session.audience().contains(application)) throw ApiException.unauthorized();
         long applicationId = authorizations.applicationId(application).orElse(0L);
-        boolean legacyCourse = COURSE.equals(application) && isLegacyCourse();
-        if (legacyCourse && applicationId != 0 && !authorizations.applicationEnabled(applicationId)) {
-            throw ApiException.forbidden("目标应用已停用");
-        }
-        if (!legacyCourse) requireLogin(session.user().id(), applicationId);
-        return new Target(session.user(), application, applicationId, legacyCourse);
-    }
-
-    private boolean isLegacyCourse() {
-        return !courseGlobalEnabled;
+        requireLogin(session.user().id(), applicationId);
+        return new Target(session.user(), application, applicationId);
     }
 
     private void requireLogin(long userId, long applicationId) {
@@ -392,5 +372,5 @@ public class IdentityProtocolCatalogService {
     }
 
     private record Session(IdentitySessionStore.UserRow user, List<String> audience) {}
-    private record Target(IdentitySessionStore.UserRow user, String applicationCode, long applicationId, boolean legacy) {}
+    private record Target(IdentitySessionStore.UserRow user, String applicationCode, long applicationId) {}
 }

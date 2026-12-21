@@ -59,49 +59,16 @@ class R18_AdminFunctionGuardIntegrationTest {
             PUT /api/admin/users/{id} PLATFORM
             PATCH /api/admin/users/{id}/status PLATFORM
             DELETE /api/admin/users/{id} PLATFORM
-            GET /api/admin/users/{id}/access ANY
-            DELETE /api/admin/users/{id}/contexts PLATFORM
-            GET /api/admin/roles READ
-            POST /api/admin/roles WRITE_APP
-            PUT /api/admin/roles/{id} WRITE_APP
-            PATCH /api/admin/roles/{id}/status WRITE_APP
-            DELETE /api/admin/roles/{id} WRITE_APP
-            PUT /api/admin/roles/{id}/permissions WRITE_APP
-            GET /api/admin/roles/{id}/members READ
-            PUT /api/admin/roles/{id}/members WRITE_APP
-            GET /api/admin/permissions READ
-            POST /api/admin/permissions WRITE_APP
-            PUT /api/admin/permissions/{id} WRITE_APP
-            DELETE /api/admin/permissions/{id} WRITE_APP
-            GET /api/admin/users/{id}/roles READ
-            PUT /api/admin/users/{id}/roles WRITE_APP
-            GET /api/admin/assignments READ
-            POST /api/admin/assignments/batch WRITE_APP
-            POST /api/admin/domains/copy WRITE_APP
-            POST /api/admin/simulate READ
-            GET /api/admin/overview READ
+            DELETE /api/admin/users/{id}/sessions PLATFORM
             GET /api/admin/audit/export ANY
             GET /api/admin/audit ANY
-            GET /api/admin/access-requests READ
-            POST /api/admin/access-requests/{id}/approve WRITE_APP
-            POST /api/admin/access-requests/{id}/reject WRITE_APP
-            GET /api/admin/reviews READ
-            POST /api/admin/reviews WRITE_APP
-            GET /api/admin/reviews/{id} READ
-            GET /api/admin/reviews/{id}/items READ
-            PUT /api/admin/reviews/{id}/items/{itemId} WRITE_APP
-            POST /api/admin/reviews/{id}/close WRITE_APP
             GET /api/admin/applications/{id}/webhooks READ
             POST /api/admin/applications/{id}/webhooks WRITE_APP
             PUT /api/admin/webhooks/{id} WRITE_APP
             DELETE /api/admin/webhooks/{id} WRITE_APP
             GET /api/admin/webhooks/{id}/deliveries READ
             POST /api/admin/webhooks/{id}/test WRITE_APP
-            GET /api/admin/manifest READ
-            POST /api/admin/manifest/import WRITE_APP
             POST /api/admin/users/import PLATFORM
-            GET /api/admin/permissions/who READ
-            GET /api/admin/assignments/expiring READ
             PUT /api/admin/applications/{id}/rate-limit PLATFORM
             GET /api/admin/search ANY
             GET /api/admin/system/status ANY
@@ -156,7 +123,7 @@ class R18_AdminFunctionGuardIntegrationTest {
         Map<String, HandlerMethod> handlers = consoleHandlers();
         ArrayList<String> mismatches = new java.util.ArrayList<String>();
         List<String> lines = FORMER_ACCESS.lines().map(String::strip).filter(l -> !l.isEmpty()).toList();
-        assertThat(lines).hasSize(73);
+        assertThat(lines).hasSize(40);
         for (String line : lines) {
             String endpoint = line.substring(0, line.lastIndexOf(' '));
             Set<String> expected = FORMER_CHECK.get(line.substring(line.lastIndexOf(' ') + 1));

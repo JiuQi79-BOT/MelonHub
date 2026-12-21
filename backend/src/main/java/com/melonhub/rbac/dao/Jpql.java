@@ -49,8 +49,6 @@ final class Jpql {
     static Map<String,Object> row(Tuple tuple) {
         LinkedHashMap<String, Object> row = new LinkedHashMap<String,Object>();
         for (TupleElement<?> element : tuple.getElements()) {
-            // 同一查询带出关联实体以触发 @PostLoad 验签，不将其泄漏到 DTO。
-            if ("verifiedRelation".equals(element.getAlias()) || "verifiedPermission".equals(element.getAlias())) continue;
             Object value = tuple.get(element);
             if (value instanceof com.melonhub.rbac.entity.User u) value = u.getName();
             row.put(element.getAlias(), value instanceof Instant instant ? Timestamp.from(instant) : value);

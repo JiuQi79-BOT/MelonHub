@@ -1,7 +1,6 @@
 package com.melonhub.rbac.service.fullpower.application.constraint;
 
 import com.melonhub.rbac.service.port.constraint.*;
-import java.util.Collection;
 import java.util.List;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,13 +44,4 @@ public class FullPowerConstraintService implements ConstraintUseCase {
         catalog.validate(scope, context);
     }
 
-    @Override
-    public void domainRoles(long user, long department, long application, Collection<Long> add, Collection<Long> remove) {
-        catalog.domainRoles(user, department, application, add, remove);
-    }
-
-    @Override
-    public void review(long application, List<ReviewGrant> revocations) {
-        catalog.review(application, revocations);
-    }
 }
