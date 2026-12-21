@@ -106,6 +106,8 @@ services:
         max-file: "5"
 
   melonhub-frontend:
+    environment:
+      MELONHUB_BACKEND_STRATEGY: ${MELONHUB_BACKEND_STRATEGY:-structured}
     image: ${FRONTEND_IMAGE:?FRONTEND_IMAGE must be set}
     ports:
       - target: 80

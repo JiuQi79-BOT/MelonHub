@@ -352,8 +352,7 @@ public class DddIdentityProtocolService implements IdentityProtocolUseCase {
     }
 
     private static String token(String header) {
-        if (header == null || !header.startsWith("Bearer ") || header.length() <= 7) throw ApiException.unauthorized();
-        return header.substring(7).trim();
+        return com.melonhub.rbac.service.port.common.Authorizer.token(header);
     }
 
     private Session session(String header) {

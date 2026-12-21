@@ -16,6 +16,7 @@ public class FullPowerOrganizationImportService implements OrganizationImportUse
         this.catalog = catalog;
     }
 
+    @Transactional
     @Override
     public Map<String, Object> importHierarchy(Requests.DepartmentImport input, String actor) {
         return catalog.importHierarchy(input, actor);

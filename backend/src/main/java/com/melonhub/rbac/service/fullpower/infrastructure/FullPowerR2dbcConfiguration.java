@@ -13,8 +13,17 @@ import org.springframework.r2dbc.core.DatabaseClient;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "fullpower")
 public class FullPowerR2dbcConfiguration {
+    /** 连接池留在包装对象内，避免关闭 JDBC 自动装配。 */
+    public record Pool(io.r2dbc.pool.ConnectionPool pool) implements AutoCloseable {
+        @Override public void close() { pool.dispose(); }
+    }
     @Bean
-    DatabaseClient fullPowerDatabaseClient(
+    DatabaseClient fullPowerDatabaseClient(Pool holder) {
+        return DatabaseClient.create(holder.pool());
+    }
+
+    @Bean(destroyMethod = "close")
+    Pool pool(
             @Value("${melonhub.fullpower.r2dbc-url:}") String url,
             @Value("${melonhub.fullpower.r2dbc-username:${spring.datasource.username:}}") String username,
             @Value("${melonhub.fullpower.r2dbc-password:${spring.datasource.password:}}") String password,
@@ -28,6 +37,7 @@ public class FullPowerR2dbcConfiguration {
         options.option(Option.valueOf("zeroDateTimeBehavior"), "CONVERT_TO_NULL");
         // A ConnectionFactory bean disables Spring Boot's JDBC datasource auto-configuration.
         ConnectionFactory factory = io.r2dbc.spi.ConnectionFactories.get(options.build());
-        return DatabaseClient.builder().connectionFactory(factory).build();
+        return new Pool(new io.r2dbc.pool.ConnectionPool(io.r2dbc.pool.ConnectionPoolConfiguration.builder(factory)
+                .initialSize(0).maxSize(10).maxAcquireTime(java.time.Duration.ofSeconds(4)).build()));
     }
 }

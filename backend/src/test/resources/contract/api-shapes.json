@@ -772,5 +772,12 @@
       "item:delete" : "boolean",
       "item:read" : "boolean"
     }
+  },
+  "identityContracts" : {
+    "POST /auth/login" : { "accessToken" : "string", "tokenType" : "string", "expiresIn" : "integer" },
+    "GET /auth/me" : { "name" : "string", "no" : "string", "permissions" : [ "string" ], "roles" : [ "string" ], "subject" : "string" },
+    "GET /auth/permissions/orders" : { "allowed" : "boolean" },
+    "GET /auth/api-permissions" : { "operationIds" : [ ] },
+    "GET /auth/api-permissions/OA" : { "operationId" : "string", "allowed" : "boolean" }
   }
 }

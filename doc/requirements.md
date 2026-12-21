@@ -519,3 +519,7 @@ MySQL 是唯一业务存储。日志单用 MongoDB。保留只读对账，增加
 ### W06 · Spring Cache 与 Redis
 
 EpochCacheManager 复用现有 Redis 代标记、事务写屏障和故障恢复协议。各策略的 Reads 代理用同步加载缓存应用状态、密钥状态、权限树、角色权限、个人有效权限和 API 目录。R14、R28 验证失效、过期和故障降级。
+
+### W07 · 统一身份高频接口
+
+仅 FullPower 启动 Reactor Netty 与独立 MySQL R2DBC 池。前端按策略转发 5 个原路径，其余路径由 MVC 处理。登录走 BCrypt 工作线程，读模型按会话、目标应用与代标记加密缓存。R39_ReactiveHttpIntegrationTest 同时读取 R31 快照，比对 HTTP 返回，检查热读 SQL 计数和注销即时失效。

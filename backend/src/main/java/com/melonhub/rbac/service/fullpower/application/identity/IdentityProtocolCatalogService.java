@@ -35,10 +35,10 @@ import java.util.TreeMap;
 
 public class IdentityProtocolCatalogService {
     private static final String COURSE = "course-project-management";
-    private static final java.util.Set<String> COURSE_UI_PERMISSIONS = java.util.Set.of(
+    static final java.util.Set<String> COURSE_UI_PERMISSIONS = java.util.Set.of(
             "MCO", "MTR", "MTE", "MLG", "MCOR", "MCOE", "MCOD", "MCOT", "MTRC", "MTRE",
             "MTRD", "MTRM", "MTEC", "MTEE", "MTED", "MTEL");
-    private static final java.util.Set<String> COURSE_AUTHORITIES = java.util.Set.of(
+    static final java.util.Set<String> COURSE_AUTHORITIES = java.util.Set.of(
             "TC", "TE", "TD", "TCM", "CV", "CR", "CRS", "CE", "CD", "CC", "CTM", "TV", "TEC", "TEE", "TED", "AV", "UL");
     private final IdentitySessionStore identities;
     private final IdentitySessionStore sessions;
@@ -345,8 +345,7 @@ public class IdentityProtocolCatalogService {
     }
 
     private static String token(String header) {
-        if (header == null || !header.startsWith("Bearer ") || header.length() <= 7) throw ApiException.unauthorized();
-        return header.substring(7).trim();
+        return com.melonhub.rbac.service.port.common.Authorizer.token(header);
     }
 
     private Session session(String header) {

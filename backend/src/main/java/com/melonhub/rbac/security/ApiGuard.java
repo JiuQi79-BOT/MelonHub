@@ -1,5 +1,7 @@
 package com.melonhub.rbac.security;
 
+import com.melonhub.rbac.service.port.common.Authorizer;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.exception.ApiErrors;
 import com.melonhub.rbac.exception.ApiException;
@@ -12,11 +14,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.LongToIntFunction;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -42,8 +42,6 @@ public class ApiGuard extends OncePerRequestFilter {
      * accepts paths that are already in that canonical form. Otherwise "/api;x/admin" would look public here but
      * still reach the admin controller.
      */
-    private static final Pattern CANONICAL_PATH = Pattern.compile("/|(/[A-Za-z0-9_@-][A-Za-z0-9._@-]*)+");
-    private static final Pattern REQUEST_ID = Pattern.compile("[A-Za-z0-9._-]{8,64}");
     private static final Logger log = LoggerFactory.getLogger(ApiGuard.class);
 
     private final ApplicationKeyAuthenticator keys;
@@ -80,7 +78,7 @@ public class ApiGuard extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         long start = System.nanoTime();
         String supplied = request.getHeader("X-Request-Id");
-        String requestId = supplied != null && REQUEST_ID.matcher(supplied).matches() ? supplied : UUID.randomUUID().toString();
+        String requestId = Authorizer.requestId(supplied);
         MDC.put("requestId", requestId);
         response.setHeader("X-Request-Id", requestId);
         response.setHeader("X-Content-Type-Options", "nosniff");
@@ -130,9 +128,7 @@ public class ApiGuard extends OncePerRequestFilter {
 
     private void authenticate(HttpServletRequest request) {
         String path = request.getRequestURI();
-        if (path == null || !CANONICAL_PATH.matcher(path).matches()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PATH", "请求路径格式不正确");
-        }
+        Authorizer.path(path);
         String lower = path.toLowerCase(Locale.ROOT);
         if (unifiedConsoleEnabled && (path.startsWith("/api/admin/accounts")
                 || path.equals("/api/admin/admin-functions") || path.startsWith("/api/admin/admin-roles")

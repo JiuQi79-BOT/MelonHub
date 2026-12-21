@@ -1,9 +1,11 @@
 package com.melonhub.rbac.service.port.identity;
 
+import com.melonhub.rbac.dto.Requests;
 import java.util.Map;
 import reactor.core.publisher.Mono;
 
-/** FullPower 高频统一身份查询的响应式端口。 */
+/** FullPower 的非阻塞身份契约。 */
 public interface ReactiveIdentityUseCase {
-    Mono<Map<String, Object>> currentUser(String authorization);
+    Mono<Map<String,Object>> login(Requests.IdentityLogin command);
+    Mono<Map<String,Object>> read(String authorization, String application, String route, String code);
 }

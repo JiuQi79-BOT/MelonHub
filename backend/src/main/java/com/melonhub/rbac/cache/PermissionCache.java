@@ -277,4 +277,9 @@ public class PermissionCache implements com.melonhub.rbac.service.port.common.Au
         try { redis.opsForValue().increment(prefix + "epoch"); }
         catch (RuntimeException unavailable) { failed(unavailable); }
     }
+
+    public void touchIdentity() { touch("gen:rx"); }
+
+    /** Netty 线程只能检查标志，离线恢复由定时任务推进 epoch。 */
+    public boolean reactiveReady() { return usable() && missedInvalidations.get() == flushedInvalidations.get(); }
 }

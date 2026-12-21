@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /** 同步加载模式的 Spring Cache。只用固定类型反序列化，Redis 故障直接回源。 */
 @Component
 @EnableCaching
+@org.springframework.context.annotation.Primary
 public class EpochCacheManager implements CacheManager {
     private final Map<String, Cache> regions = new LinkedHashMap<>();
     private final PermissionCache redis;

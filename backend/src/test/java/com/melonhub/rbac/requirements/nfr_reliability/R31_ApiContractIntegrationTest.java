@@ -51,7 +51,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @ActiveProfiles("test")
 @ContextConfiguration(initializers = CloudTestDatabaseGuard.class)
-class R31_ApiContractIntegrationTest {
+public class R31_ApiContractIntegrationTest {
     private static final Path RECORDED = Path.of("src/test/resources/contract/api-shapes.json");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}.*)?");
     private static final Pattern NUMERIC_KEY = Pattern.compile("\\d+");
@@ -202,7 +202,7 @@ class R31_ApiContractIntegrationTest {
     }
 
     // ---- shapes ----
-    static JsonNode shape(JsonNode node) {
+    public static JsonNode shape(JsonNode node) {
         if (node == null || node.isMissingNode()) return TextNode.valueOf("absent");
         if (node.isNull()) return TextNode.valueOf("null");
         if (node.isBoolean()) return TextNode.valueOf("boolean");
@@ -284,10 +284,16 @@ class R31_ApiContractIntegrationTest {
         shapes.forEach(actual::set);
         if (Boolean.getBoolean("contract.update") || !Files.exists(RECORDED)) {
             Files.createDirectories(RECORDED.getParent());
+            if (Files.exists(RECORDED)) {
+                JsonNode known = mapper.readTree(Files.readString(RECORDED)).get("identityContracts");
+                if (known != null) ((ObjectNode)actual).set("identityContracts",known);
+            }
             Files.writeString(RECORDED, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(actual) + System.lineSeparator());
             return;
         }
         JsonNode expected = mapper.readTree(Files.readString(RECORDED));
+        // 同一快照里的统一身份 HTTP 契约由 R39 在两套网络栈上校验。
+        ((ObjectNode) expected).remove("identityContracts");
         var problems = new ArrayList<String>();
         var labels = new TreeSet<String>();
         expected.fieldNames().forEachRemaining(labels::add);

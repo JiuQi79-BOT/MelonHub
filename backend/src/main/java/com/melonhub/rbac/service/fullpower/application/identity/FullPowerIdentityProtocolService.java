@@ -18,11 +18,13 @@ public class FullPowerIdentityProtocolService implements IdentityProtocolUseCase
         this.catalog = catalog;
     }
 
+    @Transactional
     @Override
     public Map<String, Object> login(Requests.IdentityLogin body) {
         return catalog.login(body);
     }
 
+    @Transactional
     @Override
     public void logout(String header) {
         catalog.logout(header);
@@ -71,6 +73,7 @@ public class FullPowerIdentityProtocolService implements IdentityProtocolUseCase
         return catalog.auditLogs(header, actor, actorId, keyword, from, to, page, pageSize);
     }
 
+    @Transactional
     @Override
     public Map<String, Object> writeAuditLog(String header, String applicationKey, Requests.IdentityAuditWrite body) {
         return catalog.writeAuditLog(header, applicationKey, body);
