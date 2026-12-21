@@ -20,7 +20,7 @@ RESPONSES = {
     "/api/auth/console/me": dict(username="admin", displayName="演示管理员", roleName="平台管理",
         role="SUPER_ADMIN", allApplications=True, allDepartments=True, departmentIds=[], applicationIds=[],
         functions=["org.view", "system.view", "authorization.view", "authorization.assign",
-                   "authorization.configure", "authorization.import", "governance.view", "user.manage", "audit.view"]),
+                   "authorization.configure", "authorization.import", "governance.view", "user.manage", "audit.view", "role.manage"]),
     "/api/health": dict(status="UP", database="UP", cache="UP"),
     "/api/admin/system/status": dict(
         counts=dict(users=1, enabledUsers=1, roles=1, permissions=1, assignments=1,
@@ -36,6 +36,8 @@ RESPONSES = {
     ROOT + "/roles": [ROLE],
     ROOT + "/constraints": [],
     ROOT + "/governance": dict(items=[], total=0),
+    **{ROOT + f"/console-operators/{uid}/scope": None for uid in (4, 81)},
+    **{ROOT + f"/users/{uid}/applications/2/audit-scope": dict(departmentIds=[]) for uid in (4, 81)},
     ROOT + "/users/81/roles": [],
     ROOT + "/users/4/roles": [dict(roleId=3, grantId="test", grantedBy="demo", expiresAt=None)],
     ROOT + "/applications/2/permissions": [PERMISSION],
@@ -99,6 +101,12 @@ def check(page, base):
                 page.locator(".ant-modal-close").first.click()
                 page.locator(".ant-modal").first.wait_for(state="hidden")
             if "tab=grants" in path:
+                audit = page.locator(".ant-select").filter(has_text="选择可读取审计日志的部门")
+                audit.click()
+                option = page.locator(".ant-select-dropdown:visible .ant-select-item-option-content").filter(has_text="教研室")
+                option.wait_for()
+                assert option.evaluate("el => el.clientWidth >= el.scrollWidth"), (width, option.bounding_box())
+                page.keyboard.press("Escape")
                 page.get_by_text("组合分配", exact=True).first.click()
                 page.get_by_text("组合分配全局角色", exact=True).wait_for()
                 page.locator(".ant-modal-close").first.click()

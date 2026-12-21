@@ -351,7 +351,7 @@ const submitDecision = () => run(async () => {
     </a-tab-pane>
     <a-tab-pane v-if="globalScope" key="grants" tab="用户角色">
       <a-space wrap class="authorization-space">
-        <UserPicker v-model:value="userId" :initial-user="initialUser" class="authorization-select" />
+        <UserPicker v-model:value="userId" :initial-user="initialUser" class="authorization-select authorization-user" />
         <a-select v-model:value="grantRole" :options="eligibleRoles" class="authorization-select" placeholder="选择全局角色" />
         <a-date-picker v-model:value="expiresAt" show-time value-format="YYYY-MM-DDTHH:mm:ssZ" placeholder="到期时间（可空）" />
         <GuardedButton fn="authorization.assign" type="primary" :disabled="!scopedUser || !grantRole" :loading="busy" @click="assign">保存分配</GuardedButton>
@@ -511,5 +511,7 @@ const submitDecision = () => run(async () => {
 
 <style scoped>
 .authorization-space { margin-bottom: 12px; }
-.authorization-select { width: min(240px, 100%); }
+.authorization-space :deep(.ant-space-item) { max-width: 100%; min-width: 0; }
+.authorization-select { width: 240px; max-width: 100%; }
+.authorization-user { width: 320px; }
 </style>
