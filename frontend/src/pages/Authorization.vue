@@ -27,11 +27,14 @@ const error = ref(''), busy = ref(false)
 const editPermission = ref(false)
 const permissionId = ref<number>()
 const permissionDraft = ref(newPermission())
-type OperatorScope = { kind: 'PLATFORM' | 'DEPARTMENT' | 'APPLICATION'; targetId?: number }
-const operatorScope = ref<OperatorScope>({ kind: 'DEPARTMENT' })
+type OperatorScope = { kind: 'PLATFORM' | 'DEPARTMENT' | 'APPLICATION'; targetId?: number; departmentIds?: number[] }
+const operatorScope = ref<OperatorScope>({ kind: 'DEPARTMENT', departmentIds: [] })
 const operatorScopeReady = ref(false)
-const validScope = computed(() => operatorScope.value.kind === 'PLATFORM' ||
-  !!operatorScope.value.targetId)
+const validScope = computed(() => {
+  const { kind, targetId, departmentIds } = operatorScope.value
+  if (kind === 'DEPARTMENT') return !!departmentIds?.length && departmentIds.length <= 200
+  return kind === 'PLATFORM' || !!targetId
+})
 const scopeKindOptions = [
   { value: 'PLATFORM', label: '平台范围' },
   { value: 'DEPARTMENT', label: '部门范围' },
@@ -118,16 +121,23 @@ async function loadGrants() {
   }
 }
 
+function changeOperatorScopeKind(kind: OperatorScope['kind']) {
+  operatorScope.value = { kind, departmentIds: [] }
+}
+
 async function loadOperatorScope() {
   const id = scopedUser.value
   operatorScopeReady.value = false
-  operatorScope.value = { kind: 'DEPARTMENT' }
+  changeOperatorScopeKind('DEPARTMENT')
   if (!canViewGrants.value || !id || !hub.can('role.manage')) return
   try {
     const current = await get<OperatorScope | null>(authorizationPath + '/console-operators/' + id + '/scope')
     if (scopedUser.value !== id) return
     if (current) {
-      operatorScope.value = { kind: current.kind, targetId: current.targetId ?? undefined }
+      const { kind, targetId, departmentIds } = current
+      operatorScope.value = kind === 'DEPARTMENT'
+        ? { kind, departmentIds: departmentIds ?? (targetId ? [targetId] : []) }
+        : { kind, targetId: targetId ?? undefined }
     }
     operatorScopeReady.value = true
   } catch (exception) {
@@ -240,8 +250,8 @@ const assign = () => run(async () => {
 
 const saveOperatorScope = () => run(async () => {
   if (!scopedUser.value || !operatorScopeReady.value || !validScope.value) return
-  const { kind, targetId } = operatorScope.value
-    const body = { kind, targetId: kind === 'PLATFORM' ? null : targetId }
+  const { kind, targetId, departmentIds } = operatorScope.value
+  const body = kind === 'DEPARTMENT' ? { kind, departmentIds } : { kind, targetId: kind === 'PLATFORM' ? null : targetId }
   await send('PUT', authorizationPath + '/console-operators/' + scopedUser.value + '/scope', body)
 })
 
@@ -359,8 +369,8 @@ const submitDecision = () => run(async () => {
         <p class="muted">授予平台角色后还需设置管理范围。应用范围只管理指定应用，不能管理组织用户或部门。</p>
         <a-space wrap>
           <a-select v-model:value="operatorScope.kind" :options="scopeKindOptions" class="authorization-select"
-                    @change="operatorScope.targetId = undefined" />
-          <a-select v-if="operatorScope.kind === 'DEPARTMENT'" v-model:value="operatorScope.targetId"
+                    @change="changeOperatorScopeKind" />
+          <a-select v-if="operatorScope.kind === 'DEPARTMENT'" v-model:value="operatorScope.departmentIds" mode="multiple"
                     :options="hub.departmentOptions" class="authorization-select" placeholder="选择部门" />
           <a-select v-if="operatorScope.kind === 'APPLICATION'" v-model:value="operatorScope.targetId"
                     :options="hub.applicationOptions" class="authorization-select" placeholder="选择软件" />
