@@ -147,3 +147,11 @@ docker service logs --since 2m --timestamps -f melonhub_melonhub-backend
 
 - 当前前端挂载 `mh-r2-web-42u1-live`、`mh-r2-web-42u3` 和 `mh-r2-web-42u3-live-start`。首项是兼容资源包，检查版本时同时核对启动配置和首页所引用的 `index-DIDJiagy.js`。
 - 在受限发布目录用 `sha256sum --check release42u3.sha256` 和 `python3 deploy42u3.py verify` 复核。若此次前端需要回退，在确认仍为本次发布配置后执行 `python3 deploy42u3.py rollback`，恢复旧首页并保留两版资源。该操作只适用于本次前端更新，无需恢复业务库。
+
+## V44 Spring Security 后端更新
+
+2026-12-23（北京时间）将提交 `447f43bd45bc` 发布至正式 FullPower 后端。沿用服务镜像、工作节点和配置挂载方式，新增 Spring Security 依赖随校验过的 Swarm Config 分发。迁移源码与 V44 发布一致，本次只更新 MelonHub 后端。
+
+- 本机隔离 MySQL 回归 Structured 50 项、DDD 50 项、FullPower 51 项全部通过。FullPower 使用项目专用 Redis 验证响应式 HTTP 契约、会话失效和缓存命中。三种独立制品均通过制品检查。
+- 正式 Swarm 更新完成，后端 `1/1`，MySQL、MongoDB 和 Redis 均为 `UP`。控制台登录、会话查询和全局角色列表返回 200。匿名管理请求返回 401，旧登录入口返回 410。课程教师与学生登录及各自权限检查正常，测试会话已注销。从运行日志按请求编号核对到响应式控制器记录。
+- 管理节点的受限发布目录 `mh-security-447f43bd45bc` 保存发布摘要、前一版服务规格和核验脚本。需回退时，先确认后端仍为这次发布版本，在该目录执行 `python3 release.py rollback`。本次变更可单独回退后端配置并复验健康接口。
