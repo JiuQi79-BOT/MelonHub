@@ -2,6 +2,21 @@
 
 - 代码基线：`main` @ `9db1247`。
 
+## 当前验收索引
+
+| 清单 | 现行实现和验收范围 |
+|---|---|
+| W01 三套后端 | 15 个同步用例按策略独立装配，FullPower 另有响应式用例。三份制品已分别构建和检查，同步 HTTP 契约和策略依赖边界有测试。三套仍共享 JPA 映射等技术基础设施。[架构与独立打包](ARCHITECTURE.md) |
+| W02 MySQL 业务库 | 已切换为 MySQL，MongoDB 独立承载运行日志。历史数据有对账及按主键补缺流程。[/api/health 与部署记录](../deploy/README.md) |
+| W03 RBAC2 约束 | 两种关系均支持基数、互斥和共现，三策略分别实现校验。支持约束配置和状态查询，测试注册了时间窗校验器以核对开闭原则。[需求与测试](requirements.md) |
+| W04 BCrypt、AES、HMAC | 三类业务记录已验签并覆盖篡改后的 409，历史数据由 Flyway 分批回填。验签失败可从运行日志追踪。未核实失败必定另写独立的业务审计事件。[数据保护](ARCHITECTURE.md) |
+| W05 MongoDB 日志 | 独立日志库按月保存，支持按请求号、操作人和时间查找，写入失败有降级测试。三层日志取决于请求实际经过的组件，认证阶段直接拒绝的请求不会进入控制器或持久化层。[日志与回归](验证记录.md) |
+| W06 Redis 读缓存 | 三策略使用 Spring Cache，覆盖命中、撤权失效、到期和故障回源。FullPower 响应式热读也有数据库查询次数断言。[缓存验收](需求与验收对照.md) |
+| W07 WebFlux 与 R2DBC | FullPower 已分流五条身份接口，有 HTTP 契约、k6 对比和 Redis 热读验证。历史正式日志只有 35 条 HTTP 完成事件，两条单项查询按同一鉴权调用链纳入，缺少独立频次样本。[选取与负载验证](验证记录.md) |
+| W08 领域模型图 | [领域模型总图](uml/domain-model.svg)与[三策略视角](后端UML与代码导读.md)均已生成。总图还未标注 V43 的 `console_scope_extra_departments` 表。 |
+| W09 需求与测试 | 需求追踪覆盖 41 个编号，含正常、异常与边界。测试包含真实 HTTP、后端单元测试和前端组件测试。覆盖率有 V41 对比记录，Spring Security 变更后有专项回归，暂无同口径的全量覆盖率对比。[需求追踪矩阵](需求追踪矩阵.md) |
+| W10 四种设计比较 | 比较九个维度，已复核 29 段示例及其源码定位。[四种后端设计比较](四种后端设计比较.md) |
+
 ## 2026-12-22 验收状态 · V42
 
 本轮核对 W01、W03、W06、W08、W09。服务实现之间没有引用，使用三个 Maven profile 构建并启动独立 JAR。服务层复用的缓存名称位于 [service.port.common](../backend/src/main/java/com/melonhub/rbac/service/port/common/MelonHubCacheNames.java)，各自声明缓存操作。旧清单中的 `service.common.cache` 为拟定路径。三套角色约束均按继承后集合判断，覆盖父角色修改和既有持有人。详见[架构与七大原则](ARCHITECTURE.md#principles)、[图件和课程技能](后端UML与代码导读.md)、[真实页面验收](验证记录.md)。
@@ -213,7 +228,9 @@
 
 ## W08 Domain 图（P0）
 
-**V42 验收**　采用课程参考仓库 `c2301ef` 中的 `uml-class-sequence-diagrams` 技能。三套约束类图与角色继承顺序图均可从[代码导读](后端UML与代码导读.md)打开，文末列有技能来源、检查项及导出命令。
+**领域模型总图**　[SVG](uml/domain-model.svg) · [PNG](uml/domain-model.png) · [PlantUML 四页源文件](uml/domain-model.puml)。分策略查看[结构化](uml/domain-model_001.svg)、[DDD](uml/domain-model_002.svg)和[FullPower](uml/domain-model_003.svg)的约束类图。
+
+**V42 验收**　采用课程参考仓库 `c2301ef` 中的 `uml-class-sequence-diagrams` 技能。[代码导读](后端UML与代码导读.md)也提供包图、角色继承顺序图、技能来源和导出命令。
 
 **用户原话**：绘制 Domain 图，按业务职责划分对象，一个领域对象对应多张表（按照 UML 图 skill）。
 
@@ -263,7 +280,7 @@
 
 **要做**
 
-1. 更新 `doc/结构化设计与DDD设计的区别与联系.md`（不新建），扩写为四种设计比较；同步更新 `doc/ARCHITECTURE.md` 与 `doc/后端UML与代码导读.md` 的对应章节。
+1. 更新 `doc/四种后端设计比较.md`（不新建），扩写为四种设计比较；同步更新 `doc/ARCHITECTURE.md` 与 `doc/后端UML与代码导读.md` 的对应章节。
 2. 比较维度：职责归属（数据+行为放哪）、跨对象业务如何协调、数据访问从哪里发起、事务边界在哪、可测试性、对存储技术更换的抵抗力、代码量、团队理解成本、与课程参考仓库的一致性。
 3. 每个维度用一个**本项目真实代码片段**对照（同一用例在三套实现中的写法，例如"授予角色并校验 RBAC2 共现约束"），不要用伪代码。
 4. 函数式设计一节：只比较，不实现。说明其核心（不可变数据、纯函数、组合、代数效应）与前三种的异同；并指出 structured/ddd/fullpower 现有代码中已经出现的函数式痕迹（Java record、`Stream` 用法、`Map.of`、无副作用静态工厂等），给出具体类名和方法名。

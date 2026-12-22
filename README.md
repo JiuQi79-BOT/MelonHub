@@ -47,8 +47,8 @@ MelonHub 控制台也作为应用 `melonhub-console` 参与全局授权。打开
 - [答辩整改逐项验收记录](doc/答辩整改验收记录.md)
 - [MongoDB 员工数据导入](doc/MongoDB员工数据导入.md)
 - [双系统操作手册](doc/双系统操作手册.md)
-- [后端 UML 与代码导读](doc/后端UML与代码导读.md)
-- [结构化、DDD、满血模型和函数式设计比较](doc/结构化设计与DDD设计的区别与联系.md)
+- [领域模型总图](doc/uml/domain-model.svg)及[后端 UML 与代码导读](doc/后端UML与代码导读.md)
+- [结构化、DDD、满血模型和函数式设计比较](doc/四种后端设计比较.md)
 - [课程权限接入核对](doc/课程权限接入核对.md)：老师课程系统实际运行镜像、身份客户端及操作权限调用边界。
 
 ## 本机开发
@@ -56,7 +56,7 @@ MelonHub 控制台也作为应用 `melonhub-console` 参与全局授权。打开
 1. 启动 Docker Desktop。
 2. 按 [本地 Docker 运行说明](doc/本地Docker运行.md) 配置根目录 `.env`，显式选用 `local`。本机需要 Redis 调试时，再配置专用容器和随机密码。
 3. 双击 [start-all.cmd](start-all.cmd) 启动本机前后端和所选依赖。
-4. 访问 `http://127.0.0.1:5174`，使用所选数据库中的管理员凭据。首次运行空库时，初始管理员由 `.env` 中的 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD` 创建。
+4. 访问 `http://127.0.0.1:5174`，使用所选数据库中的统一管理员凭据。首次运行空库时，按[统一控制台初始化步骤](deploy/README.md#统一控制台切换)设置初始账号。
 5. 双击 [stop-all.cmd](stop-all.cmd) 停止本项目服务和专用 Redis，保留共享 MySQL 和其他程序。
 
 命令行可执行 `./scripts/start-all.ps1 -NoBrowser` 和 `./scripts/stop-all.ps1`。前端固定 5174、后端固定 8080，端口被其他程序占用时明确报错，不自动切换。启动器会复用健康实例，源码或配置更新后先停再启；`-Rebuild` 可强制打包后端。后台日志在 `.local/logs/`。

@@ -25,7 +25,7 @@ function Import-MelonRuntimeConfiguration($Values) {
     }
     if ($backendStrategy -notin @('structured','ddd','fullpower')) { throw 'MELONHUB_BACKEND_STRATEGY must be structured, ddd or fullpower in .env.' }
     $prefix = if ($Values['SPRING_PROFILES_ACTIVE'] -eq 'local') { 'LOCAL_DB_' } else { 'CLOUD_DB_' }
-    foreach ($name in @(($prefix + 'HOST'),($prefix + 'PORT'),($prefix + 'NAME'),($prefix + 'USERNAME'),($prefix + 'PASSWORD'),'ADMIN_PASSWORD')) {
+    foreach ($name in @(($prefix + 'HOST'),($prefix + 'PORT'),($prefix + 'NAME'),($prefix + 'USERNAME'),($prefix + 'PASSWORD'))) {
         if (-not $Values[$name]) { throw "$name must be configured in .env." }
     }
     if ($backendStrategy -eq 'fullpower' -and -not $Values['MELONHUB_FULLPOWER_R2DBC_URL'] -and $Values[$prefix + 'HOST'].Contains('_')) {
@@ -33,7 +33,11 @@ function Import-MelonRuntimeConfiguration($Values) {
     }
     if ($Values[$prefix + 'NAME'] -ne 'melonhub_rbac') { throw ($prefix + 'NAME must be melonhub_rbac.') }
     if ($prefix -eq 'LOCAL_DB_' -and $Values['LOCAL_DB_HOST'] -notin @('127.0.0.1','localhost')) { throw 'LOCAL_DB_HOST must be 127.0.0.1 or localhost.' }
-    if ($Values['ADMIN_PASSWORD'].Length -lt 12) { throw 'ADMIN_PASSWORD must contain at least 12 characters.' }
+    if (($Values['MELONHUB_UNIFIED_CONSOLE_ENABLED'] -ne 'true' -or
+            $Values['MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN'] -eq 'true') -and
+            $Values['ADMIN_PASSWORD'].Length -lt 12) {
+        throw 'ADMIN_PASSWORD must contain at least 12 characters when administrator initialization is enabled.'
+    }
     if ($Values['CACHE_ENABLED'] -ne 'false' -and -not $Values['REDIS_PASSWORD']) { throw 'REDIS_PASSWORD must be configured in .env, or set CACHE_ENABLED=false.' }
     if ($Values['SERVER_PORT'] -and $Values['SERVER_PORT'] -ne '8080') { throw 'The frontend proxy requires SERVER_PORT=8080.' }
     if ($Values['SERVER_ADDRESS'] -and $Values['SERVER_ADDRESS'] -ne '127.0.0.1') { throw 'The local launcher requires SERVER_ADDRESS=127.0.0.1.' }

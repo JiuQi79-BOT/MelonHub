@@ -2,6 +2,8 @@
 
 先看全局角色和权限的两条关系，再按策略看校验在何处执行。每张图保留 PlantUML、SVG 和 PNG。领域图的四页共用同一份源文件。
 
+**领域模型总图**　[直接打开 SVG](uml/domain-model.svg) · [打开 PNG](uml/domain-model.png)。图中按业务对象标注 MySQL 表与 MongoDB 日志集合。
+
 | 主题 | 源文件 | 矢量图 | 位图 |
 |---|---|---|---|
 | 全局角色、应用与组织 | [PlantUML](uml/domain-model.puml) | [SVG](uml/domain-model.svg) | [PNG](uml/domain-model.png) |

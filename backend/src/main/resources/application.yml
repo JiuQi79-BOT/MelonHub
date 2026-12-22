@@ -83,7 +83,7 @@ management:
 melonhub:
   backend-strategy: ${MELONHUB_BACKEND_STRATEGY:@strategy.default@}
   admin-username: ${ADMIN_USERNAME:admin}
-  admin-password: ${ADMIN_PASSWORD}
+  admin-password: ${ADMIN_PASSWORD:}
   admin-password-reset: ${ADMIN_PASSWORD_RESET:false}
   admin-security:
     max-failures: 5

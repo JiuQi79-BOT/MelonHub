@@ -4,22 +4,11 @@ param(
     [string]$DepartmentName = '课程项目管理',
     [string]$DepartmentCode = 'course',
     [string]$ApplicationName = '课程项目管理系统',
-    [string]$ApplicationCode = 'course-project-management'
+    [string]$ApplicationCode = 'course-project-management',
+    [pscredential]$AdministratorCredential
 )
 
 $ErrorActionPreference = 'Stop'
-
-function Read-RootConfiguration {
-    $path = Join-Path $PSScriptRoot '..\.env'
-    if (-not (Test-Path -LiteralPath $path)) { throw '根目录 .env 不存在。' }
-    $values = @{}
-    foreach ($line in Get-Content -LiteralPath $path -Encoding UTF8) {
-        if ($line -match '^\s*#' -or $line -notmatch '=') { continue }
-        $pair = $line -split '=', 2
-        $values[$pair[0]] = $pair[1]
-    }
-    return $values
-}
 
 function Invoke-MelonApi {
     param(
@@ -145,9 +134,13 @@ foreach ($row in $rows) {
     }
 }
 if (@($rows | Group-Object username | Where-Object Count -gt 1).Count) { throw 'CSV 用户名重复' }
-$configuration = Read-RootConfiguration
+if (-not $AdministratorCredential) {
+    $AdministratorCredential = Get-Credential -Message '输入当前统一控制台管理员凭据'
+}
+if (-not $AdministratorCredential) { throw '需要统一控制台管理员凭据。' }
 $session = Invoke-MelonApi -Method POST -Path '/api/auth/console/login' -Body @{
-    username = $configuration.ADMIN_USERNAME; password = $configuration.ADMIN_PASSWORD
+    username = $AdministratorCredential.UserName
+    password = $AdministratorCredential.GetNetworkCredential().Password
 }
 $token = [string]$session.accessToken
 try {
