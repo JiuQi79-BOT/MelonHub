@@ -64,6 +64,16 @@ public class AdminController {
     // ---- applications and API keys ----
     @RequiresFunction(ORG_VIEW)
     @GetMapping("/applications") Object applications(HttpServletRequest req) { return r.applications(AdminAccess.of(req).visibleApplications()); }
+    /** Read-only selectors in authorization do not need access to the user directory, keys or contacts. */
+    @RequiresFunction(AUTHORIZATION_VIEW)
+    @GetMapping("/authorization/applications")
+    Object authorizationApplications(HttpServletRequest req) {
+        AdminPrincipal operator = AdminAccess.allDepartments(req);
+        return r.applications(operator.visibleApplications()).stream()
+                .map(app -> Map.of("id", app.get("id"), "name", app.get("name"),
+                        "code", app.get("code"), "enabled", app.get("enabled"))).toList();
+    }
+
     @RequiresFunction(APPLICATION_MANAGE)
     @PostMapping("/applications") Object application(@Valid @RequestBody Requests.Application b, HttpServletRequest req) {
         AdminPrincipal operator = AdminAccess.of(req);
@@ -152,7 +162,7 @@ public class AdminController {
                                                     @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
                                                     @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,
                                                     HttpServletRequest req) {
-        return r.events(departmentId, applicationId, visible(AdminAccess.of(req)), actor, action, keyword, from, to, 1, 5000);
+        return r.events(departmentId, applicationId, AdminAccess.of(req).auditVisibility(), actor, action, keyword, from, to, 1, 5000);
     }
     @RequiresFunction(AUDIT_VIEW)
     @GetMapping("/audit") Object audit(@RequestParam(required=false) Long departmentId, @RequestParam(required=false) Long applicationId,
@@ -162,7 +172,7 @@ public class AdminController {
                                        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,
                                        @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size, HttpServletRequest req) {
         AdminPrincipal principal = AdminAccess.of(req);
-        return r.events(departmentId, applicationId, visible(principal), actor, action, keyword, from, to, page(page), size(size));
+        return r.events(departmentId, applicationId, principal.auditVisibility(), actor, action, keyword, from, to, page(page), size(size));
     }
 
     /** 查询独立 MongoDB 运行日志，日志库不可用时返回空结果并保留业务审计查询。 */

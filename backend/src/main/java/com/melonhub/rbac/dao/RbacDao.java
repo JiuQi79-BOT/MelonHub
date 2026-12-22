@@ -1,5 +1,8 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;
+import com.melonhub.rbac.service.port.error.ApiException;
+
 import com.melonhub.rbac.service.port.common.Visibility;
 
 import com.melonhub.rbac.dao.Jpql.Where;
@@ -168,13 +171,26 @@ public class RbacDao implements AuthorizationSubjects {
     public long createApplication(String name, String code, String description, String owner) {
         return persisted(new Application().setName(name).setCode(code).setDescription(description).setOwner(owner).setEnabled(true)).getId();
     }
+    private void protectConsole(long id) {
+        if (label("applications", id).filter(row -> ConsoleIdentityUseCase.APPLICATION_CODE.equals(row[1])).isPresent()) {
+            throw ApiException.conflict("内置控制台不可改码、停用或删除");
+        }
+    }
+
     public int updateApplication(long id, String name, String code, String description, String owner) {
+        if (!ConsoleIdentityUseCase.APPLICATION_CODE.equals(code)) protectConsole(id);
         return update("update Application a set a.name = :name, a.code = :code, a.description = :description, a.owner = :owner where a.id = :id",
                 "name", name, "code", code, "description", description, "owner", owner, "id", id);
     }
-    public int applicationStatus(long id, boolean enabled) { return update("update Application a set a.enabled = :enabled where a.id = :id", "enabled", enabled, "id", id); }
+    public int applicationStatus(long id, boolean enabled) {
+        if (!enabled) protectConsole(id);
+        return update("update Application a set a.enabled = :enabled where a.id = :id", "enabled", enabled, "id", id);
+    }
     /** Keys, webhooks, administrator grants and their rows go with it (ON DELETE CASCADE). */
-    public int deleteApplication(long id) { return update("delete from Application a where a.id = :id", "id", id); }
+    public int deleteApplication(long id) {
+        protectConsole(id);
+        return update("delete from Application a where a.id = :id", "id", id);
+    }
 
     public List<Map<String,Object>> keys(long app) {
         return rows("""
@@ -284,6 +300,7 @@ public class RbacDao implements AuthorizationSubjects {
     public int userStatus(long id, boolean enabled) {
         User u = em.find(User.class, id, LockModeType.PESSIMISTIC_WRITE);
         if (u == null) return 0;
+        if (!enabled) ConsoleRecovery.protectUser(em, id);
         u.setEnabled(enabled).setSecurityVersion(u.getSecurityVersion() + 1);
         em.flush();
         return 1;
@@ -294,7 +311,9 @@ public class RbacDao implements AuthorizationSubjects {
         em.flush();
     }
     /** Memberships, assignments and contexts go with the user (ON DELETE CASCADE); governance history keeps the names. */
-    public int deleteUser(long id) { return update("delete from User u where u.id = :id", "id", id); }
+    public int deleteUser(long id) {
+        ConsoleRecovery.protectUser(em, id);
+        return update("delete from User u where u.id = :id", "id", id); }
     public List<Long> userDepartments(long user) {
         return query("select m.department.id from Membership m where m.user.id = :user", Long.class, "user", user).getResultList();
     }

@@ -14,7 +14,11 @@ import com.melonhub.rbac.config.UnifiedConsoleBootstrap;
 import com.melonhub.rbac.dao.AuthorizationDao;
 import com.melonhub.rbac.dao.IdentityDao;
 import com.melonhub.rbac.dao.RbacDao;
-import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
+import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeInput;
+import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind;
+import com.melonhub.rbac.dto.AuthorizationContracts.GrantInput;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.SecurityIntegrationSupport;
@@ -106,7 +110,9 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
                 VALUES (?, 'drift.login', 'Drift', 'LOGIN', 0, TRUE)
                 """, a1);
         long external = authorizations.permission(a1, "drift.login").orElseThrow().id();
-        grants.saveRole(seed.id(), new RoleInput(seed.code(), seed.name(), seed.description(), true, Set.of(), Set.of(external)), "test");
+        var drift = authorizations.role(seed.id()).orElseThrow();
+        drift.configure(seed.code(), seed.name(), seed.description(), true, Set.of(), Set.of(external));
+        authorizations.save(drift, false);
 
         assertThatThrownBy(() -> bootstrapFor(username, PASSWORD).run(null))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("limited to the console");
@@ -121,6 +127,40 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
         assertThatThrownBy(() -> bootstrapFor(username, "short").run(null))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("at least 12 characters");
         assertThat(identity.userByExternalId(username)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"scope", "expiry", "disable", "delete", "revoke"})
+    void lastPlatformRecoveryUserCannotBeLost(String mutation) throws Exception {
+        String username = "guard-" + suffix;
+        bootstrapFor(username, PASSWORD).run(null);
+        long id = identity.credential(username).orElseThrow().userId();
+        AdminPrincipal operator = console.operator("Bearer " + console.login(username, PASSWORD, null).accessToken());
+        long role = grants.roles().stream().filter(r -> r.code().equals(ConsoleIdentityUseCase.RECOVERY_ROLE)).findFirst().orElseThrow().id();
+        assertThatThrownBy(() -> {
+            switch (mutation) {
+                case "scope" -> grants.saveConsoleScope(id, new ConsoleScopeInput(ConsoleScopeKind.APPLICATION, a1), "test");
+                case "expiry" -> grants.grant(id, role, new GrantInput(java.time.Instant.now().plusSeconds(3600)), "test");
+                case "disable" -> users.userStatus(id, false);
+                case "delete" -> users.deleteUser(id);
+                case "revoke" -> grants.revoke(id, role, operator);
+            }
+        }).isInstanceOf(ApiException.class).hasMessageContaining("另一位");
+    }
+
+    @Test
+    void secondPermanentAdministratorAllowsHandover() throws Exception {
+        String username = "outgoing-" + suffix;
+        bootstrapFor(username, PASSWORD).run(null);
+        long id = identity.credential(username).orElseThrow().userId();
+        AdminPrincipal operator = console.operator("Bearer " + console.login(username, PASSWORD, null).accessToken());
+        long role = grants.roles().stream().filter(r -> r.code().equals(ConsoleIdentityUseCase.RECOVERY_ROLE)).findFirst().orElseThrow().id();
+        String successor = "incoming-" + suffix;
+        long other = credentials.provisionUser(new Requests.User(successor, successor, "", List.of()), PASSWORD, "test");
+        grants.grant(other, role, new GrantInput(null), "test", operator);
+        grants.saveConsoleScope(other, new ConsoleScopeInput(ConsoleScopeKind.PLATFORM, null), "test");
+        grants.revoke(id, role, operator);
+        assertThat(grants.grants(id)).isEmpty();
     }
 
     private UnifiedConsoleBootstrap bootstrapFor(String username, String password) {

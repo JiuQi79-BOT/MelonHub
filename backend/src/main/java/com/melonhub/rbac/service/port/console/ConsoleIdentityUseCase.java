@@ -9,6 +9,7 @@ import java.util.Set;
 
 public interface ConsoleIdentityUseCase {
     String APPLICATION_CODE = "melonhub-console";
+    String RECOVERY_ROLE = "platform.superadmin";
 
     record Session(String accessToken, Instant expiresAt, long userId) {}
     record Principal(long id, String username, String name, EffectivePermissions permissions) {}

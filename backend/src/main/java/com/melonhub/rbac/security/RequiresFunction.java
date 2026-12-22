@@ -14,4 +14,6 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 public @interface RequiresFunction {
     AdminFunction[] value();
+    /** Some composite actions, such as importing role grants, require every listed permission. */
+    boolean all() default false;
 }

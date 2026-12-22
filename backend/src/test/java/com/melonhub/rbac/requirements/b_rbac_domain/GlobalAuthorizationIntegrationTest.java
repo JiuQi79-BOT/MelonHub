@@ -41,6 +41,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
     private static final String AUTHORIZATION = "/api/admin/authorization";
     @Autowired private IdentityUseCase identity;
+    @Autowired private com.melonhub.rbac.controller.ConsoleActionCatalog consoleCatalog;
     @Autowired private WebhookUseCase webhooks;
     private String operator;
     private long user;
@@ -183,7 +184,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         long console = db.queryForObject("SELECT id FROM applications WHERE code=?", Long.class,
                 ConsoleIdentityUseCase.APPLICATION_CODE);
         long manageAccounts = db.queryForObject("SELECT id FROM application_permissions WHERE application_id=? AND code=?",
-                Long.class, console, "account.manage");
+                Long.class, console, "user.credentials");
         long parent = role(Set.of(manageAccounts), Set.of());
         long inherited = role(Set.of(buttonOne), Set.of(parent));
         String limitedOperator = login(account(AdminPrincipal.ADMIN, null));
@@ -389,6 +390,81 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         mvc.perform(get("/api/auth/console/me").header("Authorization", token)).andExpect(status().isUnauthorized());
     }
 
+    private long consolePermission(String code) {
+        return db.queryForObject("""
+                SELECT p.id FROM application_permissions p JOIN applications a ON a.id=p.application_id
+                WHERE a.code=? AND p.code=?
+                """, Long.class, ConsoleIdentityUseCase.APPLICATION_CODE, code);
+    }
+
+    @Test
+    void consoleCatalogSupportsClassProxiesUsedByLayerLogging() {
+        var proxy = new org.springframework.aop.framework.ProxyFactory(consoleCatalog);
+        proxy.setProxyTargetClass(true);
+        assertThat(proxy.getProxy()).isInstanceOf(com.melonhub.rbac.controller.ConsoleActionCatalog.class);
+    }
+
+    @Test
+    void consoleCatalogReflectsRealMenuButtonChecksAndProtectsBuiltins() throws Exception {
+        long app = db.queryForObject("SELECT id FROM applications WHERE code=?", Long.class, ConsoleIdentityUseCase.APPLICATION_CODE);
+        String base = AUTHORIZATION + "/applications/" + app;
+        var catalog = mapper.readTree(send(get(base + "/api-catalog"), null).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
+        assertThat(catalog.size()).isGreaterThan(60);
+        boolean foundImport = false, foundView = false, foundDecision = false;
+        for (var operation : catalog) {
+            String path = operation.get("route").asText();
+            var ids = operation.get("permissionIds");
+            if (path.endsWith("/role-grants/import")) {
+                foundImport = true;
+                assertThat(operation.get("allRequired").asBoolean()).isTrue();
+                assertThat(Set.of(ids.get(0).asLong(), ids.get(1).asLong()))
+                        .containsExactlyInAnyOrder(consolePermission("authorization.import"), consolePermission("authorization.assign"));
+            } else if (path.equals(AUTHORIZATION + "/applications")) {
+                foundView = true;
+                assertThat(ids.get(0).asLong()).isEqualTo(consolePermission("authorization.view"));
+            } else if (path.contains("governance") && ids.size() == 2) {
+                foundDecision = true;
+                assertThat(operation.get("allRequired").asBoolean()).isFalse();
+            }
+        }
+        assertThat(foundImport && foundView && foundDecision).isTrue();
+        assertThat(db.queryForObject("SELECT kind FROM application_permissions WHERE id=?", String.class,
+                consolePermission("org.view"))).isEqualTo("MENU");
+        assertThat(db.queryForObject("SELECT parent_id FROM application_permissions WHERE id=?", Long.class,
+                consolePermission("user.status"))).isEqualTo(consolePermission("console.users"));
+        send(post(base + "/api-catalog"), new OperationInput("demo", "示例", Method.GET, "/demo", true))
+                .andExpect(status().isConflict());
+        send(delete(base + "/permissions/" + consolePermission("user.status")), null).andExpect(status().isConflict());
+        send(patch("/api/admin/applications/" + app + "/status"), new Requests.Enabled(false)).andExpect(status().isConflict());
+        send(put("/api/admin/applications/" + app), new Requests.Application("平台", "renamed", ""))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void authorizationReaderCanSelectOnlyItsApplicationWithoutOrganizationRead() throws Exception {
+        String username = "reader-" + suffix;
+        user = identity.provisionUser(new Requests.User("授权查看", username, "", List.of()), PASSWORD, "test");
+        long roleId = role(Set.of(consolePermission("authorization.view"), consolePermission("user.status")), Set.of());
+        send(put(grantPath(roleId)), Map.of()).andExpect(status().isOk());
+        send(put(AUTHORIZATION + "/console-operators/" + user + "/scope"), Map.of("kind", "APPLICATION", "targetId", a1))
+                .andExpect(status().isNoContent());
+        var response = send(post("/api/auth/console/login"), Map.of("username", username, "password", PASSWORD))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String token = "Bearer " + mapper.readTree(response.getContentAsByteArray()).get("accessToken").asText();
+        mvc.perform(get(AUTHORIZATION + "/applications").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(a1)).andExpect(jsonPath("$[0].owner").doesNotExist())
+                .andExpect(jsonPath("$[0].activeKeyCount").doesNotExist());
+        mvc.perform(get("/api/admin/applications").header("Authorization", token)).andExpect(status().isForbidden());
+        mvc.perform(get(AUTHORIZATION + "/applications/" + a2 + "/permissions").header("Authorization", token))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/api/admin/users/" + user + "/status").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(json(new Requests.Enabled(false)))).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/users/" + user + "/sessions").header("Authorization", token))
+                .andExpect(status().isForbidden());
+    }
+
     @Test
     void unifiedApplicationAdministratorManagesOnlyItsAssignedApplication() throws Exception {
         String username = "验收软件.admin";
@@ -397,7 +473,7 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
                 SELECT p.id FROM application_permissions p JOIN applications a ON a.id=p.application_id
                 WHERE a.code=? AND p.code='application.manage'
                 """, Long.class, ConsoleIdentityUseCase.APPLICATION_CODE);
-        long roleId = role(Set.of(applicationManage), Set.of());
+        long roleId = role(Set.of(applicationManage, consolePermission("org.view")), Set.of());
         send(put(grantPath(roleId)), Map.of()).andExpect(status().isOk());
         send(put(AUTHORIZATION + "/console-operators/" + user + "/scope"), Map.of("kind", "APPLICATION", "targetId", a1))
                 .andExpect(status().isNoContent());
@@ -405,6 +481,10 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
                 .andExpect(status().isOk()).andReturn().getResponse();
         String token = "Bearer " + mapper.readTree(response.getContentAsByteArray()).get("accessToken").asText();
 
+        mvc.perform(get("/api/admin/users").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/admin/departments").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
         String applications = "/api/admin/applications";
         com.melonhub.rbac.dto.Requests.Application allowed = new Requests.Application("已更新的软件", "s1-" + suffix, "");
         com.melonhub.rbac.dto.Requests.Application other = new Requests.Application("越界的名称", "s2-" + suffix, "");

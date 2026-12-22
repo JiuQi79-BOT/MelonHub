@@ -44,6 +44,7 @@ public class AuthorizationDao implements AuthorizationStore {
     }
 
     public void saveConsoleScope(long userId, ConsoleOperatorScope.Kind kind, Long department, Long application) {
+        if (kind != ConsoleOperatorScope.Kind.PLATFORM) ConsoleRecovery.protectUser(em, userId);
         em.merge(new ConsoleOperatorScope(userId, kind, department, application));
         em.flush();
     }
@@ -191,6 +192,9 @@ public class AuthorizationDao implements AuthorizationStore {
     }
 
     public void save(Object entity, boolean created) {
+        if (!created && entity instanceof GlobalRoleGrant grant && grant.expiresAt() != null) {
+            ConsoleRecovery.protectGrant(em, grant);
+        }
         Object managed = entity;
         if (created) em.persist(entity);
         else if (!em.contains(entity)) managed = em.merge(entity);
@@ -207,6 +211,7 @@ public class AuthorizationDao implements AuthorizationStore {
     }
 
     public void delete(Object entity) {
+        if (entity instanceof GlobalRoleGrant grant) ConsoleRecovery.protectGrant(em, grant);
         em.remove(em.contains(entity) ? entity : em.merge(entity));
         em.flush();
     }

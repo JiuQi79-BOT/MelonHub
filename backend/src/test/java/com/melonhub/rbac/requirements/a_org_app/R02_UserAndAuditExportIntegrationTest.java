@@ -24,6 +24,9 @@ class R02_UserAndAuditExportIntegrationTest extends SecurityIntegrationSupport {
         for (int i = 0; i < 205; i++) rows.add(new Object[]{"Export", "export-" + suffix + "-" + i, ""});
         rows.forEach(row -> r.user(new Requests.User((String) row[0], (String) row[1], "", List.of()), null, "test"));
         mvc.perform(get("/api/admin/users/export").header("Authorization", bearer).param("keyword", "export-" + suffix))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.items").isEmpty());
+        String platform = login(account(AdminPrincipal.SUPER_ADMIN, null));
+        mvc.perform(get("/api/admin/users/export").header("Authorization", platform).param("keyword", "export-" + suffix))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(205)).andExpect(jsonPath("$.items.length()").value(205));
         r.audit("export-" + suffix, "EXPORT_TEST", "visible", d1, a1, "");
         r.audit("export-" + suffix, "EXPORT_TEST", "hidden", d1, a2, "");

@@ -58,6 +58,7 @@ public class ApiCatalogService {
     }
 
     public Operation save(long app, Long id, OperationInput input, String actor) {
+        if (authorization.isConsoleApplication(app)) throw ApiException.conflict("控制台接口由菜单与按钮定义自动生成");
         dao.lockConfiguration();
         requireApplication(app);
         String key = routeKey(input.route());
@@ -71,6 +72,7 @@ public class ApiCatalogService {
     }
 
     public Operation mapping(long app, long id, Set<Long> permissions, String actor) {
+        if (authorization.isConsoleApplication(app)) throw ApiException.conflict("控制台接口由菜单与按钮定义自动生成");
         dao.lockConfiguration();
         ApplicationApi operation = requireOperation(app, id);
         if (!operation.canBind(permissions)) {
@@ -83,6 +85,7 @@ public class ApiCatalogService {
     }
 
     public void delete(long app, long id, String actor) {
+        if (authorization.isConsoleApplication(app)) throw ApiException.conflict("控制台接口由菜单与按钮定义自动生成");
         dao.lockConfiguration();
         ApplicationApi operation = requireOperation(app, id);
         if (!operation.permissionIds().isEmpty()) throw ApiException.conflict("请先解除 API 的权限映射");
@@ -91,11 +94,13 @@ public class ApiCatalogService {
     }
 
     public List<ImportRow> preview(long app, ImportInput input) {
+        if (authorization.isConsoleApplication(app)) throw ApiException.conflict("控制台接口由菜单与按钮定义自动生成");
         requireApplication(app);
         return preview(input, byCode(app));
     }
 
     public List<ImportRow> apply(long app, ImportInput input, String actor) {
+        if (authorization.isConsoleApplication(app)) throw ApiException.conflict("控制台接口由菜单与按钮定义自动生成");
         dao.lockConfiguration();
         requireApplication(app);
         Map<String, ApplicationApi> existing = byCode(app);
