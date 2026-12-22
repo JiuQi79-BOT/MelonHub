@@ -21,6 +21,34 @@ class R19_AdminTreeUnitTest {
             "MANAGER_ROLE", Set.of("org.view", "authorization.view", "authorization.assign", "account.manage"),
             "DEPT_ROLE", Set.of("org.view", "authorization.view", "authorization.assign"));
 
+
+    private static final List<AccountNode> VALID_TREE = List.of(
+            manager(1L, "root", null, "SUPER_ADMIN", null),
+            manager(2L, "east", 1L, "MANAGER_ROLE", Set.of(1L, 2L)),
+            department(3L, "sales", 2L, "DEPT_ROLE", Set.of(1L)),
+            manager(4L, "west", 1L, "MANAGER_ROLE", Set.of(3L)));
+
+    private static final List<AccountNode> OVER_DELEGATED = List.of(
+            manager(1L, "root", null, "SUPER_ADMIN", null),
+            manager(2L, "east", 1L, "MANAGER_ROLE", Set.of(1L, 2L)),
+            department(5L, "wide", 2L, "DEPT_ROLE", Set.of(1L, 3L)),
+            manager(6L, "everywhere", 2L, "DEPT_ROLE", null),
+            manager(7L, "stronger", 2L, "SUPER_ADMIN", Set.of(1L)));
+
+    private static final List<AccountNode> INVALID_DEPARTMENT_LEAVES = List.of(
+            manager(1L, "root", null, "SUPER_ADMIN", null),
+            department(8L, "unlimited", 1L, "DEPT_ROLE", Set.of()),
+            department(9L, "delegating", 1L, "MANAGER_ROLE", Set.of(1L)),
+            department(10L, "parent", 1L, "DEPT_ROLE", Set.of(1L)),
+            department(11L, "child", 10L, "DEPT_ROLE", Set.of(1L)));
+
+    private static final List<AccountNode> ORPHAN_AND_CYCLE = List.of(
+            manager(12L, "a", 13L, "DEPT_ROLE", null),
+            manager(13L, "b", 12L, "DEPT_ROLE", null),
+            manager(14L, "orphan", 15L, "DEPT_ROLE", null));
+
+    private static final long[][] MANAGEMENT_BOUNDARIES = {{1, 4}, {2, 3}, {2, 4}, {2, 1}, {3, 2}, {1, 1}};
+
     private static AccountNode manager(long id, String name, Long parentId, String role, Set<Long> departments) {
         return new AccountNode(id, name, parentId, "MANAGER", role, true, departments == null, departments == null ? Set.of() : departments, true, Set.of());
     }
@@ -39,17 +67,13 @@ class R19_AdminTreeUnitTest {
 
     @DisplayName("R19 顶级管理员管全部账号且普通管理员仅管子树（结构化与 DDD 双策略一致）")
     @Test void rootsManageEveryoneAndManagersTheirSubtree() {
-        List<AccountNode> nodes = List.of(
-                manager(1L, "root", null, "SUPER_ADMIN", null),
-                manager(2L, "east", 1L, "MANAGER_ROLE", Set.of(1L, 2L)),
-                department(3L, "sales", 2L, "DEPT_ROLE", Set.of(1L)),
-                manager(4L, "west", 1L, "MANAGER_ROLE", Set.of(3L)));
+        List<AccountNode> nodes = VALID_TREE;
         AdminHierarchy tree = toHierarchy(nodes);
         assertThat(tree.violations()).isEmpty();
         assertThat(StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES)).isEmpty();
         assertThat(tree.descendants(1L)).containsExactlyInAnyOrder(2L, 3L, 4L);
         assertThat(StructuredAdminHierarchyProcedures.descendantIds(nodes, 1L)).containsExactlyInAnyOrder(2L, 3L, 4L);
-        for (long[] pair : new long[][] { { 1, 4 }, { 2, 3 }, { 2, 4 }, { 2, 1 }, { 3, 2 }, { 1, 1 } }) {
+        for (long[] pair : MANAGEMENT_BOUNDARIES) {
             assertThat(StructuredAdminHierarchyProcedures.manages(nodes, pair[0], pair[1]))
                     .isEqualTo(tree.manages(pair[0], pair[1]));
         }
@@ -63,12 +87,7 @@ class R19_AdminTreeUnitTest {
 
     @DisplayName("R19 下级管理员的功能、部门与软件范围不得超出上级（结构化与 DDD 双策略一致）")
     @Test void aChildNeverExceedsItsParent() {
-        List<AccountNode> nodes = List.of(
-                manager(1L, "root", null, "SUPER_ADMIN", null),
-                manager(2L, "east", 1L, "MANAGER_ROLE", Set.of(1L, 2L)),
-                department(5L, "wide", 2L, "DEPT_ROLE", Set.of(1L, 3L)),
-                manager(6L, "everywhere", 2L, "DEPT_ROLE", null),
-                manager(7L, "stronger", 2L, "SUPER_ADMIN", Set.of(1L)));
+        List<AccountNode> nodes = OVER_DELEGATED;
         List<String> dddViolations = toHierarchy(nodes).violations();
         List<String> structuredViolations = StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES);
         assertThat(dddViolations).isEqualTo(structuredViolations).hasSize(3)
@@ -79,12 +98,7 @@ class R19_AdminTreeUnitTest {
 
     @DisplayName("R19 部门管理员为限定部门的叶子节点且无账号角色管理功能（结构化与 DDD 双策略一致）")
     @Test void departmentAdministratorsAreLimitedLeavesWithoutAccountManagement() {
-        List<AccountNode> nodes = List.of(
-                manager(1L, "root", null, "SUPER_ADMIN", null),
-                department(8L, "unlimited", 1L, "DEPT_ROLE", Set.of()),
-                department(9L, "delegating", 1L, "MANAGER_ROLE", Set.of(1L)),
-                department(10L, "parent", 1L, "DEPT_ROLE", Set.of(1L)),
-                department(11L, "child", 10L, "DEPT_ROLE", Set.of(1L)));
+        List<AccountNode> nodes = INVALID_DEPARTMENT_LEAVES;
         List<String> dddViolations = toHierarchy(nodes).violations();
         List<String> structuredViolations = StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES);
         assertThat(dddViolations).isEqualTo(structuredViolations)
@@ -95,10 +109,7 @@ class R19_AdminTreeUnitTest {
 
     @DisplayName("R19 管理员上下级链不得成环且须终止于根节点（结构化与 DDD 双策略一致）")
     @Test void parentChainsMustEndAtARoot() {
-        List<AccountNode> nodes = List.of(
-                manager(12L, "a", 13L, "DEPT_ROLE", null),
-                manager(13L, "b", 12L, "DEPT_ROLE", null),
-                manager(14L, "orphan", 15L, "DEPT_ROLE", null));
+        List<AccountNode> nodes = ORPHAN_AND_CYCLE;
         List<String> dddViolations = toHierarchy(nodes).violations();
         List<String> structuredViolations = StructuredAdminHierarchyProcedures.findViolations(nodes, ROLES);
         assertThat(dddViolations).isEqualTo(structuredViolations)

@@ -17,15 +17,23 @@ import org.springframework.http.MediaType;
 /** 对应需求：R18、R19（见 doc/requirements.md）。 */
 class R18_R19_AdminBuiltInScopeIntegrationTest extends SecurityIntegrationSupport {
 
+    private static final Map<String, Object> LOGIN_PERMISSION = Map.of(
+            "name", "登录", "code", "login", "kind", "LOGIN", "sortOrder", 0, "enabled", true);
+    private static final Requests.ApiKey KEY = new Requests.ApiKey("k", null);
+    private static final Requests.Enabled DISABLE = new Requests.Enabled(false);
+    private static final String DEPARTMENT_NAME = "x", DEPARTMENT_PREFIX = "x-";
+    private static final String SHORT_PASSWORD = "too-short", SHORT_USER_PREFIX = "short-";
+    private static final Requests.AccountUpdate DEMOTE = new Requests.AccountUpdate(null, AdminPrincipal.ADMIN, true, null);
+
     @DisplayName("R18 审计员仅可读所有视图不可执行任何写操作")
     @Test void auditorCanReadButNotWrite() throws Exception {
         String token = login(account(AdminPrincipal.AUDITOR, null));
         mvc.perform(get("/api/admin/users").header("Authorization", token)).andExpect(status().isOk()).andExpect(jsonPath("$.total").exists());
         mvc.perform(get("/api/admin/audit").header("Authorization", token)).andExpect(status().isOk());
         mvc.perform(post("/api/admin/departments").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
-                .content(json(Map.of("name", "x", "code", "x-" + suffix)))).andExpect(status().isForbidden());
+                .content(json(new Requests.Department(DEPARTMENT_NAME, DEPARTMENT_PREFIX + suffix)))).andExpect(status().isForbidden());
         mvc.perform(post("/api/admin/authorization/applications/" + a1 + "/permissions").header("Authorization", token)
-                .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("name", "登录", "code", "login", "kind", "LOGIN", "sortOrder", 0, "enabled", true)))).andExpect(status().isForbidden());
+                .contentType(MediaType.APPLICATION_JSON).content(json(LOGIN_PERMISSION))).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/accounts").header("Authorization", token)).andExpect(status().isForbidden());
     }
 
@@ -36,19 +44,19 @@ class R18_R19_AdminBuiltInScopeIntegrationTest extends SecurityIntegrationSuppor
         mvc.perform(get("/api/admin/applications").header("Authorization", token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(a1));
         mvc.perform(post("/api/admin/authorization/applications/" + a1 + "/permissions").header("Authorization", token)
-                .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("name", "登录", "code", "login", "kind", "LOGIN", "sortOrder", 0, "enabled", true)))).andExpect(status().isCreated());
+                .contentType(MediaType.APPLICATION_JSON).content(json(LOGIN_PERMISSION))).andExpect(status().isCreated());
         mvc.perform(post("/api/admin/authorization/applications/" + a2 + "/permissions").header("Authorization", token)
-                .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("name", "登录", "code", "login", "kind", "LOGIN", "sortOrder", 0, "enabled", true)))).andExpect(status().isForbidden());
+                .contentType(MediaType.APPLICATION_JSON).content(json(LOGIN_PERMISSION))).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/authorization/applications/" + a2 + "/permissions").header("Authorization", token)).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/audit").param("applicationId", "" + a2).header("Authorization", token)).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
         mvc.perform(post("/api/admin/applications/" + a2 + "/keys").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
-                .content(json(Map.of("name", "k")))).andExpect(status().isForbidden());
+                .content(json(KEY))).andExpect(status().isForbidden());
         mvc.perform(post("/api/admin/applications/" + a1 + "/keys").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
-                .content(json(Map.of("name", "k")))).andExpect(status().isOk()).andExpect(jsonPath("$.apiKey").exists());
+                .content(json(KEY))).andExpect(status().isOk()).andExpect(jsonPath("$.apiKey").exists());
         mvc.perform(post("/api/admin/departments").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
-                .content(json(Map.of("name", "x", "code", "x-" + suffix)))).andExpect(status().isForbidden());
+                .content(json(new Requests.Department(DEPARTMENT_NAME, DEPARTMENT_PREFIX + suffix)))).andExpect(status().isForbidden());
         mvc.perform(patch("/api/admin/applications/" + a1 + "/status").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"enabled\":false}")).andExpect(status().isForbidden());
+                .content(json(DISABLE))).andExpect(status().isForbidden());
     }
 
     @DisplayName("R18 账号管理功能仅限授权管理员访问")
@@ -58,14 +66,14 @@ class R18_R19_AdminBuiltInScopeIntegrationTest extends SecurityIntegrationSuppor
         String root = login(account(AdminPrincipal.SUPER_ADMIN, null));
         mvc.perform(get("/api/admin/accounts").header("Authorization", root)).andExpect(status().isOk());
         mvc.perform(post("/api/admin/accounts").header("Authorization", root).contentType(MediaType.APPLICATION_JSON)
-                .content(json(Map.of("username", "short-" + suffix, "role", "ADMIN", "password", "too-short")))).andExpect(status().isBadRequest());
+                .content(json(Map.of("username", SHORT_USER_PREFIX + suffix, "role", AdminPrincipal.ADMIN, "password", SHORT_PASSWORD)))).andExpect(status().isBadRequest());
         mvc.perform(put("/api/admin/accounts/" + auth.principal("super-admin-" + suffix).id()).header("Authorization", root).contentType(MediaType.APPLICATION_JSON)
                 .content(json(Map.of("role", "ADMIN", "enabled", true)))).andExpect(status().isBadRequest());
     }
 
     @DisplayName("R19 平台禁止停用或删除最后一位启用的超级管理员")
     @Test void theLastEnabledSuperAdministratorCannotBeRemoved() {
-        assertThatThrownBy(() -> auth.updateAccount(auth.principal(bootstrap).id(), new Requests.AccountUpdate(null, AdminPrincipal.ADMIN, true, null), ROOT))
+        assertThatThrownBy(() -> auth.updateAccount(auth.principal(bootstrap).id(), DEMOTE, ROOT))
                 .isInstanceOf(ApiException.class).hasMessageContaining("超级管理员");
         assertThatThrownBy(() -> auth.deleteAccount(auth.principal(bootstrap).id(), ROOT)).isInstanceOf(ApiException.class).hasMessageContaining("超级管理员");
     }

@@ -13,7 +13,11 @@ public interface IdentitySessionStore {
     }
     record UserRow(long id, String externalId, String name) {}
 
+    record ConsoleAttempt(CredentialRow credential, int failures, Instant lockedUntil) {}
+
     Optional<CredentialRow> credential(String username);
+    Optional<ConsoleAttempt> lockConsoleAttempt(String username);
+    void saveConsoleAttempt(long userId, int failures, Instant lockedUntil);
     Optional<UserRow> userByExternalId(String externalId);
     Optional<UserRow> userById(long id);
     void upsertCredential(long userId, String username, String passwordHash);

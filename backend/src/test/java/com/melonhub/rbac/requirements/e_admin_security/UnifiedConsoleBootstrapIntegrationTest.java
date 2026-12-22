@@ -18,7 +18,7 @@ import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind;
 import com.melonhub.rbac.dto.AuthorizationContracts.GrantInput;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.SecurityIntegrationSupport;
@@ -36,6 +36,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 /** 核对新统一管理员可用之后才结束旧管理员会话。所有身份数据在测试事务中回滚。 */
 class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport {
+    private static final List<String> RECOVERY_LOSS_MUTATIONS = List.of("scope", "expiry", "disable", "delete", "revoke");
+
+    static List<String> recoveryLossMutations() {
+        return RECOVERY_LOSS_MUTATIONS;
+    }
+
     @Autowired IdentityDao identity;
     @Autowired AuthorizationDao authorizations;
     @Autowired IdentityUseCase credentials;
@@ -130,7 +136,7 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"scope", "expiry", "disable", "delete", "revoke"})
+    @MethodSource("recoveryLossMutations")
     void lastPlatformRecoveryUserCannotBeLost(String mutation) throws Exception {
         String username = "guard-" + suffix;
         bootstrapFor(username, PASSWORD).run(null);

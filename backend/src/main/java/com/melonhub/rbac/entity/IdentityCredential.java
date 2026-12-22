@@ -43,6 +43,20 @@ public class IdentityCredential {
     @Column(name = "mfa_last_step", nullable = false)
     private long mfaLastStep;
 
+    @Column(name = "console_failed_attempts", nullable = false)
+    private int consoleFailedAttempts;
+
+    @Column(name = "console_locked_until")
+    private Instant consoleLockedUntil;
+
+    public int getConsoleFailedAttempts() { return consoleFailedAttempts; }
+    public Instant getConsoleLockedUntil() { return consoleLockedUntil; }
+
+    public void consoleLoginState(int failures, Instant lockedUntil) {
+        consoleFailedAttempts = failures;
+        consoleLockedUntil = lockedUntil;
+    }
+
     @Generated
     @Column(name = "created_at", insertable = false, updatable = false)
     private Instant createdAt;
@@ -84,6 +98,7 @@ public class IdentityCredential {
 
     public IdentityCredential setPasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
+        consoleLoginState(0, null);
         return this;
     }
 
