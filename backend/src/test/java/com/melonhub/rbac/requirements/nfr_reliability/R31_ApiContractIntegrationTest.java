@@ -1,6 +1,7 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.fail;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -52,11 +53,50 @@ import org.springframework.transaction.annotation.Transactional;
 @ActiveProfiles("test")
 @ContextConfiguration(initializers = CloudTestDatabaseGuard.class)
 public class R31_ApiContractIntegrationTest {
+    private static final String KEEP = "GET /auth/me", REMOVED = "GET /auth/api-permissions";
+    private static final String ADDED = "POST /auth/login";
+    private static final String ORIGINAL = """
+            {"roles":[{"id":"number","enabled":"boolean"}],"name":"string"}
+            """;
+    private static final String CHANGED = """
+            {"roles":[{"id":"string","label":"string"}],"name":["string"]}
+            """;
+    private static final List<String> EXPECTED_CHANGES = List.of(
+            REMOVED + ": no longer checked", KEEP + ".name: expected", KEEP + ".roles[].enabled: missing",
+            KEEP + ".roles[].id: expected", KEEP + ".roles[].label: new field", ADDED + ": not recorded");
     private static final Path RECORDED = Path.of("src/test/resources/contract/api-shapes.json");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}.*)?");
     private static final Pattern NUMERIC_KEY = Pattern.compile("\\d+");
     private static final String PASSWORD = "Contract-Test-Passw0rd";
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
+
+    private static final int UNIQUE_LENGTH = 10, KEY_DAYS = 90;
+    private static final String ONE = "cd1-";
+    private static final String TWO = "cd2-";
+    private static final String EXTERNAL = "ext-";
+    private static final String ALTERNATE = "-b";
+    private static final String OPERATOR = "contract-";
+    private static final String DEPT_ONE = "Contract One ";
+    private static final String DEPT_TWO = "Contract Two ";
+    private static final String ACTOR = "contract";
+    private static final String APP_NAME = "Contract App ";
+    private static final String APP_CODE = "ca-";
+    private static final String DESCRIPTION = "contract fixture";
+    private static final String OWNER = "owner";
+    private static final String USER_ONE = "Contract User ";
+    private static final String EMAIL = "u1@example.com";
+    private static final String USER_TWO = "Contract Second ";
+    private static final String HOOK_NAME = "Contract hook";
+    private static final String HOOK_URL = "http://127.0.0.1:1/hook";
+    private static final String KEY_LABEL = "second";
+    private static final String NEW_USER = "Imported ";
+    private static final String NEW_ID = "imp-";
+    private static final String BAD_USER = "Broken ";
+    private static final String BAD_ID = "bad-";
+    private static final String MISSING_DEPT = "no-such-department-";
+    private static final String AUTHORIZATION = "/api/admin/authorization";
+    private static final String FIRST_PAGE = "&page=1&size=20";
+    private static final String AUDIT_PAGE = "&page=1&size=50";
 
     @Autowired MockMvc mvc;
     @Value("${melonhub.admin-username}") String bootstrap;
@@ -69,10 +109,10 @@ public class R31_ApiContractIntegrationTest {
 
     @DisplayName("R31 核心接口 JSON 响应结构与 api-shapes.json 契约一致")
     @Test void responseShapesMatchTheRecordedContract() throws Exception {
-        String s = Credentials.token().substring(0, 10);
-        String code1 = "cd1-" + s, code2 = "cd2-" + s, external = "ext-" + s, external2 = external + "-b", operator = "contract-" + s;
-        long d1 = r.department(new Requests.Department("Contract One " + s, code1), null, "contract");
-        long d2 = r.department(new Requests.Department("Contract Two " + s, code2), null, "contract");
+        String s = Credentials.token().substring(0, UNIQUE_LENGTH);
+        String code1 = ONE + s, code2 = TWO + s, external = EXTERNAL + s, external2 = external + ALTERNATE, operator = OPERATOR + s;
+        long d1 = r.department(new Requests.Department(DEPT_ONE + s, code1), null, ACTOR);
+        long d2 = r.department(new Requests.Department(DEPT_TWO + s, code2), null, ACTOR);
 
         auth.createAccount(new Requests.Account(operator, null, AdminPrincipal.SUPER_ADMIN, PASSWORD, true, null),
                 auth.principal(bootstrap));
@@ -82,27 +122,27 @@ public class R31_ApiContractIntegrationTest {
         record("GET /api/health", get("/api/health"));
 
         JsonNode created = record("POST /api/admin/applications", post("/api/admin/applications"),
-                new Requests.Application("Contract App " + s, "ca-" + s, "contract fixture", "owner"), true);
+                new Requests.Application(APP_NAME + s, APP_CODE + s, DESCRIPTION, OWNER), true);
         long a1 = created.get("id").asLong();
         apiKey = created.get("apiKey").asText();
 
-        long u1 = r.user(new Requests.User("Contract User " + s, external, "u1@example.com", List.of(d1, d2)), null, "contract");
-        long u2 = r.user(new Requests.User("Contract Second " + s, external2, "", List.of(d1)), null, "contract");
+        long u1 = r.user(new Requests.User(USER_ONE + s, external, EMAIL, List.of(d1, d2)), null, ACTOR);
+        long u2 = r.user(new Requests.User(USER_TWO + s, external2, "", List.of(d1)), null, ACTOR);
         JsonNode hook = record("POST /api/admin/applications/{id}/webhooks", post("/api/admin/applications/" + a1 + "/webhooks"),
-                new Requests.Webhook("Contract hook", "http://127.0.0.1:1/hook", null, List.of("*"), true), true);
+                new Requests.Webhook(HOOK_NAME, HOOK_URL, null, List.of("*"), true), true);
 
         // ---- organisation and applications ----
         record("GET /api/admin/departments", get("/api/admin/departments"), ids(d1, d2));
         record("GET /api/admin/applications", get("/api/admin/applications"), ids(a1));
-        record("POST /api/admin/applications/{id}/keys", post("/api/admin/applications/" + a1 + "/keys"), new Requests.ApiKey("second", 90), true);
+        record("POST /api/admin/applications/{id}/keys", post("/api/admin/applications/" + a1 + "/keys"), new Requests.ApiKey(KEY_LABEL, KEY_DAYS), true);
         record("GET /api/admin/applications/{id}/keys", get("/api/admin/applications/" + a1 + "/keys"));
-        record("GET /api/admin/users", get("/api/admin/users?keyword=" + s + "&page=1&size=20"));
+        record("GET /api/admin/users", get("/api/admin/users?keyword=" + s + FIRST_PAGE));
         record("GET /api/admin/users/export", get("/api/admin/users/export?keyword=" + s));
         record("POST /api/admin/users/import", post("/api/admin/users/import"), new Requests.UserImport(List.of(
-                new Requests.UserImportRow("Imported " + s, "imp-" + s, "", List.of(code1)),
-                new Requests.UserImportRow("Broken " + s, "bad-" + s, "", List.of("no-such-department-" + s)))), true);
+                new Requests.UserImportRow(NEW_USER + s, NEW_ID + s, "", List.of(code1)),
+                new Requests.UserImportRow(BAD_USER + s, BAD_ID + s, "", List.of(MISSING_DEPT + s)))), true);
 
-        String root = "/api/admin/authorization";
+        String root = AUTHORIZATION;
         record("GET /api/admin/authorization/roles", get(root + "/roles"));
         record("GET /api/admin/authorization/applications/{app}/permissions", get(root + "/applications/" + a1 + "/permissions"));
         record("GET /api/admin/authorization/users/{user}/roles", get(root + "/users/" + u1 + "/roles"));
@@ -119,7 +159,7 @@ public class R31_ApiContractIntegrationTest {
         // ---- console, audit and accounts ----
         record("GET /api/admin/search", get("/api/admin/search?q=" + s));
         record("GET /api/admin/system/status", get("/api/admin/system/status"));
-        record("GET /api/admin/audit", get("/api/admin/audit?applicationId=" + a1 + "&page=1&size=50"));
+        record("GET /api/admin/audit", get("/api/admin/audit?applicationId=" + a1 + AUDIT_PAGE));
         record("GET /api/admin/audit/export", get("/api/admin/audit/export?applicationId=" + a1));
         record("GET /api/admin/accounts", get("/api/admin/accounts"), row -> operator.equals(row.path("username").asText()));
 
@@ -236,7 +276,7 @@ public class R31_ApiContractIntegrationTest {
     private void compare() throws Exception {
         ObjectNode actual = NODES.objectNode();
         shapes.forEach(actual::set);
-        if (Boolean.getBoolean("contract.update") || !Files.exists(RECORDED)) {
+        if (Boolean.getBoolean("contract.update")) {
             Files.createDirectories(RECORDED.getParent());
             if (Files.exists(RECORDED)) {
                 JsonNode known = mapper.readTree(Files.readString(RECORDED)).get("identityContracts");
@@ -248,7 +288,27 @@ public class R31_ApiContractIntegrationTest {
         JsonNode expected = mapper.readTree(Files.readString(RECORDED));
         // 同一快照里的统一身份 HTTP 契约由 R39 在两套网络栈上校验。
         ((ObjectNode) expected).remove("identityContracts");
-        ArrayList<String> problems = new ArrayList<String>();
+        List<String> problems = compareContracts(expected, actual);
+        if (!problems.isEmpty())
+            fail("API response shapes changed (re-record with -Dcontract.update=true if intended):\n  " + String.join("\n  ", problems));
+    }
+
+    @Test void detectsMissingOperationsAndNestedShapeChanges() throws Exception {
+        ObjectNode before = NODES.objectNode(), after = NODES.objectNode();
+        before.set(KEEP, mapper.readTree(ORIGINAL));
+        before.set(REMOVED, NODES.arrayNode());
+        after.set(KEEP, mapper.readTree(CHANGED));
+        after.set(ADDED, NODES.objectNode());
+        assertThat(compareContracts(before, before.deepCopy())).isEmpty();
+        List<String> differences = compareContracts(before, after);
+        assertThat(differences).hasSize(EXPECTED_CHANGES.size());
+        for (String change : EXPECTED_CHANGES) {
+            assertThat(differences).anyMatch(message -> message.startsWith(change));
+        }
+    }
+
+    private static List<String> compareContracts(JsonNode expected, JsonNode actual) {
+        List<String> problems = new ArrayList<>();
         TreeSet<String> labels = new TreeSet<String>();
         expected.fieldNames().forEachRemaining(labels::add);
         actual.fieldNames().forEachRemaining(labels::add);
@@ -258,8 +318,7 @@ public class R31_ApiContractIntegrationTest {
             else if (got == null) problems.add(label + ": no longer checked");
             else differences(label, want, got, problems);
         }
-        if (!problems.isEmpty())
-            fail("API response shapes changed (re-record with -Dcontract.update=true if intended):\n  " + String.join("\n  ", problems));
+        return problems;
     }
 
     private static void differences(String path, JsonNode want, JsonNode got, List<String> problems) {

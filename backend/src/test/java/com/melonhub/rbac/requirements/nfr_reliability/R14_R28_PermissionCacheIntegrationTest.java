@@ -15,6 +15,8 @@ import com.melonhub.rbac.dto.AuthorizationContracts.GrantInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.PermissionKind;
 import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
 import com.melonhub.rbac.dto.Requests;
+import com.melonhub.rbac.security.AdminFunction;
+import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
@@ -59,6 +61,25 @@ import org.springframework.beans.factory.annotation.Value;
 @ContextConfiguration(initializers = CloudTestDatabaseGuard.class)
 class R14_R28_PermissionCacheIntegrationTest {
     private static final String ACTOR = "cache-test";
+    private static final String USER_PREFIX = "cache-", USER_NAME = "Cache User";
+    private static final String FIRST_DEPARTMENT_PREFIX = "c1-", SECOND_DEPARTMENT_PREFIX = "c2-";
+    private static final String FIRST_DEPARTMENT_NAME = "Cache One", SECOND_DEPARTMENT_NAME = "Cache Two";
+    private static final String PRIMARY_APP_PREFIX = "ca-", PRIMARY_APP_NAME = "Cache App";
+    private static final String CROSS_INSTANCE_APP_PREFIX = "another-", CROSS_INSTANCE_APP_NAME = "跨实例缓存";
+    private static final String SECOND_APP_PREFIX = "second-", SECOND_APP_NAME = "Second Cache App";
+    private static final String CROSS_APPLICATION_ROLE_PREFIX = "role-", CROSS_APPLICATION_ROLE_NAME = "跨应用缓存角色";
+    private static final String KEY_GENERATION_ROLE_PREFIX = "global-", KEY_GENERATION_ROLE_NAME = "跨应用岗位";
+    private static final String CACHE_LOOKUPS = "melonhub.cache.lookups", APPLICATION_KEY = "apikey", GLOBAL_PERMISSION = "global";
+    private static final String CACHE_HIT = "hit", CACHE_MISS = "miss", CACHE_BYPASS = "bypass";
+    private static final String CACHE_DISABLED = "DISABLED", CACHE_UP = "UP";
+    private static final PermissionInput LOGIN_PERMISSION = new PermissionInput(null, "login", "登录", PermissionKind.LOGIN, null, 0, true);
+    private static final RedisStandaloneConfiguration UNREACHABLE_REDIS = new RedisStandaloneConfiguration("127.0.0.1", 1);
+    private static final Duration COMMAND_TIMEOUT = Duration.ofMillis(200), GRANT_LIFETIME = Duration.ofSeconds(3);
+    private static final Duration EXPIRATION_WAIT = Duration.ofSeconds(6);
+    private static final int APP_COUNT = 2, KEY_WARMUP_READS = 3;
+    private static final AdminPrincipal PLATFORM_OPERATOR = new AdminPrincipal(1L, ACTOR, ACTOR,
+            AdminPrincipal.SUPER_ADMIN, AdminPrincipal.SUPER_ADMIN, Set.of(AdminFunction.AUTHORIZATION_ASSIGN), true,
+            AdminPrincipal.MANAGER, true, Set.of(), true, Set.of());
     @Autowired RbacUseCase r;
     @Autowired AuthUseCase auth;
     @Autowired AuthorizationUseCase authorization;
@@ -77,16 +98,16 @@ class R14_R28_PermissionCacheIntegrationTest {
     String external, key;
 
     @BeforeEach void fixture() {
-        assumeFalse("DISABLED".equals(cache.health()), "Redis cache is disabled by configuration");
-        assertThat(cache.health()).as("Redis must be running for cache tests").isEqualTo("UP");
+        assumeFalse(CACHE_DISABLED.equals(cache.health()), "Redis cache is disabled by configuration");
+        assertThat(cache.health()).as("Redis must be running for cache tests").isEqualTo(CACHE_UP);
         String suffix = Credentials.token().substring(0, 12);
-        external = "cache-" + suffix;
-        d1 = r.department(new Requests.Department("Cache One", "c1-" + suffix), null, ACTOR);
-        d2 = r.department(new Requests.Department("Cache Two", "c2-" + suffix), null, ACTOR);
-        Map<String, Object> app = r.application(new Requests.Application("Cache App", "ca-" + suffix, ""), ACTOR);
+        external = USER_PREFIX + suffix;
+        d1 = r.department(new Requests.Department(FIRST_DEPARTMENT_NAME, FIRST_DEPARTMENT_PREFIX + suffix), null, ACTOR);
+        d2 = r.department(new Requests.Department(SECOND_DEPARTMENT_NAME, SECOND_DEPARTMENT_PREFIX + suffix), null, ACTOR);
+        Map<String, Object> app = r.application(new Requests.Application(PRIMARY_APP_NAME, PRIMARY_APP_PREFIX + suffix, ""), ACTOR);
         a1 = ((Number) app.get("id")).longValue();
         key = (String) app.get("apiKey");
-        u1 = r.user(new Requests.User("Cache User", external, "", List.of(d1, d2)), null, ACTOR);
+        u1 = r.user(new Requests.User(USER_NAME, external, "", List.of(d1, d2)), null, ACTOR);
     }
 
     @AfterEach void cleanup() {
@@ -99,23 +120,22 @@ class R14_R28_PermissionCacheIntegrationTest {
     @Test
     @DisplayName("V18 全局树权限缓存跨实例留存，改角色后两个应用失效且到期授权不沿用")
     void globalPermissionEntriesExpireAndInvalidateAcrossInstances() {
-        long otherApp = ((Number) r.application(new Requests.Application("跨实例缓存",
-                "another-" + external, ""), ACTOR).get("id")).longValue();
+        long otherApp = ((Number) r.application(new Requests.Application(CROSS_INSTANCE_APP_NAME,
+                CROSS_INSTANCE_APP_PREFIX + external, ""), ACTOR).get("id")).longValue();
         Long roleId = null;
         SimpleMeterRegistry localMetrics = new SimpleMeterRegistry();
-        LettuceConnectionFactory unavailableRedis = new LettuceConnectionFactory(new RedisStandaloneConfiguration("127.0.0.1", 1),
-                LettuceClientConfiguration.builder().commandTimeout(Duration.ofMillis(200)).build());
+        LettuceConnectionFactory unavailableRedis = new LettuceConnectionFactory(UNREACHABLE_REDIS,
+                LettuceClientConfiguration.builder().commandTimeout(COMMAND_TIMEOUT).build());
         unavailableRedis.afterPropertiesSet();
         try {
             PermissionCache remoteCache = new PermissionCache(redis, localMetrics, true, cachePrefix);
             StructuredAuthorizationService reader = new StructuredAuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, reads(remoteCache), webhooks, transactions);
             PermissionCache unreachableCache = new PermissionCache(new StringRedisTemplate(unavailableRedis), localMetrics, true, cachePrefix);
             StructuredAuthorizationService fallbackReader = new StructuredAuthorizationService(authorizationDao, identityDao, identityDao, rbacDao, r, reads(unreachableCache), webhooks, transactions);
-            PermissionInput root = new PermissionInput(null, "login", "登录", PermissionKind.LOGIN, null, 0, true);
-            long p1 = authorization.savePermission(a1, null, root, ACTOR).id();
-            long p2 = authorization.savePermission(otherApp, null, root, ACTOR).id();
-            String code = "role-" + external;
-            RoleInput enabled = new RoleInput(code, "跨应用缓存角色", "", true, Set.of(), Set.of(p1, p2));
+            long p1 = authorization.savePermission(a1, null, LOGIN_PERMISSION, ACTOR).id();
+            long p2 = authorization.savePermission(otherApp, null, LOGIN_PERMISSION, ACTOR).id();
+            String code = CROSS_APPLICATION_ROLE_PREFIX + external;
+            RoleInput enabled = new RoleInput(code, CROSS_APPLICATION_ROLE_NAME, "", true, Set.of(), Set.of(p1, p2));
             roleId = authorization.saveRole(null, enabled, ACTOR).id();
             authorization.grant(u1, roleId, new GrantInput(null), ACTOR);
 
@@ -123,21 +143,36 @@ class R14_R28_PermissionCacheIntegrationTest {
                 assertThat(authorization.effectivePermissions(u1, app).loginAllowed()).isTrue();
                 assertThat(reader.effectivePermissions(u1, app).loginAllowed()).isTrue();
             }
-            assertThat(localMetrics.get("melonhub.cache.lookups").tags("kind", "global", "result", "hit").counter().count()).isEqualTo(2);
+            assertThat(count(localMetrics, GLOBAL_PERMISSION, CACHE_HIT)).isEqualTo(APP_COUNT);
             assertThat(fallbackReader.effectivePermissions(u1, a1).loginAllowed()).isTrue();
 
             authorization.saveRole(roleId, new RoleInput(code, enabled.name(), "", false, Set.of(), enabled.permissionIds()), ACTOR);
             assertThat(reader.effectivePermissions(u1, a1).loginAllowed()).isFalse();
             assertThat(reader.effectivePermissions(u1, otherApp).loginAllowed()).isFalse();
-            assertThat(localMetrics.get("melonhub.cache.lookups").tags("kind", "global", "result", "miss").counter().count()).isEqualTo(2);
+            assertThat(count(localMetrics, GLOBAL_PERMISSION, CACHE_MISS)).isEqualTo(APP_COUNT);
             assertThat(fallbackReader.effectivePermissions(u1, a1).loginAllowed()).isFalse();
-            assertThat(localMetrics.get("melonhub.cache.lookups").tags("kind", "global", "result", "bypass").counter().count()).isEqualTo(2);
+            assertThat(count(localMetrics, GLOBAL_PERMISSION, CACHE_BYPASS)).isEqualTo(APP_COUNT);
 
             authorization.saveRole(roleId, enabled, ACTOR);
-            authorization.grant(u1, roleId, new GrantInput(Instant.now().plusSeconds(3)), ACTOR);
-            assertThat(reader.effectivePermissions(u1, a1).loginAllowed()).isTrue();
-            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(6))
+            double hitsBeforeRevoke = count(localMetrics, GLOBAL_PERMISSION, CACHE_HIT);
+            for (long app : List.of(a1, otherApp)) {
+                assertThat(authorization.effectivePermissions(u1, app).loginAllowed()).isTrue();
+                assertThat(reader.effectivePermissions(u1, app).loginAllowed()).isTrue();
+            }
+            assertThat(count(localMetrics, GLOBAL_PERMISSION, CACHE_HIT) - hitsBeforeRevoke).isEqualTo(APP_COUNT);
+            authorization.revoke(u1, roleId, PLATFORM_OPERATOR);
+            double missesBeforeRevoke = count(localMetrics, GLOBAL_PERMISSION, CACHE_MISS);
+            for (long app : List.of(a1, otherApp)) {
+                assertThat(reader.effectivePermissions(u1, app).loginAllowed()).isFalse();
+                assertThat(fallbackReader.effectivePermissions(u1, app).loginAllowed()).isFalse();
+            }
+            assertThat(count(localMetrics, GLOBAL_PERMISSION, CACHE_MISS) - missesBeforeRevoke).isEqualTo(APP_COUNT);
+
+            authorization.grant(u1, roleId, new GrantInput(Instant.now().plus(GRANT_LIFETIME)), ACTOR);
+            for (long app : List.of(a1, otherApp)) assertThat(reader.effectivePermissions(u1, app).loginAllowed()).isTrue();
+            org.awaitility.Awaitility.await().atMost(EXPIRATION_WAIT)
                     .until(() -> !reader.effectivePermissions(u1, a1).loginAllowed());
+            assertThat(reader.effectivePermissions(u1, otherApp).loginAllowed()).isFalse();
         } finally {
             unavailableRedis.destroy();
             localMetrics.close();
@@ -151,39 +186,42 @@ class R14_R28_PermissionCacheIntegrationTest {
     }
 
     private double count(String kind, String result) {
-        Counter counter = metrics.find("melonhub.cache.lookups").tags("kind", kind, "result", result).counter();
+        return count(metrics, kind, result);
+    }
+
+    private double count(MeterRegistry registry, String kind, String result) {
+        Counter counter = registry.find(CACHE_LOOKUPS).tags("kind", kind, "result", result).counter();
         return counter == null ? 0 : counter.count();
     }
 
     @DisplayName("R28 修改全局角色使所有受影响应用进入新缓存代")
     @Test void updatingGlobalRoleInvalidatesBothApplicationGenerations() {
-        Map<String, Object> second = r.application(new Requests.Application("Second Cache App", "second-" + external, ""), ACTOR);
+        Map<String, Object> second = r.application(new Requests.Application(SECOND_APP_NAME, SECOND_APP_PREFIX + external, ""), ACTOR);
         long secondApp = ((Number) second.get("id")).longValue();
         String secondKey = (String) second.get("apiKey");
         Long roleId = null;
         try {
-            PermissionInput login = new PermissionInput(null, "login", "登录", PermissionKind.LOGIN, null, 0, true);
-            long firstPermission = authorization.savePermission(a1, null, login, ACTOR).id();
-            long secondPermission = authorization.savePermission(secondApp, null, login, ACTOR).id();
-            String code = "global-" + external;
+            long firstPermission = authorization.savePermission(a1, null, LOGIN_PERMISSION, ACTOR).id();
+            long secondPermission = authorization.savePermission(secondApp, null, LOGIN_PERMISSION, ACTOR).id();
+            String code = KEY_GENERATION_ROLE_PREFIX + external;
             Set<Long> permissions = Set.of(firstPermission, secondPermission);
-            roleId = authorization.saveRole(null, new RoleInput(code, "跨应用岗位", "", true, Set.of(), permissions), ACTOR).id();
+            roleId = authorization.saveRole(null, new RoleInput(code, KEY_GENERATION_ROLE_NAME, "", true, Set.of(), permissions), ACTOR).id();
 
             auth.application(key);
             auth.application(secondKey);
             // 首次读写入密钥索引，第二次读才填充密钥判定缓存。
             auth.application(key);
             auth.application(secondKey);
-            double hits = count("apikey", "hit");
+            double hits = count(APPLICATION_KEY, CACHE_HIT);
             auth.application(key);
             auth.application(secondKey);
-            assertThat(count("apikey", "hit") - hits).isGreaterThanOrEqualTo(2);
+            assertThat(count(APPLICATION_KEY, CACHE_HIT) - hits).isGreaterThanOrEqualTo(APP_COUNT);
 
-            authorization.saveRole(roleId, new RoleInput(code, "跨应用岗位", "", false, Set.of(), permissions), ACTOR);
-            double misses = count("apikey", "miss");
+            authorization.saveRole(roleId, new RoleInput(code, KEY_GENERATION_ROLE_NAME, "", false, Set.of(), permissions), ACTOR);
+            double misses = count(APPLICATION_KEY, CACHE_MISS);
             assertThat(auth.application(key).applicationId()).isEqualTo(a1);
             assertThat(auth.application(secondKey).applicationId()).isEqualTo(secondApp);
-            assertThat(count("apikey", "miss") - misses).isGreaterThanOrEqualTo(2);
+            assertThat(count(APPLICATION_KEY, CACHE_MISS) - misses).isGreaterThanOrEqualTo(APP_COUNT);
         } finally {
             if (roleId != null) db.update("DELETE FROM global_roles WHERE id=?", roleId);
             db.update("DELETE FROM application_permissions WHERE application_id IN (?,?)", a1, secondApp);
@@ -193,9 +231,9 @@ class R14_R28_PermissionCacheIntegrationTest {
 
     @DisplayName("R3/R4/R28 吊销密钥或停用软件后缓存密钥立即失效")
     @Test void revokedOrDisabledApiKeysStopWorkingImmediately() {
-        double hits = count("apikey", "hit");
-        for (int i = 0; i < 3; i++) assertThat(auth.application(key).applicationId()).isEqualTo(a1);
-        assertThat(count("apikey", "hit") - hits).isGreaterThanOrEqualTo(1);
+        double hits = count(APPLICATION_KEY, CACHE_HIT);
+        for (int i = 0; i < KEY_WARMUP_READS; i++) assertThat(auth.application(key).applicationId()).isEqualTo(a1);
+        assertThat(count(APPLICATION_KEY, CACHE_HIT) - hits).isGreaterThanOrEqualTo(1);
         r.applicationStatus(a1, false, ACTOR);
         assertThatThrownBy(() -> auth.application(key)).isInstanceOf(ApiException.class);
         r.applicationStatus(a1, true, ACTOR);

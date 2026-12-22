@@ -35,6 +35,9 @@ class R02a_EmployeeSourceImportRehearsalTest {
     private static final String ACTOR = "employee-source-import-rehearsal";
     private static final int BATCH_SIZE = 100;
     private static final int PRECHECK_CHUNK_SIZE = 500;
+    private static final int EXPECTED_BATCHES = 100, EXPECTED_EMPLOYEES = 10_000;
+    private static final Path SOURCE = Path.of("..", ".local", "preflight", "user-import-batches");
+    private static final String BATCH_FILE = "\\d{3}\\.json";
 
     @Autowired ObjectMapper mapper;
     @Autowired GovernanceUseCase governance;
@@ -43,14 +46,14 @@ class R02a_EmployeeSourceImportRehearsalTest {
     private final List<Requests.UserImport> batches = new ArrayList<>();
 
     @BeforeEach void loadAndCheckSourceIds() throws Exception {
-        Path directory = Path.of("..", ".local", "preflight", "user-import-batches").toAbsolutePath().normalize();
+        Path directory = SOURCE.toAbsolutePath().normalize();
         ArrayList<Path> files = new ArrayList<Path>();
         try (Stream<Path> stream = Files.list(directory)) {
-            stream.filter(file -> file.getFileName().toString().matches("\\d{3}\\.json"))
+            stream.filter(file -> file.getFileName().toString().matches(BATCH_FILE))
                     .sorted()
                     .forEach(files::add);
         }
-        assertThat(files).hasSize(100);
+        assertThat(files).hasSize(EXPECTED_BATCHES);
 
         ArrayList<String> identifiers = new ArrayList<String>();
         for (Path batch : files) {
@@ -63,7 +66,7 @@ class R02a_EmployeeSourceImportRehearsalTest {
             }
             batches.add(body);
         }
-        assertThat(identifiers.size()).isEqualTo(10_000);
+        assertThat(identifiers.size()).isEqualTo(EXPECTED_EMPLOYEES);
         assertThat(new HashSet<>(identifiers).size()).isEqualTo(identifiers.size());
 
         for (int start = 0; start < identifiers.size(); start += PRECHECK_CHUNK_SIZE) {
@@ -94,7 +97,7 @@ class R02a_EmployeeSourceImportRehearsalTest {
             assertThat(countUsers(batchIds)).isZero();
             imported += counts.intValue();
         }
-        assertThat(imported).isEqualTo(10_000);
+        assertThat(imported).isEqualTo(EXPECTED_EMPLOYEES);
     }
 
     private long countUsers(List<String> identifiers) {
