@@ -40,12 +40,19 @@ public enum AdminFunction {
     AdminFunction(String code, boolean platformWide) { this.code = code; this.platformWide = platformWide; }
 
     public String code() { return code; }
-    /** Only the retired account endpoints use ACCOUNT_MANAGE. */
-    public boolean unified() { return this != ACCOUNT_MANAGE; }
-    public boolean organizationOnly() {
-        return this == USER_STATUS || this == USER_DELETE || this == USER_MANAGE || this == USER_CREDENTIALS
-                || this == DEPARTMENT_MANAGE || this == ROLE_MANAGE || this == ACCOUNT_MANAGE;
+    /** 统一控制台使用的功能，旧账号管理已经停用。 */
+    public boolean unified() {
+        return this != ACCOUNT_MANAGE;
     }
+
+    /** 只允许承担组织管理职责的操作员使用的功能。 */
+    public boolean organizationOnly() {
+        return switch (this) {
+            case USER_STATUS, USER_DELETE, USER_MANAGE, USER_CREDENTIALS, DEPARTMENT_MANAGE, ROLE_MANAGE, ACCOUNT_MANAGE -> true;
+            default -> false;
+        };
+    }
+
     public boolean platformWide() { return platformWide; }
     public boolean platformAdminOnly() { return this == USER_MANAGE || this == USER_CREDENTIALS; }
     /** The function with this code, or null for a code this version does not know. */

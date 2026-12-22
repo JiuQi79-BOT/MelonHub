@@ -1,5 +1,6 @@
 package com.melonhub.rbac.service.fullpower.application.authorization;
 
+import com.melonhub.rbac.service.fullpower.application.common.FullPowerBoundary;
 import com.melonhub.rbac.dto.AuthorizationContracts.ConsoleScopeKind;
 import com.melonhub.rbac.service.fullpower.domain.model.ConsoleOperatorScope.Kind;
 import com.melonhub.rbac.service.fullpower.domain.repository.AuthorizationStore.ActiveGrant;
@@ -112,16 +113,15 @@ public class AuthorizationCatalogService {
 
     public Permission savePermission(long applicationId, Long id, PermissionInput input, String actor) {
         dao.lockConfiguration();
-        if (isConsoleApplication(applicationId)) throw ApiException.conflict("内置菜单和按钮由平台维护，请在全局角色中分配权限");
-        requireApplication(applicationId);
-        Map<Long, ApplicationPermission> tree = permissionTree(applicationId);
-        ApplicationPermission node = id == null ? ApplicationPermission.create(dao, applicationId) : requirePermission(tree, id);
-        if (id != null && !node.kind().name().equals(input.kind().name())) {
-            throw ApiException.conflict("已有权限节点的类型不可变更");
+        if (isConsoleApplication(applicationId)) {
+            throw ApiException.conflict("内置菜单和按钮由平台维护，请在全局角色中分配权限");
         }
-        validateParent(tree, id, input);
-        node.configure(input.parentId(), input.code(), input.name(), ApplicationPermission.Kind.valueOf(input.kind().name()),
-                input.route(), input.sortOrder(), input.enabled());
+        requireApplication(applicationId);
+        ApplicationPermission node = id == null ? ApplicationPermission.create(dao, applicationId)
+                : requirePermission(permissionTree(applicationId), id);
+        FullPowerBoundary.run(() -> node.configureInTree(input.parentId(), input.code(), input.name(),
+                ApplicationPermission.Kind.valueOf(input.kind().name()), input.route(), input.sortOrder(),
+                input.enabled()));
         node.save();
         notifyApplications(Set.of(applicationId), "permission.updated");
         rbac.audit(actor, id == null ? "APPLICATION_PERMISSION_CREATED" : "APPLICATION_PERMISSION_UPDATED", node.code(), null, applicationId);
@@ -130,7 +130,9 @@ public class AuthorizationCatalogService {
 
     public void deletePermission(long applicationId, long id, String actor) {
         dao.lockConfiguration();
-        if (isConsoleApplication(applicationId)) throw ApiException.conflict("内置菜单和按钮由平台维护，请在全局角色中分配权限");
+        if (isConsoleApplication(applicationId)) {
+            throw ApiException.conflict("内置菜单和按钮由平台维护，请在全局角色中分配权限");
+        }
         ApplicationPermission node = requirePermission(permissionTree(applicationId), id);
         node.delete();
         notifyApplications(Set.of(applicationId), "permission.deleted");
@@ -162,7 +164,8 @@ public class AuthorizationCatalogService {
         if (id != null) changedPermissions.addAll(permissionIds(reachableRoles(Set.of(id), graph, false), graph));
         requireConsoleDelegation(admin, changedPermissions);
         for (ApplicationPermission permission : permissions) {
-            if (AdminFunction.ACCOUNT_MANAGE.code().equals(permission.code()) && isConsoleApplication(permission.applicationId())
+            if (AdminFunction.ACCOUNT_MANAGE.code().equals(permission.code())
+                    && isConsoleApplication(permission.applicationId())
                     && (id == null || !role.permissionIds().contains(permission.id()))) {
                 throw ApiException.conflict("旧管理员账号权限已退役，请选择用户管理或平台委派权限");
             }
@@ -183,7 +186,9 @@ public class AuthorizationCatalogService {
         dao.lockConfiguration();
         Map<Long, GlobalRole> graph = roleGraph();
         GlobalRole role = requireRole(graph, roleId);
-        if (ConsoleIdentityUseCase.RECOVERY_ROLE.equals(role.code())) throw ApiException.conflict("不能删除平台超级管理员角色");
+        if (ConsoleIdentityUseCase.RECOVERY_ROLE.equals(role.code())) {
+            throw ApiException.conflict("不能删除平台超级管理员角色");
+        }
         Set<Long> affected = applicationIds(Set.of(roleId), graph);
         requireConsoleDelegation(admin, permissionIds(reachableRoles(Set.of(roleId), graph, false), graph));
         role.delete();
@@ -604,26 +609,6 @@ public class AuthorizationCatalogService {
         ApplicationPermission node = tree.get(id);
         if (node == null) throw ApiException.missing("该应用下没有此权限节点");
         return node;
-    }
-
-    private static void validateParent(Map<Long, ApplicationPermission> tree, Long id, PermissionInput input) {
-        if (input.kind() == PermissionKind.LOGIN) {
-            if (input.parentId() != null) throw ApiException.bad("登录权限必须位于根节点");
-            if (tree.values().stream().anyMatch(node -> node.kind() == ApplicationPermission.Kind.LOGIN && !node.id().equals(id))) {
-                throw ApiException.conflict("该应用已有登录权限");
-            }
-            return;
-        }
-        if (input.parentId() == null) throw ApiException.bad("请选择同一应用的上级权限");
-        ApplicationPermission parent = tree.get(input.parentId());
-        if (parent == null) throw ApiException.bad("请选择同一应用的上级权限");
-        if (parent.kind() == ApplicationPermission.Kind.BUTTON
-                || (input.kind() == PermissionKind.BUTTON && parent.kind() == ApplicationPermission.Kind.LOGIN)) {
-            throw ApiException.bad("上级权限的类型不适用");
-        }
-        for (ApplicationPermission ancestor = parent; ancestor != null; ancestor = tree.get(ancestor.parentId())) {
-            if (ancestor.id().equals(id)) throw ApiException.conflict("权限树不能形成循环");
-        }
     }
 
     private static Set<Long> reachableRoles(Collection<Long> roots, Map<Long, GlobalRole> roles, boolean onlyEnabled) {

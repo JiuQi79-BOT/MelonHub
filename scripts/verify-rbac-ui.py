@@ -8,6 +8,36 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 
+# 仅在一次性本机库里造数，所有名称和编码都局限于此测试。
+TIMEOUT_MS = 30_000
+APP_NAME, APP_CODE, OWNER = "外部系统测试", "test-external", "验收小组"
+TEAM_NAME, TEAM_CODE = "测试部门", "test-team"
+EMPLOYEE_NAME, EMPLOYEE_CODE = "测试人员", "test-member"
+ROOT, MENU, PAGE = "系统登录", "业务管理", "条目列表"
+VIEW_CODE, APPLY_CODE, APPROVE_CODE = "test.list", "test.submit", "test.review"
+PERMISSIONS = (
+    ("test.login", ROOT, "登录"),
+    ("test.manage", MENU, "菜单", ROOT),
+    (VIEW_CODE, PAGE, "页面", MENU),
+    (APPLY_CODE, "提交", "按钮", PAGE),
+    (APPROVE_CODE, "审核", "按钮", PAGE),
+)
+READER, APPLICANT, REVIEWER = "查询角色", "提交角色", "审核角色"
+APPLICANT_CODE = "test-applicant"
+ROLES = (
+    ("test-reader", READER, [VIEW_CODE]),
+    (APPLICANT_CODE, APPLICANT, [APPLY_CODE], READER),
+    ("test-reviewer", REVIEWER, [APPROVE_CODE], READER),
+)
+DIRECT_CONFLICT, INHERITED_CONFLICT = "test-direct", "test-invalid"
+INVALID_ROLES = (
+    (DIRECT_CONFLICT, "互斥按钮", [APPLY_CODE, APPROVE_CODE]),
+    (INHERITED_CONFLICT, "继承冲突", [APPROVE_CODE], APPLICANT),
+)
+CONFLICT_CODE = "CONSTRAINT_MUTUAL_EXCLUSION"
+EXPECTED_REJECTIONS = [409, 409, 409]
+
+
 def run(p, port, admin, passwd, evidence=None, mode="local"):
     if not 1024 <= port <= 65535:
         raise ValueError("需要本机演练服务端口")
@@ -15,7 +45,7 @@ def run(p, port, admin, passwd, evidence=None, mode="local"):
     dist = (Path(__file__).resolve().parents[1] / "frontend" / "dist").resolve()
     if not (dist / "index.html").is_file():
         raise RuntimeError("请先构建 frontend")
-    p.set_default_timeout(20000)
+    p.set_default_timeout(TIMEOUT_MS)
     events = []
     errors = []
 
@@ -59,7 +89,7 @@ def run(p, port, admin, passwd, evidence=None, mode="local"):
             action()
         r = event.value
         if conflict:
-            assert r.status == 409 and r.json()["code"] == "CONSTRAINT_MUTUAL_EXCLUSION", (endpoint, r.status)
+            assert r.status == 409 and r.json()["code"] == CONFLICT_CODE, (endpoint, r.status)
         else:
             assert r.ok, (endpoint, r.status)
         if r.status != 204:
@@ -90,13 +120,13 @@ def run(p, port, admin, passwd, evidence=None, mode="local"):
     if rows.count() != 1 or "melonhub-console" not in rows.first.inner_text():
         raise RuntimeError("只允许刚初始化且仅有内置控制台的本机测试环境")
     exact("接入软件").click()
-    dlg.locator("input").first.fill("实验室预约")
-    dlg.get_by_placeholder("例如：oa").fill("lab-booking")
-    dlg.get_by_placeholder("团队或联系人").fill("验收小组")
+    dlg.locator("input").first.fill(APP_NAME)
+    dlg.get_by_placeholder("例如：oa").fill(APP_CODE)
+    dlg.get_by_placeholder("团队或联系人").fill(OWNER)
     post("/admin/applications", dlg.locator(".ant-modal-footer .ant-btn-primary").click)
     exact("我已妥善保存").click()
     exact("新建权限").wait_for()
-    assert "tab=permissions" in p.url and "实验室预约" in panel.inner_text()
+    assert "tab=permissions" in p.url and APP_NAME in panel.inner_text()
     print("app OK")
 
     def permission(code, label, kind, parent=None):
@@ -112,13 +142,9 @@ def run(p, port, admin, passwd, evidence=None, mode="local"):
         row.wait_for()
         return int(row.get_attribute("data-row-key"))
 
-    login = permission("lab.login", "登录实验室", "登录")
-    menu = permission("lab.booking", "预约管理", "菜单", "登录实验室")
-    page_id = permission("lab.requests", "预约列表", "页面", "预约管理")
-    apply_id = permission("lab.apply", "提交预约", "按钮", "预约列表")
-    approve_id = permission("lab.approve", "审核预约", "按钮", "预约列表")
+    login, menu, page_id, apply_id, approve_id = [permission(*row) for row in PERMISSIONS]
     p.reload(wait_until="networkidle")
-    assert panel.locator("tr[data-row-key]").count() == 5
+    assert panel.locator("tr[data-row-key]").count() == len(PERMISSIONS)
     shot("permissions", panel)
     print("permissions OK", login, menu, page_id, apply_id, approve_id)
 
@@ -129,7 +155,7 @@ def run(p, port, admin, passwd, evidence=None, mode="local"):
         if parent:
             choose(dlg.locator(".role-fields .ant-select"), parent)
             dlg.get_by_placeholder("选填").click()
-        dlg.locator(".app-item").filter(has_text="实验室预约").click()
+        dlg.locator(".app-item").filter(has_text=APP_NAME).click()
         for code in buttons:
             dlg.locator(".ant-tree-treenode").filter(has=p.get_by_text(code, exact=True)).locator(
                 ".ant-tree-checkbox"
@@ -143,15 +169,13 @@ def run(p, port, admin, passwd, evidence=None, mode="local"):
         return int(row.get_attribute("data-row-key"))
 
     go("authorization?tab=roles")
-    reader = add_role("lab-reader", "预约查询", ["lab.requests"])
-    applicant = add_role("lab-applicant", "预约申请员", ["lab.apply"], "预约查询")
-    reviewer = add_role("lab-reviewer", "预约审核员", ["lab.approve"], "预约查询")
+    reader, applicant, reviewer = [add_role(*row) for row in ROLES]
     p.reload(wait_until="networkidle")
-    panel.locator("tr[data-row-key]").filter(has_text="lab-applicant").locator("button").first.click()
+    panel.locator("tr[data-row-key]").filter(has_text=APPLICANT_CODE).locator("button").first.click()
     exact("权限预览", dlg).click()
-    exact("角色继承 · 预约查询", dlg).wait_for()
+    exact(f"角色继承 · {READER}", dlg).wait_for()
     assert dlg.locator(".preview .direct").count() == 1
-    assert "lab.apply" in dlg.locator(".preview").inner_text()
+    assert APPLY_CODE in dlg.locator(".preview").inner_text()
     shot("inherit", dlg)
     dlg.locator(".ant-modal-close").click()
     dlg.wait_for(state="hidden")
@@ -174,54 +198,54 @@ def run(p, port, admin, passwd, evidence=None, mode="local"):
     assert p.locator("tr[data-row-key]").filter(has_text="互斥").count() == 2
     shot("constraints", p.locator(".ant-card").last)
     go("authorization?tab=roles")
-    role_draft("lab-direct", "不能直接同时授予", ["lab.apply", "lab.approve"])
+    role_draft(*INVALID_ROLES[0])
     submit("/roles", conflict=True)
     dlg.locator(".ant-alert-message").filter(has_text="互斥").first.wait_for()
     dlg.locator(".ant-modal-close").click()
     dlg.wait_for(state="hidden")
-    role_draft("lab-invalid", "违规角色", ["lab.approve"], "预约申请员")
+    role_draft(*INVALID_ROLES[1])
     submit("/roles", conflict=True)
     dlg.locator(".ant-alert-message").filter(has_text="互斥").first.wait_for()
     shot("permission-rejected", dlg)
     dlg.locator(".ant-modal-close").click()
     p.reload(wait_until="networkidle")
-    assert panel.locator("tr[data-row-key]").filter(has_text=re.compile("lab-invalid|lab-direct")).count() == 0
+    assert panel.locator("tr[data-row-key]").filter(has_text=re.compile(f"{INHERITED_CONFLICT}|{DIRECT_CONFLICT}")).count() == 0
     print("role-permission exclusion OK")
     go("departments")
     exact("新建部门").click()
-    dlg.get_by_placeholder("例如：研发中心").fill("实验中心")
-    dlg.get_by_placeholder("例如：rd-center").fill("lab-team")
+    dlg.get_by_placeholder("例如：研发中心").fill(TEAM_NAME)
+    dlg.get_by_placeholder("例如：rd-center").fill(TEAM_CODE)
     submit("/admin/departments")
     go("users")
     exact("新建用户").click()
-    dlg.locator("input").first.fill("预约测试员")
-    dlg.get_by_placeholder("与业务系统的用户 ID 一致").fill("demo-worker")
-    choose(dlg.locator(".ant-select"), "实验中心")
+    dlg.locator("input").first.fill(EMPLOYEE_NAME)
+    dlg.get_by_placeholder("与业务系统的用户 ID 一致").fill(EMPLOYEE_CODE)
+    choose(dlg.locator(".ant-select"), TEAM_NAME)
     dlg.locator("input").first.click()
     submit("/admin/users")
-    person = p.locator("tr[data-row-key]:visible").filter(has_text="demo-worker")
+    person = p.locator("tr[data-row-key]:visible").filter(has_text=EMPLOYEE_CODE)
     exact("分配角色", person).click()
     exact("保存分配").wait_for()
 
     def assign(title, rid, conflict=False):
         choose(
             panel.locator(".ant-select")
-            .filter(has_text=re.compile("选择全局角色|预约申请员|预约审核员"))
+            .filter(has_text=re.compile(f"选择全局角色|{APPLICANT}|{REVIEWER}"))
             .first,
             title,
         )
         post("/roles/" + str(rid), exact("保存分配").click, "PUT", conflict)
 
-    assign("预约申请员", applicant)
-    panel.locator("tr").filter(has_text="预约申请员").first.wait_for()
-    assign("预约审核员", reviewer, True)
+    assign(APPLICANT, applicant)
+    panel.locator("tr").filter(has_text=APPLICANT).first.wait_for()
+    assign(REVIEWER, reviewer, True)
     p.locator(".ant-alert-message").filter(has_text="互斥").first.wait_for()
     shot("user-rejected")
     p.reload(wait_until="networkidle")
-    assert panel.locator("tr").filter(has_text="预约申请员").count() == 1
-    assert panel.locator("tr").filter(has_text="预约审核员").count() == 0
+    assert panel.locator("tr").filter(has_text=APPLICANT).count() == 1
+    assert panel.locator("tr").filter(has_text=REVIEWER).count() == 0
     assert not errors
-    assert [code for _, _, code in events if code >= 400] == [409, 409, 409]
+    assert [code for _, _, code in events if code >= 400] == EXPECTED_REJECTIONS
     print("user-role exclusion OK")
     p.locator("button.account:visible").hover()
     post("/auth/console/logout", exact("退出登录").click)

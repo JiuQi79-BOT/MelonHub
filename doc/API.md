@@ -286,6 +286,8 @@ GET /api/admin/users/{id}/contact 需要 user.manage 且授权覆盖用户全部
 
 ### [AuthController](../backend/src/main/java/com/melonhub/rbac/controller/AuthController.java) · `/`
 
+下表的 `/api/auth/*` 为旧独立管理员兼容接口。开启统一控制台后，旧管理员登录返回 410。R16 和前端均使用上文的 `/api/auth/console/*`。健康检查保持可用。
+
 | 方法 | 路径 | 请求体类型 |
 |---|---|---|
 | GET | `/api/health` | — |

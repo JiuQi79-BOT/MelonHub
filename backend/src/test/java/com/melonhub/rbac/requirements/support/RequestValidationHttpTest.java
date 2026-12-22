@@ -56,6 +56,8 @@ class RequestValidationHttpTest extends SecurityIntegrationSupport {
                                         .findFirst().orElseThrow(() -> new AssertionError("缺少参数表 " + title));
                                 assertThat(body.requirement().equals(LOGIN_REQUIREMENT)).as(title)
                                         .isEqualTo(path.equals(CURRENT_LOGIN));
+                                // R16 由开启统一模式的独立用例匿名请求，不发送兼容模式的管理令牌。
+                                if (path.equals(CURRENT_LOGIN)) return;
                                 String id = body.requirement() + " " + title;
                                 cases.add(dynamicTest(id + " 空请求体", () -> rejected(method, path, admin, key, "", id)));
                                 for (Field field : body.fields()) {

@@ -1,4 +1,4 @@
-# MelonHub 架构 · V42
+# MelonHub 架构 · V44
 
 ## 1. 全局授权与组织关系
 
@@ -57,7 +57,8 @@ RBAC2   用户 ──全局授予──▶ 全局角色 ──权限关联──
 | 阅读问题 | Structured | DDD | FullPower |
 |---|---|---|---|
 | 角色授权的事务入口 | StructuredAuthorizationService | DddAuthorizationService | FullPowerAuthorizationService |
-| 谁组织候选集合 | 事务脚本 | 应用服务 | AuthorizationCatalogService |
+| 权限树规则 | Service 装载并校验 | ApplicationPermission 校验应用层装载的树 | ApplicationPermission 通过领域仓储加载并校验同应用的节点 |
+| 谁组织候选集合 | 事务脚本 | DddAuthorizationCatalog，经领域服务与对象校验 | AuthorizationCatalogService，经领域对象装载关联数据 |
 | 谁决定约束是否满足 | StructuredConstraintService 和检查器 | Rbac2DomainService 分配给 UserAggregate 或 RoleAggregate | User、Role 借助 ConstraintDependencies 读取规则并校验 |
 | 谁保存角色 | DAO | 应用服务通过领域仓储 | GlobalRole.save 使用注入的仓储 |
 | 同步读与审计 | 策略内声明缓存，经端口访问基础设施 | 独立适配器 | 独立适配器及响应式缓存 |
@@ -67,6 +68,16 @@ RBAC2   用户 ──全局授予──▶ 全局角色 ──权限关联──
 **设计选择**　四种设计的九个维度、授权和共现用例、真实源码及测试入口见[四种设计比较](结构化设计与DDD设计的区别与联系.md)。函数式设计只比较纯计算、组合与外部副作用的边界。已有 record、Stream 和集合工厂可以直接用于三套实现。领域及包关系见[后端 UML 与代码导读](后端UML与代码导读.md)。
 
 
+
+### 控制台管理范围与登录
+
+V43 在主部门之外按用户保存附加管理部门。变更范围时替换整个集合，删除部门前同时检查主部门和附加引用。部门只约束可见和可维护的数据，不创建角色或权限。
+
+V44 用统一凭据记录控制台的连续失败次数和锁定截止时间。结构化实现的事务入口、DDD 和 FullPower 的服务外观仅对已计数的凭据错误提交失败状态，其他业务异常仍回滚。按用户和凭据的固定顺序加锁，读取当前密码与二次验证状态。并发请求不能覆盖彼此的失败次数或重复消费同一动态口令。课程身份登录与控制台令牌使用不同受众，控制台锁定不阻止课程登录。
+
+### 控制台 V42
+
+V42 调整内置菜单和按钮的层级，保留权限 ID 与现有授予。控制台操作目录来自 MVC 路由及 `@RequiresFunction`，批量导入同时要求分配和导入权限。应用范围管理员的组织操作与按应用查看审计分别判断。平台恢复角色保持固定，最后一位拥有永久授予、平台范围和登录凭据的启用管理员受保护。
 
 ## 7. 证据与限制
 
@@ -81,8 +92,8 @@ RBAC2   用户 ──全局授予──▶ 全局角色 ──权限关联──
 |---|---|---|
 | 单一职责原则 | `MutualExclusionChecker` 判断两个标识是否同时出现。角色关系由各自的 `ConstraintGraph` 展开，HTTP 409 的映射由 `ApiErrors` 完成 | [互斥规则](../backend/src/main/java/com/melonhub/rbac/service/structured/constraint/MutualExclusionChecker.java)和[异常映射](../backend/src/main/java/com/melonhub/rbac/exception/ApiErrors.java)可分别测试 |
 | 开闭原则 | 按 `supports` 选择插件，`accepts` 解释参数，`validate` 处理快照。校验器从 Spring 集合注入。增加规则时为各策略注册实现，既有规则及关系表保持不变 | [校验契约](../backend/src/main/java/com/melonhub/rbac/service/port/constraint/ConstraintChecker.java)。集成测试 `registeredCheckerNeedsNoTableOrEngineChange` 注册时间窗规则。管理页若要编辑新参数，还需添加对应表单 |
-| 里氏替换原则 | 同步控制器始终接收相同的用例端口。Structured、DDD 和 FullPower 对同一授权请求遵守相同的状态码、持久化、签名和拒绝语义 | [装配测试](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendStrategyWiringUnitTest.java)检查互斥装配。[授权契约测试](../backend/src/test/java/com/melonhub/rbac/requirements/b_rbac_domain/GlobalAuthorizationIntegrationTest.java)在三种运行配置下复用 |
-| 依赖倒置原则 | 控制器面向 `AuthorizationUseCase` 与 `ConstraintUseCase`。领域层依赖纯 Java 契约，存储实现负责实体转换，HTTP 适配层接收 `DomainFailure` | [授权端口](../backend/src/main/java/com/melonhub/rbac/service/port/authorization/AuthorizationUseCase.java)、[错误契约](../backend/src/main/java/com/melonhub/rbac/service/port/error/DomainFailure.java)和[架构测试](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/ArchitectureBoundaryUnitTest.java) |
+| 里氏替换原则 | 同步控制器始终接收相同的用例端口。Structured、DDD 和 FullPower 对同一授权请求遵守相同的状态码、持久化、签名和拒绝语义 | [装配测试](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/StructuredStrategyWiresAllUseCasesExclusivelyUnitTest.java)检查互斥装配。[授权契约测试](../backend/src/test/java/com/melonhub/rbac/requirements/b_rbac_domain/OneGrantCanAuthorizeTwoApplicationsAndContributesOnlySelectedNodesAndTheirAncestorsIntegrationTest.java)在三种运行配置下复用 |
+| 依赖倒置原则 | 控制器面向 `AuthorizationUseCase` 与 `ConstraintUseCase`。领域层依赖纯 Java 契约，存储实现负责实体转换，HTTP 适配层接收 `DomainFailure` | [授权端口](../backend/src/main/java/com/melonhub/rbac/service/port/authorization/AuthorizationUseCase.java)、[错误契约](../backend/src/main/java/com/melonhub/rbac/service/port/error/DomainFailure.java)和[架构测试](../backend/src/test/java/com/melonhub/rbac/requirements/nfr_reliability/BackendImplementationsHaveNoCrossReferencesUnitTest.java) |
 | 接口隔离原则 | 约束管理只依赖规则和快照接口。身份同步读取和异步读取各自有入口，前两种策略无需实现响应式端口。审计写入和运行日志也分开 | [身份端口](../backend/src/main/java/com/melonhub/rbac/service/port/identity)、[审计端口](../backend/src/main/java/com/melonhub/rbac/service/port/audit)与[制品检查](../scripts/verify-strategy-packages.py) |
 | 迪米特法则（最少知识原则） | 前端只提交直接父角色和直接权限 ID。控制器把请求交给用例，角色关系、授予与应用范围由策略内部解析。切换存储不需要前端了解关联表 | [角色编辑器](../frontend/src/components/RoleEditor.vue)、[授权控制器](../backend/src/main/java/com/melonhub/rbac/controller/AuthorizationController.java)、[角色关系快照](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/model/ConstraintGraph.java) |
 | 合成复用原则（组合聚合复用原则） | 通过仓储和规则校验器组合行为。DDD 领域服务协调聚合，FullPower 领域对象持有依赖集合，策略之间不继承业务实现 | [DDD 领域服务](../backend/src/main/java/com/melonhub/rbac/service/ddd/domain/collaboration/Rbac2DomainService.java)、[FullPower 依赖集合](../backend/src/main/java/com/melonhub/rbac/service/fullpower/domain/collaboration/ConstraintDependencies.java)和[角色对象](../backend/src/main/java/com/melonhub/rbac/service/fullpower/domain/model/Role.java) |
@@ -96,7 +107,7 @@ RBAC2   用户 ──全局授予──▶ 全局角色 ──权限关联──
 3. 若用户角色规则启用，批量找到受影响角色的持有人，载入完整的有效授予并展开角色继承。检查每个候选集合，按应用限定的规则只检查该应用内的投影。全局规则仍能看到不同应用的关系。
 4. 失败时合并相同规则编号，返回 409。校验通过再持久化直接关系、签名、通知和审计。角色、用户和应用状态查询采用相同的继承口径。已有规则与历史分配发生冲突时，状态页显示违规，管理员显式处理。
 
-静态检查保留已配置的继承关系，包括停用角色。运行时会排除停用角色和过期授予。权限树祖先与角色继承是两条不同的路径。例如，申请员继承查询角色获得列表页，同时直接拥有提交按钮，二者都计入静态集合。自动补齐的登录和菜单不会增加这两项的计数。
+静态检查保留已配置的继承关系，包括停用角色。运行时会排除停用角色和过期授予。权限树祖先与角色继承是两条不同的路径。例如，提交角色继承查询角色获得列表页，同时直接拥有提交按钮，二者都计入静态集合。自动补齐的登录和菜单不会增加这两项的计数。
 
 ### 8.2 单独构建三套实现
 

@@ -30,7 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-import static com.melonhub.rbac.requirements.nfr_reliability.R31_ApiContractIntegrationTest.shape;
+import static com.melonhub.rbac.requirements.nfr_reliability.R31_ApiContractIntegrationFixture.shape;
 import com.melonhub.rbac.service.fullpower.infrastructure.R2dbcIdentityRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.*;

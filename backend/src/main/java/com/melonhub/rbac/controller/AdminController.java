@@ -64,14 +64,13 @@ public class AdminController {
     // ---- applications and API keys ----
     @RequiresFunction(ORG_VIEW)
     @GetMapping("/applications") Object applications(HttpServletRequest req) { return r.applications(AdminAccess.of(req).visibleApplications()); }
-    /** Read-only selectors in authorization do not need access to the user directory, keys or contacts. */
-    @RequiresFunction(AUTHORIZATION_VIEW)
+    @RequiresFunction(com.melonhub.rbac.security.AdminFunction.AUTHORIZATION_VIEW)
     @GetMapping("/authorization/applications")
-    Object authorizationApplications(HttpServletRequest req) {
-        AdminPrincipal operator = AdminAccess.allDepartments(req);
+    Object authorizationApplications(HttpServletRequest request) {
+        AdminPrincipal operator = AdminAccess.allDepartments(request);
         return r.applications(operator.visibleApplications()).stream()
-                .map(app -> Map.of("id", app.get("id"), "name", app.get("name"),
-                        "code", app.get("code"), "enabled", app.get("enabled"))).toList();
+                .map(app -> Map.of("id", app.get("id"), "name", app.get("name"), "code", app.get("code"), "enabled", app.get("enabled")))
+                .toList();
     }
 
     @RequiresFunction(APPLICATION_MANAGE)

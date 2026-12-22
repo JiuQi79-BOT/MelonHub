@@ -289,6 +289,7 @@ public class AuthorizationController {
 
     private AdminPrincipal requireApplicationConfiguration(HttpServletRequest request, long app) {
         AdminPrincipal admin = requireApplicationScope(request, app);
+        // 节点移动会隐式更新多个已有角色的有效权限，因此平台树需要完整控制台管理权限。
         if (authorization.isConsoleApplication(app)) {
             throw ApiException.conflict("控制台菜单和按钮由平台维护，请在全局角色中勾选权限");
         }

@@ -24,12 +24,22 @@ TEST_METHOD = re.compile(
 INPUT_CHECKS = {"everyFieldHasAnIndependentExpectation", "requestBoundaries", "everyWriteContract"}
 
 
-def test_index():
+def local_path(path):
+    # 深层 Windows 工作区中上游测试名和 Surefire XML 有时超过 260 字符。
+    if sys.platform == "win32":
+        return Path("\\\\?\\" + str(path.resolve()))
+    return path
+
+
+def test_index(errors):
     index = defaultdict(set)
     for directory in JAVA_ROOTS:
-        for path in directory.rglob("*.java"):
+        for path in local_path(directory).rglob("*.java"):
             source = path.read_text(encoding="utf-8")
-            for name in TEST_METHOD.findall(source):
+            methods = TEST_METHOD.findall(source)
+            if directory == JAVA_ROOTS[0] and path.stem.endswith(("Test", "IT")) and len(methods) != 1:
+                errors.append(f"后端每个用例应有一个独立文件 {path.name} 中找到 {len(methods)} 个")
+            for name in methods:
                 index[name].add(path.stem)
     return index
 
@@ -72,11 +82,20 @@ def read_matrix(index, errors):
         errors.append(f"需求编号与规格不一致 {sorted(groups ^ required)}")
     if published - rows:
         errors.append(f"未映射已公布原子操作 {sorted(published - rows)}")
+    for name in sorted(index.keys() - methods):
+        errors.append(f"测试尚未关联需求 {name}")
+    frontend_files = {p.name for p in (FRONTEND / "tests").glob("*.test.mjs")}
+    for name in sorted(frontend_files - components):
+        errors.append(f"前端测试尚未关联需求 {name}")
+    for name in frontend_files:
+        source = (FRONTEND / "tests" / name).read_text(encoding="utf-8")
+        if len(re.findall(r"^test\s*\(", source, re.MULTILINE)) != 1:
+            errors.append(f"前端每个用例应有一个独立文件 {name}")
     if INPUT_CHECKS - index.keys():
         errors.append("缺字段或 HTTP 参数化测试")
     # 重命名、移动文件或在测试前增加参数时，同时检查规格中的直达链接。
     for name, relative, number in re.findall(r"\[(\w+)]\(([^)]+\.java)#L(\d+)\)", spec):
-        path = SPEC.parent / relative
+        path = local_path(SPEC.parent / relative)
         source = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
         if not 1 <= int(number) <= len(source) or name not in source[int(number) - 1]:
             errors.append(f"规格源码定位失效 {name} {relative}#L{number}")
@@ -89,7 +108,7 @@ def check_reports(paths, index, methods, errors):
     passed, skipped = set(), set()
     count = 0
     for directory in paths:
-        files = sorted(directory.glob("TEST-*.xml"))
+        files = sorted(local_path(directory).glob("TEST-*.xml"))
         if not files:
             errors.append(f"缺 Surefire 报告 {directory}")
         for file in files:
@@ -119,7 +138,7 @@ def main():
     parser.add_argument("--frontend", action="store_true", help="同时运行全部 Node 测试")
     args = parser.parse_args()
     errors = []
-    index = test_index()
+    index = test_index(errors)
     methods = read_matrix(index, errors)
     if args.reports:
         check_reports(args.reports, index, methods, errors)

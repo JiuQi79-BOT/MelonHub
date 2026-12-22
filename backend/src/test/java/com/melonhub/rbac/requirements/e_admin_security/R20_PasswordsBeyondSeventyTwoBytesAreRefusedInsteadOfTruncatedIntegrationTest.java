@@ -1,0 +1,29 @@
+package com.melonhub.rbac.requirements.e_admin_security;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.melonhub.rbac.dto.Requests;
+import com.melonhub.rbac.security.AdminPrincipal;
+import com.melonhub.rbac.service.port.error.ApiException;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+
+class R20_PasswordsBeyondSeventyTwoBytesAreRefusedInsteadOfTruncatedIntegrationTest extends R20_LegacyAdminAuthAndSessionIntegrationFixture {
+    @DisplayName("R20 旧管理员 超过 72 UTF-8 字节的密码明确拒绝而非静默截断")
+    @Test void passwordsBeyondSeventyTwoBytesAreRefusedInsteadOfTruncated() throws Exception {
+        String user = BYTES_PREFIX + suffix;
+        auth.createAccount(new Requests.Account(user, null, AdminPrincipal.ADMIN, MAX_PASSWORD, true, null), ROOT);
+        String body = attempt(user, MAX_PASSWORD).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String token = "Bearer " + mapper.readTree(body).get("token").asText();
+        // BCrypt only reads 72 bytes; a longer password must not sign in as its prefix.
+        attempt(user, TOO_LONG).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(BAD_CREDENTIALS));
+        mvc.perform(put("/api/auth/password").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content(json(Map.of("currentPassword", MAX_PASSWORD, "newPassword", WIDE_PASSWORD)))).andExpect(status().isBadRequest());
+        assertThatThrownBy(() -> auth.createAccount(new Requests.Account(WIDE_PREFIX + suffix, null, AdminPrincipal.ADMIN, WIDE_PASSWORD, true, null), ROOT))
+                .isInstanceOf(ApiException.class).hasMessageContaining("72 字节");
+    }
+}

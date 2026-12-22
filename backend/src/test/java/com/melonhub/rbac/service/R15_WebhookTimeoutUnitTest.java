@@ -9,6 +9,7 @@ import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dao.WebhookDao;
 import com.melonhub.rbac.identity.IdentityTokenService;
 import com.melonhub.rbac.service.ddd.application.webhook.DddWebhookService;
+import com.melonhub.rbac.service.ddd.application.webhook.DddWebhookCatalog;
 import com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdapter;
 import com.melonhub.rbac.service.ddd.infrastructure.JpaWebhookRepositoryAdapter;
 import com.melonhub.rbac.service.ddd.infrastructure.SpringPlatformGatewaysAdapter;
@@ -60,9 +61,9 @@ class R15_WebhookTimeoutUnitTest {
                     new BCryptPasswordEncoder(4),
                     new IdentityTokenService("unit-test-secret-unit-test-secret-32", "https://identity.test", 7200),
                     new ObjectMapper());
-            service = new DddWebhookService(new JpaWebhookRepositoryAdapter(dao),
+            service = new DddWebhookService(new DddWebhookCatalog(new JpaWebhookRepositoryAdapter(dao),
                     new JpaRbacRepositoryAdapter(mock(RbacDao.class)),
-                    gateway, gateway, gateway, true, 500, 8, 1);
+                    gateway, gateway, gateway, true, 500, 8, 1));
         } else {
             service = new StructuredWebhookService(dao, mock(RbacDao.class), new ObjectMapper(), true, 500, 8, 1);
         }

@@ -20,7 +20,7 @@ const IDENTITY_PATHS = [
   '/auth/me', '/auth/me?system=a',
   '/auth/permissions/A', '/auth/permissions/course.read?system=a',
   '/auth/api-permissions', '/auth/api-permissions?application=a',
-  '/auth/api-permissions/A', '/auth/api-permissions/course.list?system=a',
+  '/auth/api-permissions/A', '/auth/api-permissions/course.list', '/auth/api-permissions/course.list?system=a',
 ]
 const MVC_PATHS = [
   '/auth/logout', '/auth/logout?system=a', '/auth/permissions', '/auth/permissions/',
