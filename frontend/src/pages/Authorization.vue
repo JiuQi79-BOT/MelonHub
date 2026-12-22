@@ -3,11 +3,12 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Modal } from 'ant-design-vue'
 import { errorText, get, send } from '../api'
-import { isConsoleApplication, recoveryRoleCode, authorizationPath, derivedRolePermissions, governanceStatuses, permissionKinds, permissionTree, type ApplicationPermission,
+import { isConsoleApplication, recoveryRoleCode, authorizationPath, governanceStatuses, permissionKinds, permissionTree, type ApplicationPermission,
   type GlobalGovernanceCase, type GlobalRole, type GlobalRoleGrant, type GovernanceDecision, type GovernanceStatus,
   type PermissionKind } from '../authorization'
 import { useHub } from '../store'
 import Catalog from '../components/AuthorizationCatalog.vue'
+import RoleEditor from '../components/RoleEditor.vue'
 import GuardedButton from '../components/GuardedButton.vue'
 import PageHead from '../components/PageHead.vue'
 import UserPicker from '../components/UserPicker.vue'
@@ -20,24 +21,12 @@ const app = ref<number>()
 const tab = ref(!canViewAuthorization ? 'governance' : hub.me?.allApplications ? 'roles' : 'permissions')
 const builtin = computed(() => isConsoleApplication(hub.authorizationApplications.find(item => item.id === app.value)?.code))
 const permissions = ref<ApplicationPermission[]>([]), roles = ref<GlobalRole[]>([]), grants = ref<GlobalRoleGrant[]>([])
-const allPermissions = ref<ApplicationPermission[]>([])
+const editor = ref<{ role?: GlobalRole; permissions: ApplicationPermission[] }>()
 const userId = ref<number | number[]>(), grantRole = ref<number>(), expiresAt = ref<string>()
 const error = ref(''), busy = ref(false)
-const editPermission = ref(false), editRole = ref(false)
-const permissionId = ref<number>(), roleId = ref<number>()
-const permissionDraft = ref(newPermission()), roleDraft = ref(newRole())
-const roleSearch = ref('')
-const permissionPanel = ref<HTMLElement>()
-const searchText = computed(() => roleSearch.value.trim().toLowerCase())
-function matchesNode(title: string, code?: string) {
-  return !!searchText.value && [title, code].some(value => value?.toLowerCase().includes(searchText.value))
-}
-watch(searchText, value => {
-  const panel = permissionPanel.value
-  if (!panel) return
-  if (!value) panel.scrollTop = 0
-  else panel.querySelector('.matched')?.scrollIntoView({ block: 'nearest' })
-}, { flush: 'post' })
+const editPermission = ref(false)
+const permissionId = ref<number>()
+const permissionDraft = ref(newPermission())
 type OperatorScope = { kind: 'PLATFORM' | 'DEPARTMENT' | 'APPLICATION'; targetId?: number }
 const operatorScope = ref<OperatorScope>({ kind: 'DEPARTMENT' })
 const operatorScopeReady = ref(false)
@@ -82,17 +71,8 @@ const kindOptions = Object.entries(permissionKinds).map(([value, label]) => ({ v
 const tree = computed(() => permissionTree(permissions.value, builtin.value))
 const configuredRoleOptions = computed(() => roles.value.map(role => ({ label: role.name, value: role.id })))
 const eligibleRoles = computed(() => configuredRoleOptions.value.filter(option => roles.value.some(role => role.id === option.value && role.enabled)))
-const appTrees = computed(() => [...hub.authorizationApplications]
-  .sort((a, b) => Number(isConsoleApplication(b.code)) - Number(isConsoleApplication(a.code)))
-  .map(application => ({
-    key: 'app-' + application.id, title: application.name, disableCheckbox: true,
-    children: permissionTree(allPermissions.value.filter(permission => permission.applicationId === application.id), isConsoleApplication(application.code)),
-  })))
 const parentOptions = computed(() => permissions.value.filter(permission => permission.id !== permissionId.value && permission.kind !== 'BUTTON')
   .map(permission => ({ value: permission.id, label: permission.name + ' · ' + permissionKinds[permission.kind] })))
-const roleOptions = computed(() => configuredRoleOptions.value.filter(option => option.value !== roleId.value))
-const enabledApplications = computed(() => new Set(hub.authorizationApplications.filter(application => application.enabled).map(application => application.id)))
-const derivedPermissions = computed(() => derivedRolePermissions(roleDraft.value, roles.value, allPermissions.value, enabledApplications.value))
 const permissionColumns = [
   { title: '权限', dataIndex: 'name' }, { title: '编码', dataIndex: 'code' }, { title: '类型', key: 'kind' },
   { title: '状态', key: 'status' }, { title: '操作', key: 'actions' },
@@ -106,10 +86,6 @@ let auditScopeSequence = 0
 
 function newPermission(): Omit<ApplicationPermission, 'id' | 'applicationId'> {
   return { parentId: null, code: '', name: '', kind: 'LOGIN', route: null, sortOrder: 0, enabled: true }
-}
-
-function newRole(): Omit<GlobalRole, 'id'> {
-  return { code: '', name: '', description: '', enabled: true, parentIds: [], permissionIds: [] }
 }
 
 async function loadPermissions() {
@@ -205,30 +181,19 @@ const savePermission = () => run(async () => {
   await loadPermissions()
 })
 
-function openRole(item?: GlobalRole) {
+function openRole(role?: GlobalRole) {
+  if (busy.value || editor.value) return
   void run(async () => {
     const trees = await Promise.all(hub.authorizationApplications.map(application => get<ApplicationPermission[]>(
       authorizationPath + '/applications/' + application.id + '/permissions')))
-    allPermissions.value = trees.flat()
-    roleId.value = item?.id
-    roleDraft.value = item
-      ? { code: item.code, name: item.name, description: item.description, enabled: item.enabled,
-          parentIds: [...item.parentIds], permissionIds: [...item.permissionIds] }
-      : newRole()
-    roleSearch.value = ''
-    editRole.value = true
+    editor.value = { role, permissions: trees.flat() }
   })
 }
 
-function selectPermissions(keys: unknown) {
-  const checked = Array.isArray(keys) ? keys : (keys as { checked: unknown[] }).checked
-  roleDraft.value.permissionIds = checked.filter((id): id is number => typeof id === 'number')
-}
-
-const saveRole = () => run(async () => {
-  const id = roleId.value
-  await send(id ? 'PUT' : 'POST', id ? rolePath + '/' + id : rolePath, roleDraft.value)
-  editRole.value = false
+const saveRole = (draft: Omit<GlobalRole, 'id'>) => run(async () => {
+  const id = editor.value?.role?.id
+  await send(id ? 'PUT' : 'POST', id ? rolePath + '/' + id : rolePath, draft)
+  editor.value = undefined
   await loadRoles()
 })
 
@@ -351,15 +316,15 @@ const submitDecision = () => run(async () => {
   <a-tabs v-model:activeKey="tab">
     <a-tab-pane v-if="globalScope" key="roles" tab="全局角色">
       <a-input-search v-model:value="roleFilter" placeholder="查找角色名称或编码" allow-clear class="authorization-select authorization-space" />
-        <GuardedButton fn="authorization.configure" type="primary" class="authorization-space" @click="openRole()">新建全局角色</GuardedButton>
-      <a-table :data-source="filteredRoles" :columns="roleColumns" size="small" row-key="id">
+      <GuardedButton fn="authorization.configure" type="primary" class="authorization-space" :disabled="busy" @click="openRole()">新建全局角色</GuardedButton>
+      <a-table :data-source="filteredRoles" :columns="roleColumns" :loading="busy && !editor" size="small" row-key="id">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'direct'">{{ record.permissionIds.length }} 项</template>
           <template v-if="column.key === 'status'">{{ record.enabled ? '启用' : '停用' }}</template>
           <template v-if="column.key === 'actions'">
             <a-tag v-if="record.code === recoveryRoleCode" color="blue">内置恢复角色</a-tag>
             <a-space v-else wrap>
-              <GuardedButton fn="authorization.configure" size="small" @click="openRole(record as GlobalRole)">编辑</GuardedButton>
+              <GuardedButton fn="authorization.configure" size="small" :disabled="busy" @click="openRole(record as GlobalRole)">编辑</GuardedButton>
               <GuardedButton fn="authorization.configure" danger size="small"
                              @click="remove('删除全局角色', record.name, rolePath + '/' + record.id, loadRoles)">删除</GuardedButton>
             </a-space>
@@ -511,58 +476,12 @@ const submitDecision = () => run(async () => {
       <a-form-item label="启用"><a-switch v-model:checked="permissionDraft.enabled" /></a-form-item>
     </a-form>
   </a-modal>
-  <a-modal v-model:open="editRole" width="720px" centered destroy-on-close
-           :body-style="{ maxHeight: 'calc(100dvh - 164px)', overflowY: 'auto' }"
-           :title="roleId ? '编辑全局角色' : '新建全局角色'" :confirm-loading="busy"
-           :ok-button-props="{ disabled: !roleDraft.code || !roleDraft.name }" @ok="saveRole">
-    <a-alert v-if="error" :message="error" type="error" show-icon />
-    <a-form layout="vertical">
-      <div class="role-fields">
-        <a-form-item label="角色编码" required><a-input v-model:value="roleDraft.code" :maxlength="100" /></a-form-item>
-        <a-form-item label="名称" required><a-input v-model:value="roleDraft.name" :maxlength="100" /></a-form-item>
-        <a-form-item label="启用"><a-switch v-model:checked="roleDraft.enabled" /></a-form-item>
-      </div>
-      <div class="role-fields role-details">
-        <a-form-item label="说明"><a-input v-model:value="roleDraft.description" :maxlength="500" /></a-form-item>
-        <a-form-item label="继承角色"><a-select v-model:value="roleDraft.parentIds" mode="multiple" :options="roleOptions" /></a-form-item>
-      </div>
-      <a-form-item>
-        <template #label>直接勾选权限</template>
-        <p class="muted">菜单和按钮独立勾选。需要在页面操作时，请同时授予对应菜单。分组与页面由子项自动推导。</p>
-        <a-input v-model:value="roleSearch" allow-clear placeholder="按名称或平台权限编码查找" />
-        <div ref="permissionPanel" class="role-permissions" role="region" aria-label="按应用分配权限" tabindex="0">
-          <a-tree :tree-data="appTrees" checkable check-strictly :selectable="false" default-expand-all
-                  :checked-keys="{ checked: roleDraft.permissionIds, halfChecked: [] }" @check="selectPermissions">
-            <template #title="{ title, code }">
-              <span :class="{ matched: matchesNode(title, code) }">
-                <span>{{ title }}</span> <code v-if="code" class="permission-code">{{ code }}</code>
-              </span>
-            </template>
-          </a-tree>
-        </div>
-      </a-form-item>
-      <div class="role-count">已直接勾选 {{ roleDraft.permissionIds.length }} 项，自动推导 {{ derivedPermissions.length }} 项</div>
-      <a-space v-if="derivedPermissions.length" wrap>
-        <a-tag v-for="permission in derivedPermissions" :key="permission.id">{{ hub.applicationName(permission.applicationId) }} · {{ permission.name }}</a-tag>
-      </a-space>
-    </a-form>
-  </a-modal>
+  <RoleEditor v-if="editor" :role="editor.role" :roles="roles" :applications="hub.authorizationApplications"
+              :permissions="editor.permissions" :error="error" :saving="busy" @cancel="editor = undefined" @save="saveRole" />
 </template>
 
 <style scoped>
 .permission-code { font-size: 12px; opacity: .76; overflow-wrap: anywhere; }
-.role-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0 16px; }
-.role-fields :deep(.ant-form-item) { margin-bottom: 12px; min-width: 0; }
-.role-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.role-permissions { max-height: clamp(190px, 35vh, 390px); overflow: auto; margin-top: 8px; overscroll-behavior: contain; }
-.role-count { margin-bottom: 6px; font-weight: 500; }
-.matched { background: #ffef9f; color: #43370a; border-radius: 3px; }
-@media (max-width: 560px) {
-  .role-fields { grid-template-columns: minmax(0, 1fr) auto; }
-  .role-fields > :first-child { grid-column: 1 / -1; }
-  .role-details { grid-template-columns: minmax(0, 1fr); }
-  .role-permissions :deep(.ant-tree-indent-unit) { width: 10px; }
-}
 .authorization-space { margin-bottom: 12px; }
 .authorization-space :deep(.ant-space-item) { max-width: 100%; min-width: 0; }
 .authorization-select { width: 240px; max-width: 100%; }
