@@ -1,4 +1,4 @@
-# MelonHub 架构 · V41
+# MelonHub 架构 · V42
 
 ## 1. 全局授权与组织关系
 
@@ -48,7 +48,8 @@ RBAC2   用户 ──全局授予──▶ 全局角色 ──权限关联──
 | 阅读问题 | Structured | DDD | FullPower |
 |---|---|---|---|
 | 角色授权的事务入口 | StructuredAuthorizationService | DddAuthorizationService | FullPowerAuthorizationService |
-| 谁组织候选集合 | 事务脚本 | 应用服务 | AuthorizationCatalogService |
+| 权限树规则 | Service 装载并校验 | ApplicationPermission 校验应用层装载的树 | ApplicationPermission 通过领域仓储加载并校验同应用的节点 |
+| 谁组织候选集合 | 事务脚本 | DddAuthorizationCatalog，经领域服务与对象校验 | AuthorizationCatalogService，经领域对象装载关联数据 |
 | 谁决定约束是否满足 | StructuredConstraintService 和检查器 | Rbac2DomainService 分配给 UserAggregate 或 RoleAggregate | User、Role 借助 ConstraintDependencies 读取规则并校验 |
 | 谁保存角色 | DAO | 应用服务通过领域仓储 | GlobalRole.save 使用注入的仓储 |
 | 同步读与审计 | 策略内声明缓存，经端口访问基础设施 | 独立适配器 | 独立适配器及响应式缓存 |
@@ -58,6 +59,10 @@ RBAC2   用户 ──全局授予──▶ 全局角色 ──权限关联──
 **设计选择**　四种设计的九个维度、授权和共现用例、真实源码及测试入口见[四种设计比较](结构化设计与DDD设计的区别与联系.md)。函数式设计只比较纯计算、组合与外部副作用的边界。已有 record、Stream 和集合工厂可以直接用于三套实现。领域及包关系见[后端 UML 与代码导读](后端UML与代码导读.md)。
 
 
+
+### 控制台 V42
+
+V42 调整内置菜单和按钮的层级，保留权限 ID 与现有授予。控制台操作目录来自 MVC 路由及 `@RequiresFunction`，批量导入同时要求分配和导入权限。应用范围管理员的组织操作与按应用查看审计分别判断。平台恢复角色保持固定，最后一位拥有永久授予、平台范围和登录凭据的启用管理员受保护。
 
 ## 7. 证据与限制
 

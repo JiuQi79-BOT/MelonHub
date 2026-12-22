@@ -19,8 +19,11 @@ public class AdminFunctionGuard implements HandlerInterceptor {
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         if (!(handler instanceof HandlerMethod method)) return true;
         RequiresFunction required = method.getMethodAnnotation(RequiresFunction.class);
-        if (required == null) throw ApiException.forbidden("该接口未声明所需的管理功能");
+        if (required == null || required.value().length == 0) throw ApiException.forbidden("该接口未声明所需的管理功能");
         AdminPrincipal principal = AdminAccess.of(request);
+        if (required.all() && !Arrays.stream(required.value()).allMatch(principal::canUse)) {
+            throw ApiException.forbidden("当前操作需要同时拥有全部指定的菜单与按钮权限");
+        }
         if (Arrays.stream(required.value()).noneMatch(principal::has)) throw ApiException.forbidden("当前管理员角色没有此功能的权限");
         if (Arrays.stream(required.value()).noneMatch(principal::canUse)) {
             if (Arrays.stream(required.value()).filter(principal::has).allMatch(AdminFunction::platformAdminOnly))

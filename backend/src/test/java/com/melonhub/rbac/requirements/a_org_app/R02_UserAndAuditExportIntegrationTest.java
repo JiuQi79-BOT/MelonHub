@@ -17,14 +17,18 @@ import org.junit.jupiter.api.Test;
 class R02_UserAndAuditExportIntegrationTest extends SecurityIntegrationSupport {
 
     @DisplayName("R2/R21 用户与审计导出仅返回可见范围内的全部筛选行")
-    @Test void exportsIncludeAllFilteredUsersAndOnlyVisibleAuditRows() throws Exception {
+    @Test
+    void exportsIncludeAllFilteredUsersAndOnlyVisibleAuditRows() throws Exception {
+        String superAdmin = login(account(AdminPrincipal.SUPER_ADMIN, null));
         String manager = account(AdminPrincipal.APP_ADMIN, List.of(a1));
         String bearer = "Bearer " + auth.login(new Requests.Login(manager, PASSWORD)).get("token");
         ArrayList<Object[]> rows = new java.util.ArrayList<Object[]>();
         for (int i = 0; i < 205; i++) rows.add(new Object[]{"Export", "export-" + suffix + "-" + i, ""});
         rows.forEach(row -> r.user(new Requests.User((String) row[0], (String) row[1], "", List.of()), null, "test"));
-        mvc.perform(get("/api/admin/users/export").header("Authorization", bearer).param("keyword", "export-" + suffix))
+        mvc.perform(get("/api/admin/users/export").header("Authorization", superAdmin).param("keyword", "export-" + suffix))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(205)).andExpect(jsonPath("$.items.length()").value(205));
+        mvc.perform(get("/api/admin/users/export").header("Authorization", bearer).param("keyword", "export-" + suffix))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
         r.audit("export-" + suffix, "EXPORT_TEST", "visible", d1, a1, "");
         r.audit("export-" + suffix, "EXPORT_TEST", "hidden", d1, a2, "");
         mvc.perform(get("/api/admin/audit/export").header("Authorization", bearer).param("actor", "export-" + suffix))

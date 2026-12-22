@@ -25,7 +25,13 @@ public final class ApiCatalogContracts {
         }
     }
     public record Operation(long id, long applicationId, String code, String name, Method method, String route,
-                            boolean enabled, long version, Set<Long> permissionIds, String authorityCode) {}
+                            boolean enabled, long version, Set<Long> permissionIds, String authorityCode,
+                            boolean allRequired) {
+        public Operation(long id, long applicationId, String code, String name, Method method, String route,
+                         boolean enabled, long version, Set<Long> permissionIds, String authorityCode) {
+            this(id, applicationId, code, name, method, route, enabled, version, permissionIds, authorityCode, false);
+        }
+    }
     public record ImportInput(@NotNull @Min(1) @Max(1) Integer version,
                               @NotNull @Size(min = 1, max = 500) List<@NotNull @Valid OperationInput> operations) {}
     public record ImportRow(String code, Change change, String issue) {}

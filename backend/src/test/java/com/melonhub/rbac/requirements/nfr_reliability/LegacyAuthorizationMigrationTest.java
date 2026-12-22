@@ -77,7 +77,7 @@ class LegacyAuthorizationMigrationTest {
         RecordProtection protection = new RecordProtection(
                 new FieldCipher(java.util.UUID.randomUUID().toString().replace("-", "")),
                 new RecordSigner(java.util.UUID.randomUUID().toString().replace("-", "")), 1, 0, "", "");
-        Flyway flyway = Flyway.configure().dataSource(source)
+        Flyway flyway = Flyway.configure().dataSource(source).target("40")
                 .javaMigrations(new V38__ProtectRecords(protection), new V40__ProtectDomainRelations(protection)).load();
         flyway.migrate();
         flyway.validate();

@@ -17,6 +17,7 @@ import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -106,7 +107,7 @@ public class UnifiedConsoleBootstrap implements ApplicationRunner {
         String bearer = "Bearer " + session.accessToken();
         AdminPrincipal operator = consoleIdentity.operator(bearer);
         if (!operator.allDepartments() || !operator.allApplications()
-                || !operator.functions().containsAll(List.of(AdminFunction.values()))) {
+                || !Arrays.stream(AdminFunction.values()).filter(AdminFunction::unified).allMatch(operator::canUse)) {
             throw new IllegalStateException("Unified console administrator permissions or scope verification failed");
         }
         consoleIdentity.logout(bearer);

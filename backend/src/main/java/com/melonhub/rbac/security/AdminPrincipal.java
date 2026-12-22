@@ -25,16 +25,20 @@ public record AdminPrincipal(long id, String username, String displayName, Strin
     /** Whether the role grants the function. */
     public boolean has(AdminFunction function) { return functions.contains(function); }
     /** Whether the function can be used: platform-wide functions also need an account that manages all departments. */
+    public boolean applicationOnly() { return APP_ADMIN.equals(role) && !allApplications; }
     public boolean canUse(AdminFunction function) {
+        if (applicationOnly() && function.organizationOnly()) return false;
         return has(function) && (!function.platformWide() || allDepartments)
                 && (!function.platformAdminOnly() || SUPER_ADMIN.equals(role) || ADMIN.equals(role));
     }
     public boolean canAccessApplication(long application) { return allApplications || applicationIds.contains(application); }
-    public boolean canAccessDepartment(long department) { return allDepartments || departmentIds.contains(department); }
+    public boolean canAccessDepartment(long department) { return !applicationOnly() && (allDepartments || departmentIds.contains(department)); }
     /** The applications this operator may see, or null when it is not limited. */
     public Collection<Long> visibleApplications() { return allApplications ? null : applicationIds; }
     /** The departments this operator may see, or null when it is not limited. */
-    public Collection<Long> visibleDepartments() { return allDepartments ? null : departmentIds; }
+    public Collection<Long> visibleDepartments() { return applicationOnly() ? Set.of() : (allDepartments ? null : departmentIds); }
     public Visibility visibility() { return new Visibility(visibleApplications(), visibleDepartments()); }
+    /** 审计可见范围由操作员的应用范围和显式部门范围决定。 */
+    public Visibility auditVisibility() { return new Visibility(visibleApplications(), allDepartments ? null : departmentIds); }
     public String actor() { return username; }
 }

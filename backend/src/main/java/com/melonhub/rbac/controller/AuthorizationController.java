@@ -43,7 +43,6 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -63,8 +62,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthorizationController {
     private final AuthorizationUseCase authorization;
     private final ApiCatalogUseCase catalog;
+    private final ConsoleActionCatalog consoleActions;
 
-    public AuthorizationController(AuthorizationUseCase authorization, ApiCatalogUseCase catalog) {
+    public AuthorizationController(AuthorizationUseCase authorization, ApiCatalogUseCase catalog,
+                                   ConsoleActionCatalog consoleActions) {
+        this.consoleActions = consoleActions;
         this.authorization = authorization;
         this.catalog = catalog;
     }
@@ -148,11 +150,10 @@ public class AuthorizationController {
         authorization.revoke(user, role, requireGlobalScope(request));
     }
 
-    @RequiresFunction(AUTHORIZATION_ASSIGN)
+    @RequiresFunction(value = {AUTHORIZATION_ASSIGN, AdminFunction.AUTHORIZATION_IMPORT}, all = true)
     @PostMapping("/role-grants/import")
     Map<String, Object> importGrants(@Valid @RequestBody GrantImportInput input, HttpServletRequest request) {
         AdminPrincipal admin = requireGlobalScope(request);
-        if (!admin.canUse(AdminFunction.AUTHORIZATION_IMPORT)) throw ApiException.forbidden("缺少批量导入全局角色分配权限");
         return authorization.importGrants(input, admin);
     }
 
@@ -223,6 +224,9 @@ public class AuthorizationController {
     @GetMapping("/applications/{app}/api-catalog")
     List<Operation> operations(@PathVariable @Positive long app, HttpServletRequest request) {
         requireApplicationScope(request, app);
+        if (authorization.isConsoleApplication(app)) {
+            return consoleActions.operations(app, authorization.permissions(app));
+        }
         return catalog.operations(app);
     }
 
@@ -272,6 +276,9 @@ public class AuthorizationController {
     Decision decision(@PathVariable @Positive long user, @PathVariable @Positive long app,
                       @RequestParam @NotBlank @Size(max = 100) String operation, HttpServletRequest request) {
         requireApplicationScope(request, app);
+        if (authorization.isConsoleApplication(app)) {
+            throw ApiException.bad("控制台按菜单、按钮和目标范围鉴权，请查看用户授权详情");
+        }
         return catalog.decide(user, app, operation);
     }
 
@@ -283,8 +290,8 @@ public class AuthorizationController {
     private AdminPrincipal requireApplicationConfiguration(HttpServletRequest request, long app) {
         AdminPrincipal admin = requireApplicationScope(request, app);
         // 节点移动会隐式更新多个已有角色的有效权限，因此平台树需要完整控制台管理权限。
-        if (authorization.isConsoleApplication(app) && !Arrays.stream(AdminFunction.values()).allMatch(admin::has)) {
-            throw ApiException.forbidden("需要完整的平台管理权限才能修改控制台权限树");
+        if (authorization.isConsoleApplication(app)) {
+            throw ApiException.conflict("控制台菜单和按钮由平台维护，请在全局角色中勾选权限");
         }
         return admin;
     }

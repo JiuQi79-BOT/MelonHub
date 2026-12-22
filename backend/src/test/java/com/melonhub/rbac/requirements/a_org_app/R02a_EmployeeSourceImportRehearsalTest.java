@@ -43,7 +43,7 @@ class R02a_EmployeeSourceImportRehearsalTest {
     private final List<Requests.UserImport> batches = new ArrayList<>();
 
     @BeforeEach void loadAndCheckSourceIds() throws Exception {
-        Path directory = Path.of("..", ".local", "preflight", "user-import-batches").toAbsolutePath().normalize();
+        Path directory = Path.of(System.getProperty("melonhub.employee-import.fixture", "../.local/preflight"), "user-import-batches").toAbsolutePath().normalize();
         ArrayList<Path> files = new ArrayList<Path>();
         try (Stream<Path> stream = Files.list(directory)) {
             stream.filter(file -> file.getFileName().toString().matches("\\d{3}\\.json"))

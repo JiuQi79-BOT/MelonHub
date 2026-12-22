@@ -52,7 +52,7 @@ class SourceOrganizationImportHttpIntegrationTest extends SecurityIntegrationSup
     // 回滚演练把 20 批用户及其授权和重复导入放在同一测试事务内。
     @org.springframework.transaction.annotation.Transactional(timeout = 1200)
     void rehearsesAllSourceRowsAndRepeatsWithoutDuplicates() throws Exception {
-        File file = Path.of("..", ".local", "preflight", "employee-import-preview.json").toFile();
+        File file = Path.of(System.getProperty("melonhub.employee-import.fixture", "../.local/preflight"), "employee-import-preview.json").toFile();
         JsonNode input = mapper.readTree(file);
         List<JsonNode> departments = rows(input.get("departments"));
         List<JsonNode> employees = rows(input.get("employees"));

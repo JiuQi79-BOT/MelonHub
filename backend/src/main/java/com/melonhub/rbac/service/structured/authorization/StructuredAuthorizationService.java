@@ -121,6 +121,9 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Transactional
     public Permission savePermission(long applicationId, Long id, PermissionInput input, String actor) {
         dao.lockConfiguration();
+        if (isConsoleApplication(applicationId)) {
+            throw ApiException.conflict("内置菜单和按钮由平台维护，请在全局角色中分配权限");
+        }
         requireApplication(applicationId);
         Map<Long, ApplicationPermission> tree = permissionTree(applicationId);
         ApplicationPermission node = id == null ? new ApplicationPermission(applicationId) : requirePermission(tree, id);
@@ -140,6 +143,9 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
     @Transactional
     public void deletePermission(long applicationId, long id, String actor) {
         dao.lockConfiguration();
+        if (isConsoleApplication(applicationId)) {
+            throw ApiException.conflict("内置菜单和按钮由平台维护，请在全局角色中分配权限");
+        }
         ApplicationPermission node = requirePermission(permissionTree(applicationId), id);
         dao.delete(node);
         notifyApplications(Set.of(applicationId), "permission.deleted");
@@ -167,10 +173,21 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
         List<ApplicationPermission> permissions = dao.permissions(input.permissionIds());
         if (permissions.size() != input.permissionIds().size()) throw ApiException.bad("所选权限不存在");
         GlobalRole role = id == null ? new GlobalRole() : requireRole(graph, id);
+        if (ConsoleIdentityUseCase.RECOVERY_ROLE.equals(input.code())
+                || id != null && ConsoleIdentityUseCase.RECOVERY_ROLE.equals(role.code())) {
+            throw ApiException.conflict("平台超级管理员为内置恢复角色，请新建角色配置其他权限");
+        }
         Set<Long> changedPermissions = new HashSet<>(permissionIds(parents, graph));
         changedPermissions.addAll(input.permissionIds());
         if (id != null) changedPermissions.addAll(permissionIds(reachableRoles(Set.of(id), graph, false), graph));
         requireConsoleDelegation(admin, changedPermissions);
+        for (ApplicationPermission permission : permissions) {
+            if (AdminFunction.ACCOUNT_MANAGE.code().equals(permission.code())
+                    && isConsoleApplication(permission.applicationId())
+                    && (id == null || !role.permissionIds().contains(permission.id()))) {
+                throw ApiException.conflict("旧管理员账号权限已退役，请选择用户管理或平台委派权限");
+            }
+        }
         validateConstraints(ConstraintScope.ROLE_PERMISSION,
                 new ConstraintContext(0L, id == null ? 0L : id, Set.of(), input.permissionIds(),
                         permissions.stream().map(ApplicationPermission::applicationId).findFirst().orElse(0L), "role.permissions"));
@@ -191,6 +208,9 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
         dao.lockConfiguration();
         Map<Long, GlobalRole> graph = roleGraph();
         GlobalRole role = requireRole(graph, roleId);
+        if (ConsoleIdentityUseCase.RECOVERY_ROLE.equals(role.code())) {
+            throw ApiException.conflict("不能删除平台超级管理员角色");
+        }
         Set<Long> affected = applicationIds(Set.of(roleId), graph);
         requireConsoleDelegation(admin, permissionIds(reachableRoles(Set.of(roleId), graph, false), graph));
         dao.delete(role);
@@ -518,7 +538,7 @@ public class StructuredAuthorizationService implements AuthorizationUseCase {
             ApplicationPermission node = tree.get(id);
             while (node != null) {
                 AdminFunction function = AdminFunction.of(node.code());
-                if (function != null && !admin.has(function)) throw ApiException.forbidden("不能授予自己没有的平台权限");
+                if (function != null && function.unified() && !admin.canUse(function)) throw ApiException.forbidden("不能授予自己没有的平台权限");
                 node = tree.get(node.parentId());
             }
         }

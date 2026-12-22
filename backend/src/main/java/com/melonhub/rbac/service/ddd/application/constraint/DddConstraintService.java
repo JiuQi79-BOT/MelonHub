@@ -1,123 +1,51 @@
 package com.melonhub.rbac.service.ddd.application.constraint;
 
 import com.melonhub.rbac.service.port.constraint.*;
-import com.melonhub.rbac.service.port.audit.AuditWriter;
-import com.melonhub.rbac.service.port.error.ApiException;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
-import java.util.function.Function;
 
-/** 规则维护和快照选择与校验器解耦。 */
+/** DDD 用例入口声明事务和生命周期，并转发业务操作。 */
 @org.springframework.stereotype.Service
-@lombok.RequiredArgsConstructor
 @Transactional(readOnly = true)
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "ddd")
 public class DddConstraintService implements ConstraintUseCase {
-    private final ConstraintRepository repository;
-    private final List<ConstraintChecker> checkers;
-    private final org.springframework.beans.factory.ObjectProvider<AuditWriter> audit;
+    private final DddConstraintCatalog catalog;
 
-    @Override public List<ConstraintDefinition> list() { return repository.all(); }
+    /** 接收本策略的用例协调对象。 */
+    public DddConstraintService(DddConstraintCatalog catalog) {
+        this.catalog = catalog;
+    }
 
-    @Override @Transactional
+    @Override
+    public List<ConstraintDefinition> list() {
+        return catalog.list();
+    }
+
+    @Override
+    @Transactional
     public ConstraintDefinition save(Long id, ConstraintCommand command, String actor) {
-        repository.lock();
-        Map<String, Object> params = command.params();
-        if (params.values().stream().anyMatch(Objects::isNull) || !"GLOBAL".equals(params.getOrDefault("kind", "GLOBAL")) || params.containsKey("departmentId"))
-            throw ApiException.bad("约束范围或参数无效");
-        for (String key : List.of("applicationId", "userId", "roleId")) {
-            if (params.containsKey(key) && (!(params.get(key) instanceof Integer || params.get(key) instanceof Long)
-                    || ((Number) params.get(key)).longValue() <= 0)) throw ApiException.bad("标识必须是正整数");
-        }
-        ConstraintDefinition rule = new ConstraintDefinition(id == null ? 0 : id, command.scope(), command.type(), params, command.enabled());
-        List<ConstraintChecker> matches = checkers.stream().filter(c -> c.supports(rule.type())).toList();
-        if (matches.size() != 1 || !matches.get(0).accepts(rule)) throw ApiException.bad("约束类型或参数无效");
-        ConstraintDefinition saved = repository.save(rule);
-        audit.getObject().audit(actor, "RBAC_CONSTRAINT_SAVED", String.valueOf(saved.id()), null, null);
-        return saved;
+        return catalog.save(id, command, actor);
     }
 
-    @Override @Transactional
+    @Override
+    @Transactional
     public ConstraintDefinition enable(long id, boolean enabled, String actor) {
-        repository.lock();
-        ConstraintDefinition row = list().stream().filter(c -> c.id() == id).findFirst()
-                .orElseThrow(() -> ApiException.missing("约束不存在"));
-        return save(id, new ConstraintCommand(row.scope(), row.type(), new HashMap<>(row.params()), enabled), actor);
+        return catalog.enable(id, enabled, actor);
     }
 
-    @Override @Transactional
+    @Override
+    @Transactional
     public void delete(long id, String actor) {
-        repository.lock();
-        repository.delete(id);
-        audit.getObject().audit(actor, "RBAC_CONSTRAINT_DELETED", String.valueOf(id), null, null);
+        catalog.delete(id, actor);
     }
 
     @Override
     public ConstraintResult status(Long userId, Long roleId, Long applicationId) {
-        if (userId != null && roleId != null) throw ApiException.bad("请指定一类主体");
-        if (userId == null && roleId == null) {
-            if (applicationId == null) throw ApiException.bad("请选择主体或应用");
-            return applicationStatus(applicationId);
-        }
-        long user = userId == null ? 0 : userId;
-        long role = roleId == null ? 0 : roleId;
-        ConstraintContext state = new ConstraintContext(user, role,
-                user == 0 ? Set.of() : repository.roles(user),
-                role == 0 ? Set.of() : repository.permissions(role), applicationId == null ? 0 : applicationId, "status");
-        return evaluate(user == 0 ? ConstraintScope.ROLE_PERMISSION : ConstraintScope.USER_ROLE, state);
+        return catalog.status(userId, roleId, applicationId);
     }
 
     @Override
     public void validate(ConstraintScope scope, ConstraintContext context) {
-        List<ConstraintViolation> errors = evaluate(scope, context).violations();
-        if (!errors.isEmpty()) throw new ConstraintConflict(errors);
-    }
-
-    private long app(ConstraintDefinition rule) {
-        return ((Number) rule.params().getOrDefault("applicationId", 0)).longValue();
-    }
-
-    private ConstraintResult evaluate(ConstraintScope scope, ConstraintContext state) {
-        String key = scope == ConstraintScope.USER_ROLE ? "userId" : "roleId";
-        long subject = scope == ConstraintScope.USER_ROLE ? state.userId() : state.roleId();
-        java.util.function.Predicate<ConstraintDefinition> applies = d -> d.enabled() && d.scope() == scope
-                && ((Number) d.params().getOrDefault(key, subject)).longValue() == subject
-                && (!state.operation().equals("status") || state.applicationId() == 0
-                    || app(d) == 0 || app(d) == state.applicationId());
-        Function<ConstraintDefinition, ConstraintContext> projected = d -> {
-            if (app(d) == 0) return state;
-            return new ConstraintContext(state.userId(), state.roleId(),
-                    repository.filter(ConstraintScope.USER_ROLE, state.roleIds(), app(d)),
-                    repository.filter(ConstraintScope.ROLE_PERMISSION, state.permissionIds(), app(d)), app(d), state.operation());
-        };
-        List<ConstraintDefinition> rules = repository.all().stream().filter(applies).toList();
-        return new ConstraintResult(rules, new com.melonhub.rbac.service.ddd.domain.collaboration.Rbac2DomainService()
-                .check(scope, rules, projected, checkers));
-    }
-
-    /** 每条生效规则按主体集合检查一次。仅返回数量，避免泄露关联主体的信息。 */
-    private ConstraintResult applicationStatus(long applicationId) {
-        List<ConstraintDefinition> rules = list().stream().filter(ConstraintDefinition::enabled)
-                .filter(d -> app(d) == 0 || app(d) == applicationId).toList();
-        if (rules.isEmpty()) return new ConstraintResult(rules, List.of());
-        List<ConstraintRepository.Sample> samples = repository.samples(applicationId);
-        List<ConstraintViolation> errors = new ArrayList<>();
-        for (ConstraintDefinition rule : rules) {
-            ConstraintChecker checker = checkers.stream().filter(c -> c.supports(rule.type())).findFirst().orElse(null);
-            if (checker == null || !checker.accepts(rule)) {
-                errors.add(new ConstraintViolation(rule.id(),"CONSTRAINT_INVALID","约束未注册或参数无效"));
-                continue;
-            }
-            boolean user = rule.scope() == ConstraintScope.USER_ROLE;
-            long target = ((Number)rule.params().getOrDefault(user ? "userId" : "roleId", 0)).longValue();
-            List<ConstraintViolation> matches = samples.stream()
-                    .filter(s -> s.scope() == rule.scope())
-                    .map(s -> app(rule) == 0 ? s.complete() : s.inApplication())
-                    .filter(c -> target == 0 || target == (user ? c.userId() : c.roleId()))
-                    .map(c -> checker.validate(rule,c)).flatMap(Optional::stream).toList();
-            if (!matches.isEmpty()) errors.add(new ConstraintViolation(rule.id(), matches.get(0).code(),
-                    matches.size() + " 组关系不满足要求，" + matches.get(0).message()));
-        }
-        return new ConstraintResult(rules, errors);
+        catalog.validate(scope, context);
     }
 }

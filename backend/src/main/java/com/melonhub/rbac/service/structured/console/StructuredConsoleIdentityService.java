@@ -105,7 +105,7 @@ public class StructuredConsoleIdentityService implements ConsoleIdentityUseCase 
                     .map(row -> row.mfaSecret() != null).orElse(false));
         }
         AdminPrincipal operator = operator(principal, scope);
-        List<String> functions = operator.functions().stream().map(AdminFunction::code).sorted(Comparator.naturalOrder()).toList();
+        List<String> functions = operator.functions().stream().filter(operator::canUse).map(AdminFunction::code).sorted(Comparator.naturalOrder()).toList();
         return new Profile(operator.id(), operator.username(), operator.displayName(), operator.role(), operator.roleName(),
                 functions, operator.root(), operator.kind(), operator.allDepartments(), operator.departmentIds(),
                 operator.allApplications(), operator.applicationIds(), identity.credential(principal.username())
@@ -114,6 +114,7 @@ public class StructuredConsoleIdentityService implements ConsoleIdentityUseCase 
 
     private AdminPrincipal operator(Principal principal, com.melonhub.rbac.entity.ConsoleOperatorScope scope) {
         Set<AdminFunction> functions = java.util.Arrays.stream(AdminFunction.values())
+                .filter(AdminFunction::unified)
                 .filter(function -> principal.permissions().allows(function.code())).collect(Collectors.toUnmodifiableSet());
         boolean platform = scope.kind() == Kind.PLATFORM;
         boolean department = scope.kind() == Kind.DEPARTMENT;
