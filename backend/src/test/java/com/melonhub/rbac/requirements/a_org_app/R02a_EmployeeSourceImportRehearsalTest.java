@@ -1,11 +1,14 @@
 package com.melonhub.rbac.requirements.a_org_app;
 
+import java.util.Map;
+import java.util.stream.Stream;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.service.port.GovernanceUseCase;
+import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -41,15 +44,15 @@ class R02a_EmployeeSourceImportRehearsalTest {
 
     @BeforeEach void loadAndCheckSourceIds() throws Exception {
         Path directory = Path.of("..", ".local", "preflight", "user-import-batches").toAbsolutePath().normalize();
-        var files = new ArrayList<Path>();
-        try (var stream = Files.list(directory)) {
+        ArrayList<Path> files = new ArrayList<Path>();
+        try (Stream<Path> stream = Files.list(directory)) {
             stream.filter(file -> file.getFileName().toString().matches("\\d{3}\\.json"))
                     .sorted()
                     .forEach(files::add);
         }
         assertThat(files).hasSize(100);
 
-        var identifiers = new ArrayList<String>();
+        ArrayList<String> identifiers = new ArrayList<String>();
         for (Path batch : files) {
             Requests.UserImport body = mapper.readValue(batch.toFile(), Requests.UserImport.class);
             assertThat(body.users()).hasSize(BATCH_SIZE);
@@ -71,12 +74,12 @@ class R02a_EmployeeSourceImportRehearsalTest {
 
     @Test void importsEveryProfileBatchAndRollsEachBatchBack() {
         int imported = 0;
-        var template = new TransactionTemplate(transactionManager);
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
         for (Requests.UserImport body : batches) {
             List<String> batchIds = body.users().stream().map(Requests.UserImportRow::externalId).toList();
-            var counts = template.execute(status -> {
+            Long counts = template.execute(status -> {
                 status.setRollbackOnly();
-                var result = governance.importUsers(body, ACTOR);
+                Map<String, Object> result = governance.importUsers(body, ACTOR);
                 long created = ((Number) result.get("created")).longValue();
                 long updated = ((Number) result.get("updated")).longValue();
                 int failed = ((List<?>) result.get("failed")).size();

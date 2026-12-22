@@ -15,7 +15,7 @@ import javax.crypto.spec.SecretKeySpec;
 public final class WebhookSignature {
     public static final List<String> EVENT_TYPES = List.of(
             "user.enabled", "user.disabled", "user.deleted", "user.roles.changed", "user.roles.expired",
-            "user.updated", "user.contexts.revoked", "role.enabled", "role.disabled", "role.deleted", "role.permissions.changed", "role.inheritance.changed",
+            "user.updated", "user.sessions.revoked", "role.enabled", "role.disabled", "role.deleted", "role.permissions.changed", "role.inheritance.changed",
             "permission.updated", "permission.deleted",
             "application.enabled", "application.disabled", "apikey.revoked",
             "access.approved", "access.rejected", "review.closed");
@@ -23,7 +23,7 @@ public final class WebhookSignature {
     private WebhookSignature() {}
 
     public static String joinValidatedEvents(List<String> events) {
-        var joined = new StringJoiner(",");
+        StringJoiner joined = new StringJoiner(",");
         for (String event : events) {
             String trimmed = event.strip();
             if (!trimmed.equals("*") && !EVENT_TYPES.contains(trimmed)) {

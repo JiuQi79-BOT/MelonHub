@@ -55,7 +55,10 @@ public final class RecordSigner {
             return java.util.stream.StreamSupport.stream(items.spliterator(), false)
                     .map(RecordSigner::canonicalValue).collect(java.util.stream.Collectors.joining(",", "[", "]"));
         }
-        return escape(String.valueOf(value));
+        if (value == null) return "N";
+        String text = String.valueOf(value);
+        return (value instanceof Number ? "D" : value instanceof Boolean ? "B" : "S")
+                + text.length() + ":" + text;
     }
 
     private static String escape(String value) {

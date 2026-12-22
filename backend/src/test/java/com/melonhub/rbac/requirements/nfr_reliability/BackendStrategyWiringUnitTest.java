@@ -8,53 +8,47 @@ import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.AdminRoleDao;
 import com.melonhub.rbac.dao.AuditDao;
 import com.melonhub.rbac.dao.AuthDao;
-import com.melonhub.rbac.dao.ContextDao;
-import com.melonhub.rbac.dao.GovernanceDao;
 import com.melonhub.rbac.dao.IdentityDao;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dao.WebhookDao;
 import com.melonhub.rbac.identity.IdentityTokenService;
-import com.melonhub.rbac.service.ddd.application.DddAdminRoleService;
-import com.melonhub.rbac.service.ddd.application.DddAuditSealService;
-import com.melonhub.rbac.service.ddd.application.DddAuthService;
-import com.melonhub.rbac.service.ddd.application.DddConsoleService;
-import com.melonhub.rbac.service.ddd.application.DddContextService;
-import com.melonhub.rbac.service.ddd.application.DddGovernanceService;
-import com.melonhub.rbac.service.ddd.application.DddIdentityService;
-import com.melonhub.rbac.service.ddd.application.DddMaintenanceService;
-import com.melonhub.rbac.service.ddd.application.DddRbacService;
-import com.melonhub.rbac.service.ddd.application.DddWebhookService;
+import com.melonhub.rbac.service.ddd.application.admin.DddAdminRoleService;
+import com.melonhub.rbac.service.ddd.application.audit.DddAuditSealService;
+import com.melonhub.rbac.service.ddd.application.console.DddAuthService;
+import com.melonhub.rbac.service.ddd.application.console.DddConsoleService;
+import com.melonhub.rbac.service.ddd.application.governance.DddGovernanceService;
+import com.melonhub.rbac.service.ddd.application.identity.DddIdentityService;
+import com.melonhub.rbac.service.ddd.application.maintenance.DddMaintenanceService;
+import com.melonhub.rbac.service.ddd.application.rbac.DddRbacService;
+import com.melonhub.rbac.service.ddd.application.webhook.DddWebhookService;
 import com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdapter;
-import com.melonhub.rbac.service.fullpower.application.FullPowerAdminRoleService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerAuditSealService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerAuthService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerConsoleService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerContextService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerGovernanceService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerIdentityService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerMaintenanceService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerRbacService;
-import com.melonhub.rbac.service.fullpower.application.FullPowerWebhookService;
-import com.melonhub.rbac.service.port.AdminRoleUseCase;
-import com.melonhub.rbac.service.port.AuditSealUseCase;
-import com.melonhub.rbac.service.port.AuthUseCase;
-import com.melonhub.rbac.service.port.ConsoleUseCase;
-import com.melonhub.rbac.service.port.ContextUseCase;
-import com.melonhub.rbac.service.port.GovernanceUseCase;
-import com.melonhub.rbac.service.port.IdentityUseCase;
-import com.melonhub.rbac.service.port.MaintenanceUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
-import com.melonhub.rbac.service.port.WebhookUseCase;
-import com.melonhub.rbac.service.structured.StructuredAdminRoleService;
-import com.melonhub.rbac.service.structured.StructuredAuditSealService;
-import com.melonhub.rbac.service.structured.StructuredAuthService;
-import com.melonhub.rbac.service.structured.StructuredConsoleService;
-import com.melonhub.rbac.service.structured.StructuredContextService;
-import com.melonhub.rbac.service.structured.StructuredGovernanceService;
-import com.melonhub.rbac.service.structured.StructuredIdentityService;
-import com.melonhub.rbac.service.structured.StructuredMaintenanceService;
-import com.melonhub.rbac.service.structured.StructuredRbacService;
-import com.melonhub.rbac.service.structured.StructuredWebhookService;
+import com.melonhub.rbac.service.fullpower.application.admin.FullPowerAdminRoleService;
+import com.melonhub.rbac.service.fullpower.application.audit.FullPowerAuditSealService;
+import com.melonhub.rbac.service.fullpower.application.console.FullPowerAuthService;
+import com.melonhub.rbac.service.fullpower.application.console.FullPowerConsoleService;
+import com.melonhub.rbac.service.fullpower.application.governance.FullPowerGovernanceService;
+import com.melonhub.rbac.service.fullpower.application.identity.FullPowerIdentityService;
+import com.melonhub.rbac.service.fullpower.application.maintenance.FullPowerMaintenanceService;
+import com.melonhub.rbac.service.fullpower.application.rbac.FullPowerRbacService;
+import com.melonhub.rbac.service.fullpower.application.webhook.FullPowerWebhookService;
+import com.melonhub.rbac.service.port.admin.AdminRoleUseCase;
+import com.melonhub.rbac.service.port.audit.AuditSealUseCase;
+import com.melonhub.rbac.service.port.console.AuthUseCase;
+import com.melonhub.rbac.service.port.console.ConsoleUseCase;
+import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
+import com.melonhub.rbac.service.port.identity.IdentityUseCase;
+import com.melonhub.rbac.service.port.maintenance.MaintenanceUseCase;
+import com.melonhub.rbac.service.port.rbac.RbacUseCase;
+import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
+import com.melonhub.rbac.service.structured.admin.StructuredAdminRoleService;
+import com.melonhub.rbac.service.structured.audit.StructuredAuditSealService;
+import com.melonhub.rbac.service.structured.console.StructuredAuthService;
+import com.melonhub.rbac.service.structured.console.StructuredConsoleService;
+import com.melonhub.rbac.service.structured.governance.StructuredGovernanceService;
+import com.melonhub.rbac.service.structured.identity.StructuredIdentityService;
+import com.melonhub.rbac.service.structured.maintenance.StructuredMaintenanceService;
+import com.melonhub.rbac.service.structured.rbac.StructuredRbacService;
+import com.melonhub.rbac.service.structured.webhook.StructuredWebhookService;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -78,14 +72,25 @@ class BackendStrategyWiringUnitTest {
             "com.melonhub.rbac.service.ddd.application",
             "com.melonhub.rbac.service.ddd.infrastructure",
             "com.melonhub.rbac.service.fullpower.application",
+            "com.melonhub.rbac.service.fullpower.domain.collaboration",
             "com.melonhub.rbac.service.fullpower.infrastructure"
     })
     static class StubInfrastructureConfig {
+        @Bean com.melonhub.rbac.dao.AuthorizationDao authorizationDao() { return mock(com.melonhub.rbac.dao.AuthorizationDao.class); }
+        @Bean com.melonhub.rbac.dao.OrganizationDao organizationDao() { return mock(com.melonhub.rbac.dao.OrganizationDao.class); }
+        @Bean jakarta.persistence.EntityManager em() { return mock(jakarta.persistence.EntityManager.class); }
+        @Bean com.melonhub.rbac.security.integrity.RecordProtection protection() {
+            return mock(com.melonhub.rbac.security.integrity.RecordProtection.class);
+        }
+        @Bean com.melonhub.rbac.security.integrity.SignedRows signedRows() {
+            return mock(com.melonhub.rbac.security.integrity.SignedRows.class);
+        }
+        @Bean com.melonhub.rbac.dao.RolePermissionIntegrity linkIntegrity() {
+            return mock(com.melonhub.rbac.dao.RolePermissionIntegrity.class);
+        }
         @Bean RbacDao rbacDao() { return mock(RbacDao.class); }
-        @Bean ContextDao contextDao() { return mock(ContextDao.class); }
         @Bean AuthDao authDao() { return mock(AuthDao.class); }
         @Bean AdminRoleDao adminRoleDao() { return mock(AdminRoleDao.class); }
-        @Bean GovernanceDao governanceDao() { return mock(GovernanceDao.class); }
         @Bean WebhookDao webhookDao() { return mock(WebhookDao.class); }
         @Bean AuditDao auditDao() { return mock(AuditDao.class); }
         @Bean IdentityDao identityDao() { return mock(IdentityDao.class); }
@@ -112,10 +117,22 @@ class BackendStrategyWiringUnitTest {
 
     @Test
     @DisplayName("ARCH-05 默认或 structured 策略仅装配全部 10 个 Structured*Service，且零 DDD Bean")
-    void structuredStrategyWiresAllTenUseCasesExclusively() {
+    void structuredStrategyWiresAllUseCasesExclusively() {
         runner.run(ctx -> {
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.authorization.StructuredApiCatalogService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.authorization.StructuredAuthorizationService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.console.StructuredConsoleIdentityService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.constraint.StructuredConstraintService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.governance.StructuredOrganizationImportService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class).isInstanceOf(com.melonhub.rbac.service.structured.identity.StructuredIdentityProtocolService.class);
+            assertThat(ctx).doesNotHaveBean(com.melonhub.rbac.service.port.identity.ReactiveIdentityUseCase.class);
             assertThat(ctx).hasSingleBean(RbacUseCase.class).getBean(RbacUseCase.class).isInstanceOf(StructuredRbacService.class);
-            assertThat(ctx).hasSingleBean(ContextUseCase.class).getBean(ContextUseCase.class).isInstanceOf(StructuredContextService.class);
             assertThat(ctx).hasSingleBean(AuthUseCase.class).getBean(AuthUseCase.class).isInstanceOf(StructuredAuthService.class);
             assertThat(ctx).hasSingleBean(AdminRoleUseCase.class).getBean(AdminRoleUseCase.class).isInstanceOf(StructuredAdminRoleService.class);
             assertThat(ctx).hasSingleBean(GovernanceUseCase.class).getBean(GovernanceUseCase.class).isInstanceOf(StructuredGovernanceService.class);
@@ -131,10 +148,22 @@ class BackendStrategyWiringUnitTest {
 
     @Test
     @DisplayName("ARCH-06 ddd 策略仅装配全部 10 个 Ddd*Service 与 DDD 适配器，且零 Structured Bean")
-    void dddStrategyWiresAllTenUseCasesExclusively() {
+    void dddStrategyWiresAllUseCasesExclusively() {
         runner.withPropertyValues("melonhub.backend-strategy=ddd").run(ctx -> {
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.authorization.DddApiCatalogService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.authorization.DddAuthorizationService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.console.DddConsoleIdentityService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.constraint.DddConstraintService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.governance.DddOrganizationImportService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class).isInstanceOf(com.melonhub.rbac.service.ddd.application.identity.DddIdentityProtocolService.class);
+            assertThat(ctx).doesNotHaveBean(com.melonhub.rbac.service.port.identity.ReactiveIdentityUseCase.class);
             assertThat(ctx).hasSingleBean(RbacUseCase.class).getBean(RbacUseCase.class).isInstanceOf(DddRbacService.class);
-            assertThat(ctx).hasSingleBean(ContextUseCase.class).getBean(ContextUseCase.class).isInstanceOf(DddContextService.class);
             assertThat(ctx).hasSingleBean(AuthUseCase.class).getBean(AuthUseCase.class).isInstanceOf(DddAuthService.class);
             assertThat(ctx).hasSingleBean(AdminRoleUseCase.class).getBean(AdminRoleUseCase.class).isInstanceOf(DddAdminRoleService.class);
             assertThat(ctx).hasSingleBean(GovernanceUseCase.class).getBean(GovernanceUseCase.class).isInstanceOf(DddGovernanceService.class);
@@ -152,8 +181,21 @@ class BackendStrategyWiringUnitTest {
     @DisplayName("ARCH-08 fullpower 策略仅装配全部 FullPower*Service，且零 Structured/DDD Bean")
     void fullPowerStrategyWiresAllUseCasesExclusively() {
         runner.withPropertyValues("melonhub.backend-strategy=fullpower").run(ctx -> {
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.authorization.FullPowerApiCatalogService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.authorization.AuthorizationUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.authorization.FullPowerAuthorizationService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.console.FullPowerConsoleIdentityService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.constraint.ConstraintUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.constraint.FullPowerConstraintService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.governance.OrganizationImportUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.governance.FullPowerOrganizationImportService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.identity.IdentityProtocolUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.identity.FullPowerIdentityProtocolService.class);
+            assertThat(ctx).hasSingleBean(com.melonhub.rbac.service.port.identity.ReactiveIdentityUseCase.class)
+                    .getBean(com.melonhub.rbac.service.port.identity.ReactiveIdentityUseCase.class).isInstanceOf(com.melonhub.rbac.service.fullpower.application.identity.FullPowerReactiveIdentityService.class);
             assertThat(ctx).hasSingleBean(RbacUseCase.class).getBean(RbacUseCase.class).isInstanceOf(FullPowerRbacService.class);
-            assertThat(ctx).hasSingleBean(ContextUseCase.class).getBean(ContextUseCase.class).isInstanceOf(FullPowerContextService.class);
             assertThat(ctx).hasSingleBean(AuthUseCase.class).getBean(AuthUseCase.class).isInstanceOf(FullPowerAuthService.class);
             assertThat(ctx).hasSingleBean(AdminRoleUseCase.class).getBean(AdminRoleUseCase.class).isInstanceOf(FullPowerAdminRoleService.class);
             assertThat(ctx).hasSingleBean(GovernanceUseCase.class).getBean(GovernanceUseCase.class).isInstanceOf(FullPowerGovernanceService.class);

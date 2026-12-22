@@ -45,7 +45,7 @@ public class JpaWebhookRepositoryAdapter implements WebhookRepositoryPort {
     @Override public void updateWebhookSecret(long id, String secret) { dao.updateSecret(id, secret); }
     @Override public void deleteWebhook(long id) { dao.delete(id); }
     @Override public PageSlice deliveries(long webhookId, int page, int size) {
-        var p = dao.deliveries(webhookId, page, size);
+        com.melonhub.rbac.dao.RbacDao.Page p = dao.deliveries(webhookId, page, size);
         return new PageSlice(p.items(), p.total());
     }
     @Override public void enqueueTest(long webhookId, String payload) { dao.enqueueTest(webhookId, payload); }

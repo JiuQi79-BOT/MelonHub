@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,7 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.Credentials;
-import com.melonhub.rbac.service.port.AuthUseCase;
+import com.melonhub.rbac.service.port.console.AuthUseCase;
 import java.util.Map;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.DisplayName;
@@ -48,7 +50,7 @@ class R20_AdminAccountIdIntegrationTest {
         String username = "id-admin-" + suffix;
         long operatorId = auth.createAccount(new Requests.Account(operator, null, "SUPER_ADMIN", PASSWORD, true, null),
                 auth.principal(bootstrap));
-        var login = auth.login(new Requests.Login(operator, PASSWORD));
+        Map<String, Object> login = auth.login(new Requests.Login(operator, PASSWORD));
         assertThat(login.get("id")).isEqualTo(operatorId);
         String token = "Bearer " + login.get("token");
         mvc.perform(get("/api/auth/me").header("Authorization", token))
@@ -64,7 +66,7 @@ class R20_AdminAccountIdIntegrationTest {
 
         String body = mvc.perform(get("/api/admin/accounts").header("Authorization", token))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        var account = StreamSupport.stream(mapper.readTree(body).spliterator(), false)
+        JsonNode account = StreamSupport.stream(mapper.readTree(body).spliterator(), false)
                 .filter(row -> username.equals(row.path("username").asText())).findFirst().orElseThrow();
         assertThat(account.path("id").asLong()).isEqualTo(id);
         assertThat(account.path("parentId").asLong()).isEqualTo(operatorId);

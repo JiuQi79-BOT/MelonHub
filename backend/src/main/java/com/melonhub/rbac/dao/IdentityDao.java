@@ -1,5 +1,11 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.service.port.identity.CourseAuditStore;
+
+import com.melonhub.rbac.service.port.identity.IdentityDirectoryStore;
+
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore;
+
 import com.melonhub.rbac.entity.IdentityCredential;
 import com.melonhub.rbac.entity.IdentitySession;
 import com.melonhub.rbac.entity.AuditEvent;
@@ -8,13 +14,10 @@ import com.melonhub.rbac.entity.User;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Repository;
@@ -26,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 @Transactional
 public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore, CourseAuditStore {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.melonhub.rbac.security.integrity.RecordProtection protection;
 
     private static final List<String> COURSE_AUDIT_TYPES =
             List.of("score_changed", "group_changed", "milestone_changed", "roster_changed");
@@ -49,7 +54,7 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
      */
     public Optional<CredentialRow> credential(String username) {
         List<Tuple> rows = entityManager.createQuery(
-                        "select c.userId as userId, c.username as username, c.passwordHash as passwordHash, "
+                        "select u as signedUser, c.userId as userId, c.username as username, c.passwordHash as passwordHash, "
                                 + "c.mfaSecret as mfaSecret, c.mfaPendingSecret as mfaPendingSecret, c.mfaLastStep as mfaLastStep "
                                 + "from IdentityCredential c join c.user u "
                                 + "where c.username = :username and c.enabled = true and u.enabled = true",
@@ -80,7 +85,7 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
      */
     public Optional<UserRow> userByExternalId(String externalId) {
         List<Tuple> rows = entityManager.createQuery(
-                        "select u.id as id, u.externalId as externalId, u.name as name from User u "
+                        "select u.id as id, u.externalId as externalId, u as name from User u "
                                 + "where u.externalId = :externalId and u.enabled = true",
                         Tuple.class
                 )
@@ -123,7 +128,7 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
      */
     public Optional<UserRow> userById(long userId) {
         List<Tuple> rows = entityManager.createQuery(
-                        "select u.id as id, u.externalId as externalId, u.name as name from User u "
+                        "select u.id as id, u.externalId as externalId, u as name from User u "
                                 + "where u.id = :userId and u.enabled = true",
                         Tuple.class
                 )
@@ -135,7 +140,7 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
 
     public Optional<UserRow> sessionUser(String tokenHash, String audience, Instant now) {
         return entityManager.createQuery("""
-                        select u.id as id, u.externalId as externalId, u.name as name
+                        select u.id as id, u.externalId as externalId, u as name
                         from IdentitySession s join s.user u
                         where s.tokenHash = :tokenHash and s.audience = :audience and u.enabled = true
                           and s.revokedAt is null and s.expiresAt > :now""", Tuple.class)
@@ -143,74 +148,8 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
                 .getResultStream().findFirst().map(IdentityDao::userRow);
     }
 
-    /**
-     * 读取用户在指定软件中的有效角色编码。
-     *
-     * @param userId 用户主键
-     * @param applicationCode 软件编码
-     * @return 角色编码
-     */
-    public List<String> roles(long userId, String applicationCode) {
-        var roles = effectiveRoleIds(userId, applicationCode);
-        if (roles.isEmpty()) return List.of();
-        return entityManager.createQuery("select distinct r.code from Role r where r.id in :roles and r.enabled = true order by r.code", String.class)
-                .setParameter("roles", roles).getResultList();
-    }
-
-    /**
-     * 读取用户在指定软件中的有效权限编码。
-     *
-     * @param userId 用户主键
-     * @param applicationCode 软件编码
-     * @return 权限编码
-     */
-    public List<String> permissions(long userId, String applicationCode) {
-        var roles = effectiveRoleIds(userId, applicationCode);
-        if (roles.isEmpty()) return List.of();
-        return entityManager.createQuery("""
-select distinct p.code from RolePermission rp join rp.permission p join rp.role r
-                where rp.role.id in :roles and r.enabled = true order by p.code""", String.class)
-                .setParameter("roles", roles).getResultList();
-    }
-
-    /** 读取有效查看权限所在的部门，避免把单部门授权用于整个软件。 */
-    public List<Long> permissionDepartments(long userId, String applicationCode, String permission) {
-        var roles = effectiveRoleIds(userId, applicationCode);
-        if (roles.isEmpty()) return List.of();
-        return entityManager.createQuery("""
-select distinct p.department.id from RolePermission rp join rp.permission p join rp.role r
-                where r.id in :roles and r.enabled = true and p.code = :permission order by p.department.id""", Long.class)
-                .setParameter("roles", roles)
-                .setParameter("permission", permission).getResultList();
-    }
-
-    private List<Long> effectiveRoleIds(long userId, String applicationCode) {
-        var direct = entityManager.createQuery("""
-select ur.role.id, ur.departmentId, ur.application.id from UserRole ur join ur.role r join r.application a
-                where ur.user.id = :user and a.code = :app and a.enabled = true and r.enabled = true
-                and (ur.expiresAt is null or ur.expiresAt > current_timestamp)""", Tuple.class)
-                .setParameter("user", userId).setParameter("app", applicationCode).getResultList();
-        var result = new LinkedHashSet<Long>();
-        for (Tuple row : direct) {
-            long root = row.get(0, Long.class), dept = row.get(1, Long.class), app = row.get(2, Long.class);
-            var parents = new HashMap<Long, List<Long>>();
-            for (Tuple edge : entityManager.createQuery("""
-select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
-                    where ri.childRole.department.id = :dept and ri.childRole.application.id = :app""", Tuple.class)
-                    .setParameter("dept", dept).setParameter("app", app).getResultList())
-                parents.computeIfAbsent(edge.get(0, Long.class), k -> new ArrayList<>()).add(edge.get(1, Long.class));
-            var pending = new ArrayList<Long>(); pending.add(root);
-            while (!pending.isEmpty()) {
-                long role = pending.remove(pending.size() - 1);
-                if (!result.add(role)) continue;
-                pending.addAll(parents.getOrDefault(role, List.of()));
-            }
-        }
-        return new ArrayList<>(result);
-    }
-
     /** 在授权部门内查询课程业务事件及操作人的资料。 */
-    public RbacDao.Page courseAuditEvents(String applicationCode, List<Long> departments, String actor, Long actorId,
+    public CourseAuditStore.AuditPage courseAuditEvents(String applicationCode, List<Long> departments, String actor, Long actorId,
                                         String target, Instant from, Instant to, int page, int pageSize) {
         Jpql.Where where = new Jpql.Where()
                 .and("a.code = ?", applicationCode)
@@ -219,39 +158,19 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
                         COURSE_AUDIT_TYPES, COURSE_AUDIT_TYPES);
         if (actor != null && !actor.isBlank()) {
             String pattern = Jpql.like(actor.strip());
-            where.and("(e.actor like ? escape '!' or u.name like ? escape '!')", pattern, pattern);
+            where.and("(e.actor like ? escape '!' or u.nameIndex = ?)", pattern, protection.index(actor.strip()));
         }
         if (actorId != null) where.and("u.id = ?", actorId);
         if (target != null && !target.isBlank()) where.and("e.target like ? escape '!'", Jpql.like(target.strip()));
         if (from != null) where.and("e.createdAt >= ?", from);
         if (to != null) where.and("e.createdAt <= ?", to);
-        return Jpql.page(entityManager, """
+        RbacDao.Page result = Jpql.page(entityManager, """
                 select e.id as id, e.createdAt as at, coalesce(e.identityType, e.action) as type, e.target as target, e.actor as actorNo,
-                       u.id as actorId, u.name as actorName, e.identityObjectType as objectType,
+                       u.id as actorId, u as actorName, e.identityObjectType as objectType,
                        e.identityObjectId as objectId, e.detail as detail
                 """, "from AuditEvent e join e.application a left join User u on u.externalId = e.actor",
                 where, "e.createdAt desc, e.id desc", page, pageSize);
-    }
-
-    /** 批量读取当前角色，限制在查询者有权查看的部门。 */
-    public Map<Long, List<String>> auditActorRoles(Collection<Long> userIds, String applicationCode, List<Long> departments) {
-        if (userIds.isEmpty()) return Map.of();
-        Map<Long, List<String>> result = new HashMap<>();
-        List<Tuple> rows = entityManager.createQuery("""
-                select distinct ur.user.id as userId, r.code as code from UserRole ur join ur.role r join r.application a
-                where ur.user.id in :userIds and a.code = :applicationCode and a.enabled = true and r.enabled = true
-                  and ur.departmentId in :departments and (ur.expiresAt is null or ur.expiresAt > current_timestamp)
-                order by r.code
-                """, Tuple.class)
-                .setParameter("userIds", userIds)
-                .setParameter("applicationCode", applicationCode)
-                .setParameter("departments", departments)
-                .getResultList();
-        for (Tuple row : rows) {
-            result.computeIfAbsent(row.get("userId", Long.class), ignored -> new ArrayList<>())
-                    .add(row.get("code", String.class).toLowerCase(Locale.ROOT));
-        }
-        return result;
+        return new CourseAuditStore.AuditPage(result.items(), result.total());
     }
 
     /**
@@ -364,24 +283,24 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
      */
     public List<DepartmentUserRow> departmentUsers(long departmentId, String keyword, int page, int pageSize) {
         StringBuilder jpql = new StringBuilder(
-                "select u.externalId as userId, u.externalId as no, u.name as name, d.id as departmentId, d.name as departmentName "
+                "select u.externalId as userId, u.externalId as no, u as name, d.id as departmentId, d.name as departmentName "
                         + "from Membership m join m.user u join m.department d where d.id = :departmentId and u.enabled = true"
         );
         if (keyword != null && !keyword.isBlank()) {
-            jpql.append(" and (u.externalId like :keyword or u.name like :keyword)");
+            jpql.append(" and (u.externalId like :keyword or u.nameIndex = :exact)");
         }
         jpql.append(" order by u.id");
         jakarta.persistence.TypedQuery<Tuple> query = entityManager.createQuery(jpql.toString(), Tuple.class)
                 .setParameter("departmentId", departmentId);
         if (keyword != null && !keyword.isBlank()) {
-            query.setParameter("keyword", "%" + keyword.strip() + "%");
+            query.setParameter("exact", protection.index(keyword)).setParameter("keyword", "%" + keyword.strip() + "%");
         }
         return query.setFirstResult((int) Math.min(Integer.MAX_VALUE, (long) (page - 1) * pageSize))
                 .setMaxResults(pageSize).getResultList().stream()
                 .map(row -> new DepartmentUserRow(
                         row.get("userId", String.class),
                         row.get("no", String.class),
-                        row.get("name", String.class),
+                        row.get("name", User.class).getName(),
                         row.get("departmentId", Long.class),
                         row.get("departmentName", String.class)
                 ))
@@ -400,12 +319,12 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
                 "select count(m) from Membership m join m.user u where m.department.id = :departmentId and u.enabled = true"
         );
         if (keyword != null && !keyword.isBlank()) {
-            jpql.append(" and (u.externalId like :keyword or u.name like :keyword)");
+            jpql.append(" and (u.externalId like :keyword or u.nameIndex = :exact)");
         }
         jakarta.persistence.TypedQuery<Long> query = entityManager.createQuery(jpql.toString(), Long.class)
                 .setParameter("departmentId", departmentId);
         if (keyword != null && !keyword.isBlank()) {
-            query.setParameter("keyword", "%" + keyword.strip() + "%");
+            query.setParameter("exact", protection.index(keyword)).setParameter("keyword", "%" + keyword.strip() + "%");
         }
         return query.getSingleResult();
     }
@@ -437,13 +356,14 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
     }
 
     /** 在用户写锁内撤销统一身份会话。 */
-    public void revokeUserSessions(long userId) {
-        entityManager.createQuery("update IdentitySession s set s.revokedAt = :now "
+    public int revokeUserSessions(long userId) {
+        int changed = entityManager.createQuery("update IdentitySession s set s.revokedAt = :now "
                         + "where s.user.id = :userId and s.revokedAt is null")
                 .setParameter("now", Instant.now())
                 .setParameter("userId", userId)
                 .executeUpdate();
         entityManager.clear();
+        return changed;
     }
 
     /**
@@ -603,6 +523,6 @@ select ri.id.childRoleId, ri.id.parentRoleId from RoleInheritance ri
     }
 
     private static UserRow userRow(Tuple row) {
-        return new UserRow(row.get("id", Long.class), row.get("externalId", String.class), row.get("name", String.class));
+        return new UserRow(row.get("id", Long.class), row.get("externalId", String.class), row.get("name", User.class).getName());
     }
 }

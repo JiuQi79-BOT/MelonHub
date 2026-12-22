@@ -1,5 +1,7 @@
 package com.melonhub.rbac.dao;
 
+import jakarta.persistence.Query;
+
 import com.melonhub.rbac.entity.Application;
 import com.melonhub.rbac.entity.Webhook;
 import com.melonhub.rbac.entity.WebhookDelivery;
@@ -31,7 +33,7 @@ public class WebhookDao {
     /** A bulk JPQL statement: pending changes are written first, and entities it may have changed are dropped after. */
     private int update(String jpql, Object... namedValues) {
         em.flush();
-        var query = em.createQuery(jpql);
+        Query query = em.createQuery(jpql);
         for (int i = 0; i < namedValues.length; i += 2) query.setParameter((String) namedValues[i], namedValues[i + 1]);
         int changed = query.executeUpdate();
         em.clear();
@@ -39,26 +41,26 @@ public class WebhookDao {
     }
 
     public long create(long app, String name, String url, String secret, String events, boolean enabled, String createdBy) {
-        var webhook = new Webhook().setApplication(em.getReference(Application.class, app)).setName(name).setUrl(url).setSecret(secret)
+        Webhook webhook = new Webhook().setApplication(em.getReference(Application.class, app)).setName(name).setUrl(url).setSecret(secret)
                 .setEvents(events).setEnabled(enabled).setCreatedBy(createdBy);
         em.persist(webhook);
         em.flush();
         return webhook.getId();
     }
     public List<Map<String,Object>> webhooks(long app) {
-        var rows = Jpql.rows(em.createQuery("""
+        List<Map<String, Object>> rows = Jpql.rows(em.createQuery("""
                 select w.id as id, w.name as name, w.url as url, w.events as events, w.enabled as enabled, w.createdBy as createdBy,
                        w.createdAt as createdAt
                 from Webhook w where w.application.id = :app order by w.id""", Tuple.class).setParameter("app", app).getResultList());
-        var stats = new HashMap<Long,Tuple>();
-        for (var tuple : em.createQuery("""
+        HashMap<Long, Tuple> stats = new HashMap<Long,Tuple>();
+        for (Tuple tuple : em.createQuery("""
                 select d.webhook.id as webhook, sum(case when d.status = 'PENDING' then 1 else 0 end) as pending,
                        sum(case when d.status = 'FAILED' then 1 else 0 end) as failed,
                        max(case when d.status = 'DELIVERED' then d.deliveredAt end) as lastDeliveredAt
                 from WebhookDelivery d where d.webhook.application.id = :app group by d.webhook.id""", Tuple.class)
                 .setParameter("app", app).getResultList()) stats.put(tuple.get("webhook", Long.class), tuple);
-        for (var row : rows) {
-            var stat = stats.get((Long) row.get("id"));
+        for (Map<String, Object> row : rows) {
+            Tuple stat = stats.get((Long) row.get("id"));
             row.put("pending", stat == null ? 0L : ((Number) stat.get("pending")).longValue());
             row.put("failed", stat == null ? 0L : ((Number) stat.get("failed")).longValue());
             row.put("lastDeliveredAt", stat == null || stat.get("lastDeliveredAt") == null ? null : java.sql.Timestamp.from((Instant) stat.get("lastDeliveredAt")));
@@ -92,7 +94,7 @@ public class WebhookDao {
         int queued = 0;
         Instant now = Jpql.now();
         for (Webhook webhook : webhooks) {
-            var events = Arrays.asList(webhook.getEvents().split(","));
+            List<String> events = Arrays.asList(webhook.getEvents().split(","));
             if (!events.contains("*") && !events.contains(type)) continue;
             em.persist(delivery(webhook, type, payload, now));
             queued++;
@@ -171,7 +173,7 @@ public class WebhookDao {
     }
     /** Finished deliveries older than the retention period, at most limit of them. */
     public int purge(int days, int limit) {
-        var ids = em.createQuery("""
+        List<Long> ids = em.createQuery("""
                 select d.id from WebhookDelivery d where d.createdAt < :cutoff and d.status in ('DELIVERED', 'FAILED') order by d.id""", Long.class)
                 .setParameter("cutoff", Jpql.now().minus(days, ChronoUnit.DAYS)).setMaxResults(limit).getResultList();
         return ids.isEmpty() ? 0 : update("delete from WebhookDelivery d where d.id in :ids", "ids", ids);

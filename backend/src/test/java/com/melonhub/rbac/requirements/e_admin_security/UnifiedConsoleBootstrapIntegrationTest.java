@@ -1,5 +1,8 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -13,12 +16,12 @@ import com.melonhub.rbac.dao.IdentityDao;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.SecurityIntegrationSupport;
 import com.melonhub.rbac.security.AdminPrincipal;
-import com.melonhub.rbac.service.port.AuthorizationUseCase;
-import com.melonhub.rbac.service.port.ConsoleIdentityUseCase;
-import com.melonhub.rbac.service.port.IdentityUseCase;
+import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
+import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;
+import com.melonhub.rbac.service.port.identity.IdentityUseCase;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,7 +50,7 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
         assertThat(db.queryForObject("SELECT COUNT(*) FROM admin_sessions", Long.class)).isZero();
         mvc.perform(get("/api/admin/authorization/roles").header("Authorization", oldSession))
                 .andExpect(status().isUnauthorized());
-        var reply = mvc.perform(post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
+        MockHttpServletResponse reply = mvc.perform(post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("username", username, "password", PASSWORD))))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String bearer = "Bearer " + mapper.readTree(reply.getContentAsByteArray()).get("accessToken").asText();
@@ -73,12 +76,11 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
         String username = "recovery-" + suffix;
         long userId = credentials.provisionUser(new Requests.User(username, username, "", List.of()), PASSWORD, "test");
         long roleId = grants.roles().stream().filter(role -> role.code().equals("platform.superadmin")).findFirst().orElseThrow().id();
-        db.update("""
-                INSERT INTO global_role_grants (user_id, role_id, grant_id, granted_by, expires_at)
-                VALUES (?, ?, ?, 'test', CURRENT_TIMESTAMP - INTERVAL 1 DAY)
-                """, userId, roleId, java.util.UUID.randomUUID().toString());
+        com.melonhub.rbac.entity.GlobalRoleGrant expired = new com.melonhub.rbac.entity.GlobalRoleGrant(userId, roleId);
+        expired.grant("test", java.time.Instant.now().minusSeconds(86400));
+        authorizationDao.save(expired, true);
         String originalHash = identity.credential(username).orElseThrow().passwordHash();
-        var login = post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
+        MockHttpServletRequestBuilder login = post("/api/auth/console/login").contentType(MediaType.APPLICATION_JSON)
                 .content(json(Map.of("username", username, "password", PASSWORD)));
         mvc.perform(login).andExpect(status().isForbidden());
 
@@ -86,7 +88,7 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
 
         assertThat(grants.grants(userId)).singleElement().satisfies(grant -> assertThat(grant.expiresAt()).isNull());
         assertThat(identity.credential(username).orElseThrow().passwordHash()).isEqualTo(originalHash);
-        var response = mvc.perform(login).andExpect(status().isOk()).andReturn().getResponse();
+        MockHttpServletResponse response = mvc.perform(login).andExpect(status().isOk()).andReturn().getResponse();
         String bearer = "Bearer " + mapper.readTree(response.getContentAsByteArray()).get("accessToken").asText();
         mvc.perform(get("/api/auth/console/me").header("Authorization", bearer))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.allDepartments").value(true))
@@ -98,7 +100,7 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
     void rejectsSeedRoleWithExternalPermissionsBeforeGrantingIt() {
         String username = "drift-" + suffix;
         long userId = credentials.provisionUser(new Requests.User(username, username, "", List.of()), PASSWORD, "test");
-        var seed = grants.roles().stream().filter(role -> role.code().equals("platform.superadmin")).findFirst().orElseThrow();
+        com.melonhub.rbac.dto.AuthorizationContracts.Role seed = grants.roles().stream().filter(role -> role.code().equals("platform.superadmin")).findFirst().orElseThrow();
         db.update("""
                 INSERT INTO application_permissions (application_id, code, name, kind, sort_order, enabled)
                 VALUES (?, 'drift.login', 'Drift', 'LOGIN', 0, TRUE)
@@ -124,4 +126,6 @@ class UnifiedConsoleBootstrapIntegrationTest extends SecurityIntegrationSupport 
     private UnifiedConsoleBootstrap bootstrapFor(String username, String password) {
         return new UnifiedConsoleBootstrap(username, password, identity, authorizations, grants, console, r, passwords, authDao, users);
     }
+
+    @org.springframework.beans.factory.annotation.Autowired private com.melonhub.rbac.dao.AuthorizationDao authorizationDao;
 }

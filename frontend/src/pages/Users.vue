@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Modal, message, type FormInstance, type TableColumnsType } from 'ant-design-vue'
 import { DownOutlined, ExportOutlined, ImportOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue'
@@ -10,8 +10,8 @@ import { fmt } from '../labels'
 import { useHub } from '../store'
 import type { User, UserImportResult } from '../types'
 import PageHead from '../components/PageHead.vue'
+import UserContact from '../components/UserContact.vue'
 import UserAccessDrawer from '../components/UserAccessDrawer.vue'
-import UserRolesDrawer from '../components/UserRolesDrawer.vue'
 import UserPicker from '../components/UserPicker.vue'
 import GuardedButton from '../components/GuardedButton.vue'
 import GuardedLink from '../components/GuardedLink.vue'
@@ -19,9 +19,6 @@ import GuardedLink from '../components/GuardedLink.vue'
 const hub = useHub()
 const router = useRouter()
 const props = defineProps<{ embedded?: boolean; departmentId?: number }>()
-const emit = defineEmits<{ navigate: [tab: string] }>()
-const AuthorizationDrawer = defineAsyncComponent(() => import('../components/AuthorizationDrawer.vue'))
-const configurationOpen = ref(false)
 const filters = reactive<{ keyword: string; departmentId?: number; enabled?: 'true' | 'false' }>({ keyword: '' })
 const table = usePaged<User>((page, size) => get<PageResult<User>>('/admin/users', { ...filters, keyword: filters.keyword.trim(), page, size }))
 const route = useRoute()
@@ -34,10 +31,9 @@ watch(() => [props.embedded ? undefined : route.query.keyword, props.departmentI
 
 const columns: TableColumnsType<User> = [
   { title: '姓名', dataIndex: 'name', width: 120, ellipsis: true },
-  { title: hub.mongoStorage ? '工号' : '外部标识', dataIndex: 'externalId', key: 'externalId', width: 150, ellipsis: true },
+  { title: '外部标识', dataIndex: 'externalId', key: 'externalId', width: 150, ellipsis: true },
   { title: '邮箱', dataIndex: 'email', key: 'email', width: 180, ellipsis: true },
   { title: '所属部门', key: 'departments' },
-  { title: '当前部门', key: 'active', width: 120, ellipsis: true },
   { title: '状态', key: 'enabled', width: 72 },
   { title: '创建日期', dataIndex: 'createdAt', key: 'createdAt', width: 104 },
   { title: '操作', key: 'actions', width: 250, fixed: 'right' },
@@ -50,7 +46,7 @@ function joinDepartment() {
   const user = existingUser.value!
   existingOpen.value = false
   edit(user)
-  if (!form.departmentIds.includes(props.departmentId!)) form.departmentIds.push(props.departmentId!)
+  if (!form.departmentIds.includes(filters.departmentId!)) form.departmentIds.push(filters.departmentId!)
 }
 const form = reactive<{ name: string; externalId: string; email: string; departmentIds: number[]; identityPassword: string }>({
   name: '', externalId: '', email: '', departmentIds: [], identityPassword: '',
@@ -66,8 +62,7 @@ const identityChanged = computed(() => !!editing.value && form.externalId.trim()
 const removedDepartments = computed(() => editing.value?.departmentIds.filter(id => !form.departmentIds.includes(id)) ?? [])
 const rules = {
   name: [{ required: true, whitespace: true, max: 100, message: '请输入姓名（最多 100 字）' }],
-  externalId: [{ required: true, whitespace: true, max: 100, message: '请输入外部标识（最多 100 字）' },
-    { pattern: hub.mongoStorage ? /^SG[0-9]+$/ : undefined, message: '工号须为大写 SG 后接数字' }],
+  externalId: [{ required: true, whitespace: true, max: 100, message: '请输入外部标识（最多 100 字）' }],
   email: [{ type: 'email', max: 150, message: '邮箱格式不正确' }],
   identityPassword: identityPasswordRules(),
 }
@@ -126,7 +121,7 @@ function toggle(row: User) {
   const enabling = !row.enabled
   Modal.confirm({
     title: `${enabling ? '启用' : '停用'}用户“${row.name}”？`,
-    content: enabling ? '启用后业务系统可以重新为该用户创建权限上下文。' : '停用后该用户的全部权限上下文立即失效，业务系统无法再为其创建上下文。',
+    content: enabling ? '启用后用户可重新登录。' : '停用会结束登录会话，用户无法重新登录。',
     okText: enabling ? '启用' : '停用', okType: enabling ? 'primary' : 'danger', cancelText: '取消',
     async onOk() {
       try { await send('PATCH', `/admin/users/${row.id}/status`, { enabled: enabling }); message.success(enabling ? '用户已启用' : '用户已停用'); table.load() }
@@ -136,17 +131,17 @@ function toggle(row: User) {
 }
 function revoke(row: User) {
   Modal.confirm({
-    title: `强制“${row.name}”下线？`, content: '该用户在所有软件中的权限上下文立即失效，需要业务系统重新创建。',
+    title: `强制“${row.name}”下线？`, content: '该用户在所有应用中都需要重新登录。',
     okText: '强制下线', okType: 'danger', cancelText: '取消',
     async onOk() {
-      try { const r = await send<{ revoked: number }>('DELETE', `/admin/users/${row.id}/contexts`); message.success(`已注销 ${r.revoked} 个权限上下文`) }
+      try { const r = await send<{ revoked: number }>('DELETE', `/admin/users/${row.id}/sessions`); message.success(`已注销 ${r.revoked} 个登录会话`) }
       catch (e) { message.error(errorText(e)) }
     },
   })
 }
 function remove(row: User) {
   Modal.confirm({
-    title: `删除用户“${row.name}”？`, content: '会同时删除该用户的部门归属、全部角色分配和权限上下文，无法恢复。',
+    title: `删除用户“${row.name}”？`, content: '会同时删除该用户的部门归属、全部角色分配和登录会话，无法恢复。',
     okText: '删除', okType: 'danger', cancelText: '取消',
     async onOk() {
       try { await send('DELETE', `/admin/users/${row.id}`); message.success('用户已删除'); table.load(); hub.loadLists().catch(() => {}) }
@@ -154,33 +149,36 @@ function remove(row: User) {
     },
   })
 }
+const contact = ref<{ name: string; telephone: string }>()
+async function showContact(row: User) {
+  if (!hub.canManageUser(row.departmentIds)) return
+  try {
+    contact.value = await get<{ name: string; telephone: string }>('/admin/users/' + row.id + '/contact')
+  } catch (e) { message.error(errorText(e)) }
+}
+
 function more(row: User, key: string) {
-  if (key === 'password') openPassword(row)
+  if (key === 'contact') void showContact(row)
+  else if (key === 'password') openPassword(row)
   else if (key === 'toggle') toggle(row)
   else if (key === 'revoke') revoke(row)
   else if (key === 'delete') remove(row)
 }
 
+const canGrant = computed(() => !!hub.me?.allApplications && !!hub.me.allDepartments && hub.can('authorization.assign'))
+function grantRoles(row: User) {
+  hub.prepareGrant(row)
+  router.push({ path: '/authorization', query: { tab: 'grants', userId: String(row.id) } })
+}
 const accessOpen = ref(false), accessUser = ref<number>()
 function access(row: User) { accessUser.value = row.id; accessOpen.value = true }
-
-// Granting roles needs the assignment function for some software; the drawer checks it again per selected software.
-const canGrant = computed(() => hub.mongoStorage
-  ? !!hub.me?.allDepartments && !!hub.me?.allApplications && hub.can('domain.assign')
-  : hub.applications.some(a => hub.can('domain.assign', a.id)))
-const grantOpen = ref(false), grantUser = ref<User>()
-function grantRoles(row: User) {
-  if (hub.mongoStorage) { router.push({ path: '/authorization', query: { tab: 'grants', userId: String(row.id) } }); return }
-  grantUser.value = row
-  grantOpen.value = true
-}
 
 const exporting = ref(false)
 async function exportUsers() {
   await attempt(exporting, async () => {
     const result = await get<PageResult<User>>('/admin/users/export', { ...filters, keyword: filters.keyword.trim() })
-    downloadCsv('users', ['ID', '姓名', '外部标识', '邮箱', '所属部门', '当前部门', '状态'],
-      result.items.map(u => [u.id, u.name, u.externalId, u.email, u.departmentIds.map(hub.departmentName).join('、'), hub.departmentName(u.activeDepartmentId), u.enabled ? '启用' : '停用']))
+    downloadCsv('users', ['ID', '姓名', '外部标识', '邮箱', '所属部门', '状态'],
+      result.items.map(u => [u.id, u.name, u.externalId, u.email, u.departmentIds.map(hub.departmentName).join('、'), u.enabled ? '启用' : '停用']))
   })
 }
 
@@ -209,12 +207,10 @@ async function runImport() {
 
 <template>
   <div class="page">
-    <PageHead :title="embedded ? undefined : '用户'" description="维护用户资料和所属部门；选中用户可直接分配角色，多人授权使用「成员授权」。">
-      <GuardedButton v-if="embedded && !hub.mongoStorage" fn="domain.assign" :allowed="canGrant" @click="emit('navigate', 'assignments')">成员授权</GuardedButton>
-      <GuardedButton v-if="!embedded && !hub.mongoStorage" fn="domain.assign" :allowed="canGrant" :disabled="!filters.departmentId" @click="configurationOpen = true">为所选部门批量授权</GuardedButton>
+    <PageHead :title="embedded ? undefined : '用户'" description="维护用户、所属部门和统一登录凭据。全局角色可跨应用生效。">
       <a-button :loading="exporting" @click="exportUsers"><ExportOutlined />导出列表</a-button>
       <a-button :loading="table.loading.value" @click="table.load()"><ReloadOutlined />刷新</a-button>
-      <GuardedButton v-if="embedded" fn="user.manage" @click="chooseExisting">添加已有用户</GuardedButton>
+      <GuardedButton v-if="filters.departmentId" fn="user.manage" @click="chooseExisting">添加已有用户</GuardedButton>
       <GuardedButton fn="user.manage" :allowed="hub.can('user.manage') && !!hub.me?.allDepartments"
                      :reason="hub.denial('user.manage') || '批量导入只对可管理全部部门的管理员开放'" @click="openImport"><ImportOutlined />批量导入</GuardedButton>
       <GuardedButton fn="user.manage" type="primary" @click="edit()"><PlusOutlined />新建用户</GuardedButton>
@@ -233,14 +229,13 @@ async function runImport() {
             <a-tag v-for="id in record.departmentIds" :key="id">{{ hub.departmentName(id) }}</a-tag>
             <span v-if="!record.departmentIds.length" class="muted">未加入部门</span>
           </template>
-          <template v-else-if="column.key === 'active'">{{ hub.departmentName(record.activeDepartmentId) }}</template>
           <template v-else-if="column.key === 'enabled'"><a-badge :status="record.enabled ? 'success' : 'default'" :text="record.enabled ? '启用' : '停用'" /></template>
           <template v-else-if="column.key === 'createdAt'"><a-tooltip :title="fmt(record.createdAt)">{{ record.createdAt?.slice(0, 10) }}</a-tooltip></template>
           <template v-else-if="column.key === 'actions'">
             <a-space :size="4">
-              <GuardedLink fn="domain.assign" :allowed="canGrant" @click="grantRoles(record)">分配角色</GuardedLink>
+              <GuardedLink fn="authorization.assign" :allowed="canGrant" @click="grantRoles(record)">分配角色</GuardedLink>
               <a-divider type="vertical" />
-              <a v-if="!hub.mongoStorage" @click="access(record)">授权详情</a>
+              <a v-if="hub.me?.allDepartments && hub.can('authorization.view')" @click="access(record)">授权详情</a>
               <a-divider type="vertical" />
               <GuardedLink fn="user.manage" @click="edit(record)">编辑</GuardedLink>
               <a-divider type="vertical" />
@@ -249,6 +244,7 @@ async function runImport() {
                              reason="当前账号没有可用于此用户的管理权限">更多 <DownOutlined /></GuardedLink>
                 <template #overlay>
                   <a-menu @click="(e: { key: string }) => more(record, e.key)">
+                    <a-menu-item key="contact" :disabled="!hub.canManageUser(record.departmentIds)">查看联系方式</a-menu-item>
                     <a-menu-item key="password" :disabled="!hub.canManageUser(record.departmentIds, 'user.credentials')"
                                  :title="hub.denial('user.credentials') || undefined">设置／重置登录密码</a-menu-item>
                     <a-menu-item key="toggle" :disabled="!hub.canManageUser(record.departmentIds)">{{ record.enabled ? '停用' : '启用' }}</a-menu-item>
@@ -268,7 +264,7 @@ async function runImport() {
       <a-form ref="formRef" layout="vertical" :model="form" :rules="rules">
         <a-row :gutter="16">
           <a-col :xs="24" :sm="12"><a-form-item label="姓名" name="name"><a-input v-model:value="form.name" :maxlength="100" :disabled="!!outsideDepartments.length" /></a-form-item></a-col>
-          <a-col :xs="24" :sm="12"><a-form-item :label="hub.mongoStorage ? '工号' : '外部标识'" name="externalId"><a-input v-model:value="form.externalId" :maxlength="100" :disabled="!!outsideDepartments.length" :placeholder="hub.mongoStorage ? 'SG 后接数字，保留前导零' : '与业务系统的用户 ID 一致'" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12"><a-form-item label="外部标识" name="externalId"><a-input v-model:value="form.externalId" :maxlength="100" :disabled="!!outsideDepartments.length" placeholder="与业务系统的用户 ID 一致" /></a-form-item></a-col>
         </a-row>
         <a-form-item label="邮箱" name="email"><a-input v-model:value="form.email" :maxlength="150" :disabled="!!outsideDepartments.length" /></a-form-item>
         <a-form-item label="所属部门" name="departmentIds">
@@ -280,12 +276,15 @@ async function runImport() {
         <a-form-item v-if="canSetInitialPassword && setInitialPassword" label="统一身份密码" name="identityPassword">
           <a-input-password v-model:value="form.identityPassword" autocomplete="new-password" :maxlength="72" />
         </a-form-item>
-        <a-alert v-if="identityChanged" type="warning" show-icon message="修改外部标识会同时更新统一身份登录名，并使现有权限上下文和登录会话失效。" class="block-gap" />
+        <a-alert v-if="identityChanged" type="warning" show-icon message="修改外部标识会同时更新统一身份登录名，并使现有登录会话失效。" class="block-gap" />
         <a-alert v-if="removedDepartments.length" type="warning" show-icon class="block-gap"
-                 :message="`移出部门：${removedDepartments.map(id => hub.departmentName(id)).join('、')}。该用户在这些部门的角色分配会被一并删除。`" />
+                 :message="`移出部门：${removedDepartments.map(id => hub.departmentName(id)).join('、')}。全局角色保持不变，请检查数据范围。`" />
       </a-form>
     </a-modal>
 
+    <a-modal :open="!!contact" title="用户联系方式" :footer="null" destroy-on-close @cancel="contact = undefined">
+      <UserContact v-if="contact" v-bind="contact" />
+    </a-modal>
     <a-modal v-model:open="passwordOpen" title="设置／重置登录密码" :confirm-loading="passwordSaving" ok-text="保存"
              destroy-on-close :mask-closable="false" @ok="savePassword" @after-close="passwordForm.password = ''">
       <p class="hint">{{ passwordTarget?.name }}（{{ passwordTarget?.externalId }}）的现有统一身份登录会话将在保存后结束。</p>
@@ -306,9 +305,7 @@ async function runImport() {
       </template>
     </a-modal>
 
-    <UserAccessDrawer v-model:open="accessOpen" :user-id="accessUser" @changed="table.load()" />
-    <UserRolesDrawer v-model:open="grantOpen" :user="grantUser" :department-id="filters.departmentId" @changed="table.load()" />
-    <AuthorizationDrawer v-if="!embedded" v-model:open="configurationOpen" :department-id="filters.departmentId" />
+    <UserAccessDrawer v-model:open="accessOpen" :user-id="accessUser" />
     <a-modal v-model:open="existingOpen" title="添加已有用户到当前部门" ok-text="继续" :ok-button-props="{ disabled: !existingUser }" destroy-on-close @ok="joinDepartment">
       <p class="hint">选择用户后检查资料并保存，原有部门归属保持不变。</p>
       <UserPicker v-model:value="existingId" @pick="(user: User | undefined) => existingUser = user" style="width: 100%" />

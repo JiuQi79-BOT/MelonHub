@@ -41,7 +41,7 @@ public final class AdminRoleAggregate {
             Set<String> operatorFunctions,
             Set<String> platformAdminOnlyFunctions
     ) {
-        var validated = validateFunctions(requestedFunctions, knownFunctions, operatorFunctions, platformAdminOnlyFunctions);
+        Set<String> validated = validateFunctions(requestedFunctions, knownFunctions, operatorFunctions, platformAdminOnlyFunctions);
         return new AdminRoleAggregate(code, name.strip(), cleanText(description), false, validated);
     }
 
@@ -56,7 +56,7 @@ public final class AdminRoleAggregate {
         if (builtIn) {
             throw DomainException.bad("内置角色不能修改");
         }
-        var validated = validateFunctions(requestedFunctions, knownFunctions, operatorFunctions, platformAdminOnlyFunctions);
+        Set<String> validated = validateFunctions(requestedFunctions, knownFunctions, operatorFunctions, platformAdminOnlyFunctions);
         return new AdminRoleAggregate(code, newName.strip(), cleanText(newDescription), false, validated);
     }
 
@@ -74,11 +74,11 @@ public final class AdminRoleAggregate {
     }
 
     public String auditUpdateDiffFrom(AdminRoleAggregate previous) {
-        var added = new TreeSet<>(functions);
+        TreeSet<String> added = new TreeSet<>(functions);
         added.removeAll(previous.functions);
-        var removed = new TreeSet<>(previous.functions);
+        TreeSet<String> removed = new TreeSet<>(previous.functions);
         removed.removeAll(functions);
-        var parts = new ArrayList<String>();
+        ArrayList<String> parts = new ArrayList<String>();
         if (!added.isEmpty()) parts.add("新增功能 " + String.join(", ", added));
         if (!removed.isEmpty()) parts.add("移除功能 " + String.join(", ", removed));
         return String.join("；", parts);
@@ -90,7 +90,7 @@ public final class AdminRoleAggregate {
             Set<String> operatorFunctions,
             Set<String> platformAdminOnlyFunctions
     ) {
-        var validated = new TreeSet<String>();
+        TreeSet<String> validated = new TreeSet<String>();
         for (String code : requested) {
             if (code == null || !knownFunctions.contains(code)) {
                 throw DomainException.bad("未知的管理功能: " + code);

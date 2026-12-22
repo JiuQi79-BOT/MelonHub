@@ -1,5 +1,9 @@
 package com.melonhub.rbac.exception;
 
+import com.melonhub.rbac.service.port.error.ApiException;
+
+import org.springframework.http.ResponseEntity.BodyBuilder;
+
 import com.melonhub.rbac.service.ddd.domain.value.DomainException;
 import java.sql.SQLException;
 import java.util.LinkedHashMap;
@@ -31,7 +35,7 @@ public class ApiErrors {
     private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
 
     public static Map<String,Object> body(String code, String message) {
-        var body = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> body = new LinkedHashMap<String,Object>();
         body.put("code", code);
         body.put("message", message);
         String requestId = MDC.get("requestId");
@@ -40,7 +44,7 @@ public class ApiErrors {
     }
 
     public static ResponseEntity<Map<String,Object>> respond(ApiException e) {
-        var response = ResponseEntity.status(e.status());
+        BodyBuilder response = ResponseEntity.status(e.status());
         if (e.retryAfterSeconds() != null) response.header("Retry-After", String.valueOf(e.retryAfterSeconds()));
         return response.body(body(e.code(), e.getMessage()));
     }
@@ -82,7 +86,7 @@ public class ApiErrors {
         String message = switch (vendorCode) {
             case 1062 -> "编码或标识已存在，请更换后重试";
             case 1451 -> "存在仍在使用的关联数据，请先解除关联";
-            case 1452 -> "关联的记录不存在或不属于当前隔离域";
+            case 1452 -> "关联的记录不存在或已删除";
             default -> "数据与现有记录冲突";
         };
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body(vendorCode == 1062 ? "DUPLICATE" : "CONFLICT", message));
@@ -125,7 +129,17 @@ public class ApiErrors {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Map<String,Object>> unexpected(Exception e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ApiException api && "INTEGRITY_VIOLATION".equals(api.code())) return respond(api);
+        }
         log.error("Unhandled request failure", e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body("INTERNAL_ERROR", "服务内部错误，请联系管理员并提供请求编号"));
+    }
+
+    @ExceptionHandler(com.melonhub.rbac.service.port.constraint.ConstraintConflict.class)
+    ResponseEntity<Map<String, Object>> constraints(com.melonhub.rbac.service.port.constraint.ConstraintConflict error) {
+        Map<String, Object> result = new LinkedHashMap<>(body(error.violations().get(0).code(), error.getMessage()));
+        result.put("violations", error.violations());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(result);
     }
 }

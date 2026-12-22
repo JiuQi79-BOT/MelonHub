@@ -29,7 +29,7 @@ class ArchitectureBoundaryUnitTest {
     }
 
     private static List<String> importsOf(Path file) throws IOException {
-        var imports = new ArrayList<String>();
+        ArrayList<String> imports = new ArrayList<String>();
         for (String line : Files.readAllLines(file)) {
             String trimmed = line.strip();
             if (trimmed.startsWith("import ")) {
@@ -51,8 +51,8 @@ class ArchitectureBoundaryUnitTest {
     @Test
     @DisplayName("ARCH-01 控制器、安全过滤器与 DemoData 仅依赖 service.port，不直接耦合 structured 或 ddd 实现")
     void outerLayersDependOnlyOnServicePorts() throws IOException {
-        var violations = new ArrayList<String>();
-        var files = new ArrayList<Path>();
+        ArrayList<String> violations = new ArrayList<String>();
+        ArrayList<Path> files = new ArrayList<Path>();
         files.addAll(javaFilesUnder("controller"));
         files.addAll(javaFilesUnder("security"));
         files.add(MAIN_ROOT.resolve("config/DemoData.java"));
@@ -70,9 +70,9 @@ class ArchitectureBoundaryUnitTest {
     @Test
     @DisplayName("ARCH-02 结构化后端（service.structured）严禁混入任何 DDD 领域或应用对象")
     void structuredBackendContainsZeroDddImports() throws IOException {
-        var files = javaFilesUnder("service/structured");
+        List<Path> files = javaFilesUnder("service/structured");
         assertThat(files).hasSizeGreaterThanOrEqualTo(11);
-        var violations = new ArrayList<String>();
+        ArrayList<String> violations = new ArrayList<String>();
         for (Path file : files) {
             for (String imp : importsOf(file)) {
                 if (imp.startsWith("com.melonhub.rbac.service.ddd.")) {
@@ -86,14 +86,15 @@ class ArchitectureBoundaryUnitTest {
     @Test
     @DisplayName("ARCH-03 DDD 领域层（service.ddd.domain）100% 零框架纯 Java，严禁导入 Spring/JPA/Jackson/DAO/Entity/DTO")
     void dddDomainLayerIsPureJavaWithoutFrameworkDependencies() throws IOException {
-        var files = javaFilesUnder("service/ddd/domain");
+        List<Path> files = javaFilesUnder("service/ddd/domain");
         assertThat(files).hasSizeGreaterThanOrEqualTo(20);
-        var violations = new ArrayList<String>();
+        ArrayList<String> violations = new ArrayList<String>();
         for (Path file : files) {
             for (String imp : importsOf(file)) {
                 boolean allowed = imp.startsWith("java.")
                         || imp.startsWith("javax.crypto.")
-                        || imp.startsWith("com.melonhub.rbac.service.ddd.domain.");
+                        || imp.startsWith("com.melonhub.rbac.service.ddd.domain.")
+                        || imp.startsWith("com.melonhub.rbac.service.port.");
                 if (!allowed) {
                     violations.add(file.getFileName() + " -> " + imp);
                 }
@@ -105,12 +106,12 @@ class ArchitectureBoundaryUnitTest {
     @Test
     @DisplayName("ARCH-04 DDD 应用层（service.ddd.application）只能经领域仓储/网关端口访问基础设施，严禁直接依赖 DAO/Entity/Cache/Structured")
     void dddApplicationLayerNeverBypassesDomainPorts() throws IOException {
-        var files = javaFilesUnder("service/ddd/application");
+        List<Path> files = javaFilesUnder("service/ddd/application");
         assertThat(files).hasSizeGreaterThanOrEqualTo(10);
-        var violations = new ArrayList<String>();
+        ArrayList<String> violations = new ArrayList<String>();
         for (Path file : files) {
             for (String imp : importsOf(file)) {
-                boolean forbidden = (imp.startsWith("com.melonhub.rbac.dao.") && !imp.equals("com.melonhub.rbac.dao.Visibility"))
+                boolean forbidden = imp.startsWith("com.melonhub.rbac.dao.")
                         || imp.startsWith("com.melonhub.rbac.entity.")
                         || imp.startsWith("com.melonhub.rbac.repository.")
                         || imp.startsWith("com.melonhub.rbac.cache.")
@@ -127,9 +128,9 @@ class ArchitectureBoundaryUnitTest {
     @Test
     @DisplayName("ARCH-05 FullPower 应用层与 DDD/结构化实现完全隔离")
     void fullPowerApplicationLayerIsIndependent() throws IOException {
-        var files = javaFilesUnder("service/fullpower/application");
+        List<Path> files = javaFilesUnder("service/fullpower/application");
         assertThat(files).hasSizeGreaterThanOrEqualTo(10);
-        var violations = new ArrayList<String>();
+        ArrayList<String> violations = new ArrayList<String>();
         for (Path file : files) {
             for (String imp : importsOf(file)) {
                 if (imp.startsWith("com.melonhub.rbac.service.ddd.")
@@ -144,14 +145,15 @@ class ArchitectureBoundaryUnitTest {
     @Test
     @DisplayName("ARCH-06 FullPower 领域层保持框架无关")
     void fullPowerDomainLayerIsPureJavaWithoutFrameworkDependencies() throws IOException {
-        var files = javaFilesUnder("service/fullpower/domain");
+        List<Path> files = javaFilesUnder("service/fullpower/domain");
         assertThat(files).hasSizeGreaterThanOrEqualTo(20);
-        var violations = new ArrayList<String>();
+        ArrayList<String> violations = new ArrayList<String>();
         for (Path file : files) {
             for (String imp : importsOf(file)) {
                 boolean allowed = imp.startsWith("java.")
                         || imp.startsWith("javax.crypto.")
-                        || imp.startsWith("com.melonhub.rbac.service.fullpower.domain.");
+                        || imp.startsWith("com.melonhub.rbac.service.fullpower.domain.")
+                        || imp.startsWith("com.melonhub.rbac.service.port.");
                 if (!allowed) {
                     violations.add(file.getFileName() + " -> " + imp);
                 }
@@ -163,7 +165,7 @@ class ArchitectureBoundaryUnitTest {
     @Test
     @DisplayName("ARCH-07 三套业务实现之间不得互相依赖")
     void backendImplementationsHaveNoCrossReferences() throws IOException {
-        var violations = new ArrayList<String>();
+        ArrayList<String> violations = new ArrayList<String>();
         for (String relative : List.of("service/structured", "service/ddd", "service/fullpower")) {
             for (Path file : javaFilesUnder(relative)) {
                 for (String imp : importsOf(file)) {
@@ -184,7 +186,7 @@ class ArchitectureBoundaryUnitTest {
     @Test
     @DisplayName("ARCH-08 RBAC 业务包不得直接依赖 MongoDB")
     void rbacBusinessPackageDoesNotAccessMongo() throws IOException {
-        var violations = new ArrayList<String>();
+        ArrayList<String> violations = new ArrayList<String>();
         try (Stream<Path> walk = Files.walk(MAIN_ROOT)) {
             for (Path file : walk.filter(path -> path.toString().endsWith(".java")).toList()) {
                 for (String imp : importsOf(file)) {
@@ -196,5 +198,50 @@ class ArchitectureBoundaryUnitTest {
             }
         }
         assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void featurePortsAndApplicationBoundaries() throws IOException {
+        try (Stream<Path> files = Files.list(MAIN_ROOT.resolve("service/port"))) {
+            assertThat(files.filter(p -> p.toString().endsWith(".java"))).isEmpty();
+        }
+        for (String strategy : List.of("ddd", "fullpower")) {
+            for (String layer : List.of("domain", "application")) {
+                for (Path file : javaFilesUnder("service/" + strategy + "/" + layer)) {
+                    assertThat(Files.readString(file)).as(file.toString()).doesNotContain(
+                            "jakarta.persistence.", "org.springframework.data.", "org.springframework.r2dbc.");
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("R40 用例层不得通过全限定类名泄漏 DAO，领域层不依赖 HTTP DTO")
+    void domainContractsAndCommandsDoNotLeakStorageOrWebTypes() throws IOException {
+        for (String area : List.of("ddd/application", "ddd/domain", "fullpower/application", "fullpower/domain", "port")) {
+            for (Path file : javaFilesUnder("service/" + area)) {
+                String source = Files.readString(file);
+                assertThat(source).as(file.toString()).doesNotContain("com.melonhub.rbac.dao.");
+                if (area.endsWith("domain")) {
+                    assertThat(source).as(file.toString()).doesNotContain("com.melonhub.rbac.dto.");
+                }
+            }
+        }
+        assertThat(javaFilesUnder("service/port/error")).isNotEmpty();
+        assertThat(javaFilesUnder("service/fullpower/domain/gateway")).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("R40 满血模型的各个用例入口只向同包目录服务转发")
+    void fullPowerUseCasesDelegateToCatalogs() throws IOException {
+        for (Path file : javaFilesUnder("service/fullpower/application")) {
+            String name = file.getFileName().toString();
+            if (!name.startsWith("FullPower") || !name.endsWith("Service.java")) continue;
+            String feature = name.substring("FullPower".length(), name.length() - "Service.java".length());
+            String catalogName = feature.endsWith("Catalog") ? feature : feature + "Catalog";
+            Path catalog = file.resolveSibling(catalogName + "Service.java");
+            assertThat(catalog).exists();
+            assertThat(Files.readString(file)).as(name).contains("catalog.").doesNotContain("Repository;", ".save(this");
+        }
     }
 }

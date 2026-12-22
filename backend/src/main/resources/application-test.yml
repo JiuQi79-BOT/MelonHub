@@ -10,6 +10,8 @@ management:
   server:
     port: -1
 melonhub:
+  fullpower:
+    port: 0
   seed-demo: false
   cache:
     prefix: "melonhub-test:"

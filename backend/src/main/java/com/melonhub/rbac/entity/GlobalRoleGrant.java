@@ -10,7 +10,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
+@jakarta.persistence.EntityListeners(com.melonhub.rbac.security.integrity.SignedRows.class)
 @Table(name = "global_role_grants")
+@lombok.AllArgsConstructor
+@lombok.Getter
 public class GlobalRoleGrant {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     private long userId;
@@ -31,7 +34,7 @@ public class GlobalRoleGrant {
     public void grant(String grantedBy, Instant expiresAt) {
         this.grantId = UUID.randomUUID().toString();
         this.grantedBy = grantedBy;
-        this.expiresAt = expiresAt;
+        this.expiresAt = expiresAt == null ? null : expiresAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     }
 
     public Long id() { return id; }

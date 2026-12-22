@@ -26,7 +26,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * Redis read-through cache for authorization decisions. The configured database stays the source of truth.
  *
  * <p>Entries live under random generation tokens of the user, application, application keys and isolation
- * domain, plus a global epoch. A write that changes authorization state replaces the generation and raises a
+ * application, plus a global epoch. A write that changes authorization state replaces the generation and raises a
  * per-generation "busy" counter before its DB commit, replaces the generation again after commit and lowers
  * the counter on completion. Readers read generations atomically with the busy flag before touching MySQL and
  * never store while busy, so a snapshot taken before a commit is never served after it.
@@ -37,15 +37,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * {@link #ENTRY_TTL_SECONDS}.
  */
 @Component
-public class PermissionCache {
-    public enum Status { HIT, MISS, NONE, BYPASS }
-    /** HIT: meta + payload; MISS: meta + storeKey (null while busy); NONE: unknown id; BYPASS: cache unusable. */
-    public record Lookup(Status status, String meta, String payload, String storeKey) {
-        static final Lookup BYPASS_LOOKUP = new Lookup(Status.BYPASS, null, null, null);
-        static final Lookup NONE_LOOKUP = new Lookup(Status.NONE, null, null, null);
-    }
+public class PermissionCache implements com.melonhub.rbac.service.port.common.AuthorizationCache {
 
-    public static final long ENTRY_TTL_SECONDS = 60;
     private static final long META_TTL_SECONDS = 86_400;
     private static final long BREAKER_MILLIS = 5_000;
     private static final Logger log = LoggerFactory.getLogger(PermissionCache.class);
@@ -61,19 +54,6 @@ public class PermissionCache {
           return g, (b and tonumber(b) > 0)
         end
         """;
-    private static final DefaultRedisScript<List> CONTEXT_LOOKUP = new DefaultRedisScript<>(GENERATIONS + """
-        local meta = redis.call('GET', p .. 'ctx:' .. ARGV[2])
-        if not meta then return {'NONE'} end
-        local m = cjson.decode(meta)
-        local ug, ub = gen(p .. 'gen:u:' .. m.u, ARGV[3])
-        local ag, ab = gen(p .. 'gen:a:' .. m.a, ARGV[4])
-        local dg, db = gen(p .. 'gen:d:' .. m.d .. ':' .. m.a, ARGV[5])
-        if ub or ab or db then return {'MISS', meta, ''} end
-        local key = p .. 'eff:' .. ARGV[2] .. ':' .. epoch .. ':' .. ug .. ':' .. ag .. ':' .. dg
-        local e = redis.call('GET', key)
-        if e then return {'HIT', meta, e} end
-        return {'MISS', meta, key}
-        """, List.class);
     private static final DefaultRedisScript<List> KEY_LOOKUP = new DefaultRedisScript<>(GENERATIONS + """
         local meta = redis.call('GET', p .. 'key:' .. ARGV[2])
         if not meta then return {'NONE'} end
@@ -89,7 +69,7 @@ public class PermissionCache {
         local ug, ub = gen(p .. 'gen:u:' .. ARGV[2], ARGV[3])
         local ag, ab = gen(p .. 'gen:a:' .. ARGV[4], ARGV[5])
         if ub or ab then return {'MISS', '', ''} end
-        local key = p .. 'global:' .. ARGV[2] .. ':' .. ARGV[4] .. ':' .. epoch .. ':' .. ug .. ':' .. ag
+        local key = p .. (ARGV[6] or 'global') .. ':' .. ARGV[2] .. ':' .. ARGV[4] .. ':' .. epoch .. ':' .. ug .. ':' .. ag
         local value = redis.call('GET', key)
         if value then return {'HIT', '', value} end
         return {'MISS', '', key}
@@ -134,34 +114,17 @@ public class PermissionCache {
         } catch (RuntimeException e) { failed(e); return "DOWN"; }
     }
 
-    public Lookup context(String hash) { return lookup(CONTEXT_LOOKUP, "context", hash, fresh(), fresh(), fresh()); }
     public Lookup applicationKey(String hash) { return lookup(KEY_LOOKUP, "apikey", hash, fresh()); }
     public Lookup globalPermissions(long user, long application) {
         return lookup(GLOBAL_LOOKUP, "global", Long.toString(user), fresh(), Long.toString(application), fresh());
     }
 
-    public void putContext(String hash, String meta, long ttlSeconds) { put(prefix + "ctx:" + hash, meta, ttlSeconds); }
-    public void putContextAfterCommit(String hash, String meta, long ttlSeconds) {
-        if (!enabled) return;
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) { putContext(hash, meta, ttlSeconds); return; }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() { putContext(hash, meta, ttlSeconds); }
-        });
-    }
     public void putApplicationKey(String hash, String meta) { put(prefix + "key:" + hash, meta, META_TTL_SECONDS); }
     public void store(String key, String value, long ttlSeconds) { if (key != null && !key.isEmpty()) put(key, value, ttlSeconds); }
-
-    public void forgetContextAfterCommit(String hash) {
-        if (!enabled || !TransactionSynchronizationManager.isSynchronizationActive()) return;
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() { delete(prefix + "ctx:" + hash); }
-        });
-    }
 
     public void touchUser(long user) { touch("gen:u:" + user); }
     public void touchApplication(long application) { touch("gen:a:" + application); touch("gen:k:" + application); }
     public void touchKeys(long application) { touch("gen:k:" + application); }
-    public void touchDomain(long department, long application) { touch("gen:d:" + department + ":" + application); }
 
     private void touch(String suffix) {
         if (!enabled) return;
@@ -193,7 +156,7 @@ public class PermissionCache {
 
     @SuppressWarnings("unchecked")
     private Set<String> touchedInTransaction() {
-        var touched = (Set<String>) TransactionSynchronizationManager.getResource(this);
+        Set<String> touched = (Set<String>) TransactionSynchronizationManager.getResource(this);
         if (touched != null) return touched;
         Set<String> created = new HashSet<>();
         TransactionSynchronizationManager.bindResource(this, created);
@@ -273,4 +236,20 @@ public class PermissionCache {
     }
 
     private static String fresh() { return Long.toHexString(ThreadLocalRandom.current().nextLong()) + Long.toHexString(System.nanoTime()); }
+
+    /** 同一 Lua 脚本在读取时固定代标记，迟到的写回只能写入旧代。 */
+    public Lookup snapshot(String region, String subject, long application) {
+        return lookup(GLOBAL_LOOKUP, region, subject, fresh(), Long.toString(application), fresh(), region);
+    }
+
+    public void advanceEpoch() {
+        if (!enabled) return;
+        try { redis.opsForValue().increment(prefix + "epoch"); }
+        catch (RuntimeException unavailable) { failed(unavailable); }
+    }
+
+    public void touchIdentity() { touch("gen:rx"); }
+
+    /** Netty 线程只能检查标志，离线恢复由定时任务推进 epoch。 */
+    public boolean reactiveReady() { return usable() && missedInvalidations.get() == flushedInvalidations.get(); }
 }

@@ -1,7 +1,7 @@
 package com.melonhub.rbac.entity;
 
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceKind;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceKind;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -20,6 +20,8 @@ import java.util.Set;
 /** 保存全局角色申请或单笔授权复核的影响范围与处理结果。历史标识在源记录删除后继续保留。 */
 @Entity
 @Table(name = "global_role_governance")
+@lombok.AllArgsConstructor
+@lombok.Getter
 public class GlobalRoleGovernance {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

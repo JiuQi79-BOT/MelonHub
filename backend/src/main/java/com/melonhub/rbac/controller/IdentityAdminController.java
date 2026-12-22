@@ -1,13 +1,15 @@
 package com.melonhub.rbac.controller;
 
+import com.melonhub.rbac.security.AdminPrincipal;
+
 import static com.melonhub.rbac.security.AdminFunction.USER_CREDENTIALS;
 import static com.melonhub.rbac.security.AdminFunction.USER_MANAGE;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.RequiresFunction;
-import com.melonhub.rbac.service.port.IdentityUseCase;
+import com.melonhub.rbac.service.port.identity.IdentityUseCase;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.ArrayList;
@@ -50,7 +52,7 @@ public class IdentityAdminController {
             @Valid @RequestBody Requests.IdentityUserImport body,
             HttpServletRequest request
     ) {
-        var principal = AdminAccess.allDepartments(request);
+        AdminPrincipal principal = AdminAccess.allDepartments(request);
         if (!principal.canUse(USER_MANAGE)) throw ApiException.forbidden("批量导入还需要维护用户功能");
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Requests.IdentityUserRow row : body.users()) {

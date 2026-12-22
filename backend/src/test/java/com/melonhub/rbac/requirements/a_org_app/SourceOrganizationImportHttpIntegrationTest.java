@@ -1,5 +1,11 @@
 package com.melonhub.rbac.requirements.a_org_app;
 
+import com.melonhub.rbac.dto.Requests.DepartmentImportRow;
+import com.melonhub.rbac.dto.Requests.UserImportRow;
+import java.io.File;
+import java.util.Optional;
+import org.springframework.mock.web.MockHttpServletResponse;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -9,7 +15,7 @@ import com.melonhub.rbac.dto.AuthorizationContracts.PermissionKind;
 import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.requirements.support.SecurityIntegrationSupport;
-import com.melonhub.rbac.service.port.AuthorizationUseCase;
+import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
 import java.nio.file.Path;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -35,7 +41,7 @@ import org.springframework.test.context.transaction.TestTransaction;
 @EnabledIfSystemProperty(named = "melonhub.employee-import.rehearsal", matches = "true")
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.address=127.0.0.1")
-@TestPropertySource(properties = "spring.transaction.default-timeout=180s")
+@TestPropertySource(properties = "spring.transaction.default-timeout=1200s")
 class SourceOrganizationImportHttpIntegrationTest extends SecurityIntegrationSupport {
     @Autowired AuthorizationUseCase authorization;
     @LocalServerPort int port;
@@ -43,11 +49,13 @@ class SourceOrganizationImportHttpIntegrationTest extends SecurityIntegrationSup
     private final HttpClient http = HttpClient.newHttpClient();
 
     @Test
+    // 回滚演练把 20 批用户及其授权和重复导入放在同一测试事务内。
+    @org.springframework.transaction.annotation.Transactional(timeout = 1200)
     void rehearsesAllSourceRowsAndRepeatsWithoutDuplicates() throws Exception {
-        var file = Path.of("..", ".local", "preflight", "employee-import-preview.json").toFile();
-        var input = mapper.readTree(file);
-        var departments = rows(input.get("departments"));
-        var employees = rows(input.get("employees"));
+        File file = Path.of("..", ".local", "preflight", "employee-import-preview.json").toFile();
+        JsonNode input = mapper.readTree(file);
+        List<JsonNode> departments = rows(input.get("departments"));
+        List<JsonNode> employees = rows(input.get("employees"));
         assertThat(departments).hasSize(112);
         assertThat(employees).hasSize(10_000);
         assertThat(input.get("unresolved").size()).isZero();
@@ -61,37 +69,37 @@ class SourceOrganizationImportHttpIntegrationTest extends SecurityIntegrationSup
             TestTransaction.end();
         }
 
-        var codes = new HashMap<String, String>();
+        HashMap<String, String> codes = new HashMap<String, String>();
         departments.forEach(row -> codes.put(row.get("name").asText(), row.get("code").asText()));
-        var departmentRows = departments.stream().map(row -> new Requests.DepartmentImportRow(
+        List<DepartmentImportRow> departmentRows = departments.stream().map(row -> new Requests.DepartmentImportRow(
                 row.get("name").asText(), row.get("code").asText(), row.get("manager").asText(),
                 codes.get(row.get("parentName").asText(null)))).toList();
-        var organizationPath = "/api/admin/departments/import";
-        var profilePath = "/api/admin/users/import";
-        var grantPath = "/api/admin/authorization/role-grants/import";
+        String organizationPath = "/api/admin/departments/import";
+        String profilePath = "/api/admin/users/import";
+        String grantPath = "/api/admin/authorization/role-grants/import";
         assertThat(send(actor, organizationPath, new Requests.DepartmentImport(departmentRows)).get("created").asInt()).isEqualTo(112);
         assertThat(send(actor, organizationPath, new Requests.DepartmentImport(departmentRows)).get("created").asInt()).isZero();
 
-        var counts = new HashMap<String, Integer>();
+        HashMap<String, Integer> counts = new HashMap<String, Integer>();
         for (int start = 0; start < employees.size(); start += 500) {
-            var batch = employees.subList(start, start + 500);
-            var profiles = batch.stream().map(row -> new Requests.UserImportRow(
+            List<JsonNode> batch = employees.subList(start, start + 500);
+            List<UserImportRow> profiles = batch.stream().map(row -> new Requests.UserImportRow(
                     row.get("name").asText(), row.get("externalId").asText(), null,
                     rows(row.get("departmentCodes")).stream().map(JsonNode::asText).toList(),
                     row.get("position").asText(), row.get("telephone").asText())).toList();
-            var grants = batch.stream().map(row -> {
+            List<Map<String, String>> grants = batch.stream().map(row -> {
                 String role = row.get("courseRoleCode").asText();
                 counts.merge(role, 1, Integer::sum);
                 return Map.of("externalId", row.get("externalId").asText(), "roleCode", role);
             }).toList();
-            var profileResponse = send(actor, profilePath, new Requests.UserImport(profiles));
+            JsonNode profileResponse = send(actor, profilePath, new Requests.UserImport(profiles));
             assertThat(profileResponse.get("failed").size()).as("profile batch %d", start / 500).isZero();
             assertThat(profileResponse.get("created").asInt()).isEqualTo(500);
-            var grantResponse = send(actor, grantPath, Map.of("grants", grants));
+            JsonNode grantResponse = send(actor, grantPath, Map.of("grants", grants));
             assertThat(grantResponse.get("created").asInt()).isEqualTo(500);
             assertThat(send(actor, grantPath, Map.of("grants", grants)).get("unchanged").asInt()).isEqualTo(500);
             if (commit && start == 0) {
-                var retry = send(actor, profilePath, new Requests.UserImport(profiles));
+                JsonNode retry = send(actor, profilePath, new Requests.UserImport(profiles));
                 assertThat(retry.get("created").asInt()).isZero();
                 assertThat(retry.get("updated").asInt()).isEqualTo(500);
                 assertThat(retry.get("failed").size()).isZero();
@@ -119,7 +127,7 @@ class SourceOrganizationImportHttpIntegrationTest extends SecurityIntegrationSup
         long firstPermission = authorization.savePermission(a1, null,
                 new PermissionInput(null, "rehearsal.login", "课程登录", PermissionKind.LOGIN, null, 0, true), "test").id();
         for (String code : List.of("student", "teacher")) {
-            var existing = authorization.roles().stream().filter(role -> role.code().equals(code)).findFirst();
+            Optional<com.melonhub.rbac.dto.AuthorizationContracts.Role> existing = authorization.roles().stream().filter(role -> role.code().equals(code)).findFirst();
             authorization.saveRole(existing.map(role -> role.id()).orElse(null),
                     new RoleInput(code, code, "", true, Set.of(), Set.of(firstPermission)), "test");
         }
@@ -127,15 +135,15 @@ class SourceOrganizationImportHttpIntegrationTest extends SecurityIntegrationSup
 
     private JsonNode send(String token, String endpoint, Object body) throws Exception {
         if (commit) {
-            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + endpoint))
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + endpoint))
                     .timeout(Duration.ofSeconds(30)).header("Authorization", token)
                     .header("Content-Type", MediaType.APPLICATION_JSON_VALUE)
                     .POST(HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(body))).build();
-            var response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
             assertThat(response.statusCode()).as("HTTP response from %s", endpoint).isEqualTo(200);
             return mapper.readTree(response.body());
         }
-        var response = mvc.perform(post(endpoint).header("Authorization", token)
+        MockHttpServletResponse response = mvc.perform(post(endpoint).header("Authorization", token)
                 .contentType(MediaType.APPLICATION_JSON).content(json(body))).andReturn().getResponse();
         assertThat(response.getStatus()).as("HTTP response from %s", endpoint).isEqualTo(200);
         return mapper.readTree(response.getContentAsByteArray());

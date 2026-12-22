@@ -8,12 +8,12 @@ import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dao.WebhookDao;
 import com.melonhub.rbac.identity.IdentityTokenService;
-import com.melonhub.rbac.service.ddd.application.DddWebhookService;
+import com.melonhub.rbac.service.ddd.application.webhook.DddWebhookService;
 import com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdapter;
 import com.melonhub.rbac.service.ddd.infrastructure.JpaWebhookRepositoryAdapter;
 import com.melonhub.rbac.service.ddd.infrastructure.SpringPlatformGatewaysAdapter;
-import com.melonhub.rbac.service.port.WebhookUseCase;
-import com.melonhub.rbac.service.structured.StructuredWebhookService;
+import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
+import com.melonhub.rbac.service.structured.webhook.StructuredWebhookService;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.time.Duration;
@@ -36,9 +36,9 @@ class R15_WebhookTimeoutUnitTest {
     @ValueSource(strings = { "structured", "ddd" })
     @DisplayName("R15 Webhook 请求超时覆盖含响应体读取的完整周期")
     void responseHeadersDoNotEndTheDeliveryDeadline(String strategy) throws Exception {
-        var headers = new CountDownLatch(1);
-        var release = new CountDownLatch(1);
-        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        CountDownLatch headers = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             exchange.getRequestBody().readAllBytes();
             exchange.sendResponseHeaders(200, 10);
@@ -49,13 +49,13 @@ class R15_WebhookTimeoutUnitTest {
             exchange.close();
         });
         server.start();
-        var dao = mock(WebhookDao.class);
+        WebhookDao dao = mock(WebhookDao.class);
         when(dao.dueDeliveries(20)).thenReturn(List.of(Map.of("id", 1L, "attempts", 0, "payload", "{}", "secret", "test-secret",
                 "eventType", "user.disabled", "eventId", "test", "url", "http://127.0.0.1:" + server.getAddress().getPort() + "/")));
         when(dao.claim(1L, 0)).thenReturn(1);
         WebhookUseCase service;
         if ("ddd".equals(strategy)) {
-            var gateway = new SpringPlatformGatewaysAdapter(
+            SpringPlatformGatewaysAdapter gateway = new SpringPlatformGatewaysAdapter(
                     mock(PermissionCache.class), mock(PlatformTransactionManager.class),
                     new BCryptPasswordEncoder(4),
                     new IdentityTokenService("unit-test-secret-unit-test-secret-32", "https://identity.test", 7200),

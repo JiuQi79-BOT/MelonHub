@@ -18,16 +18,16 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 class R28_PermissionCacheOutageUnitTest {
     @DisplayName("R28 Redis 宕机时写操作继续且查询自动熔断回退数据库")
     @Test void writesProceedAndLookupsFallBackToTheDatabaseWhileRedisIsDown() {
-        var factory = new LettuceConnectionFactory(new RedisStandaloneConfiguration("127.0.0.1", 1),
+        LettuceConnectionFactory factory = new LettuceConnectionFactory(new RedisStandaloneConfiguration("127.0.0.1", 1),
                 LettuceClientConfiguration.builder().commandTimeout(Duration.ofMillis(200)).build());
         factory.afterPropertiesSet();
         try {
-            var cache = new PermissionCache(new StringRedisTemplate(factory), new SimpleMeterRegistry(), true, "outage-test:");
-            assertThat(cache.context("missing").status()).isEqualTo(PermissionCache.Status.BYPASS);
+            PermissionCache cache = new PermissionCache(new StringRedisTemplate(factory), new SimpleMeterRegistry(), true, "outage-test:");
+            assertThat(cache.globalPermissions(1, 2).status()).isEqualTo(PermissionCache.Status.BYPASS);
             assertThat(cache.applicationKey("missing").status()).isEqualTo(PermissionCache.Status.BYPASS);
             TransactionSynchronizationManager.initSynchronization();
             try {
-                assertThatCode(() -> { cache.touchUser(1); cache.touchApplication(2); cache.touchDomain(3, 2); }).doesNotThrowAnyException();
+                assertThatCode(() -> { cache.touchUser(1); cache.touchApplication(2); cache.touchIdentity(); }).doesNotThrowAnyException();
                 for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) sync.afterCommit();
                 for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
             } finally {
@@ -35,7 +35,7 @@ class R28_PermissionCacheOutageUnitTest {
             }
             assertThat(cache.health()).isEqualTo("DOWN");
             assertThatCode(cache::recover).doesNotThrowAnyException();
-            assertThat(cache.context("missing").status()).isEqualTo(PermissionCache.Status.BYPASS);
+            assertThat(cache.globalPermissions(1, 2).status()).isEqualTo(PermissionCache.Status.BYPASS);
         } finally {
             factory.destroy();
         }
@@ -43,9 +43,9 @@ class R28_PermissionCacheOutageUnitTest {
 
     @DisplayName("R28 CACHE_ENABLED=false 关闭缓存时零触碰 Redis")
     @Test void disabledCacheNeverTouchesRedis() {
-        var cache = new PermissionCache(new StringRedisTemplate(), new SimpleMeterRegistry(), false, "disabled-test:");
+        PermissionCache cache = new PermissionCache(new StringRedisTemplate(), new SimpleMeterRegistry(), false, "disabled-test:");
         assertThat(cache.health()).isEqualTo("DISABLED");
-        assertThat(cache.context("x").status()).isEqualTo(PermissionCache.Status.BYPASS);
+        assertThat(cache.globalPermissions(1, 2).status()).isEqualTo(PermissionCache.Status.BYPASS);
         assertThatCode(() -> cache.touchUser(1)).doesNotThrowAnyException();
     }
 }

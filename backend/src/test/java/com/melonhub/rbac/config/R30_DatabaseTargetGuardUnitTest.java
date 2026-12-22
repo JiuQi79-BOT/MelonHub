@@ -15,7 +15,7 @@ import org.springframework.mock.env.MockEnvironment;
  */
 class R30_DatabaseTargetGuardUnitTest {
     private MockEnvironment local() {
-        var env = new MockEnvironment()
+        MockEnvironment env = new MockEnvironment()
                 .withProperty("LOCAL_DB_HOST", "127.0.0.1")
                 .withProperty("LOCAL_DB_PORT", "3306")
                 .withProperty("spring.datasource.url", "jdbc:mysql://127.0.0.1:3306/melonhub_rbac?sslMode=REQUIRED")
@@ -36,7 +36,7 @@ class R30_DatabaseTargetGuardUnitTest {
 
     @DisplayName("R30 cloud 配置强制匹配指定数据库端点")
     @Test void cloudProfileStillRequiresItsConfiguredEndpoint() {
-        var env = local().withProperty("CLOUD_DB_HOST", "db.example")
+        MockEnvironment env = local().withProperty("CLOUD_DB_HOST", "db.example")
                 .withProperty("spring.datasource.url", "jdbc:mysql://db.example:3306/melonhub_rbac?sslMode=REQUIRED");
         env.setActiveProfiles("cloud");
         assertThatCode(() -> validate(env)).doesNotThrowAnyException();
@@ -46,7 +46,7 @@ class R30_DatabaseTargetGuardUnitTest {
 
     @DisplayName("R30 cloud 配置兼容 Swarm 含下划线服务名（如 lab_mysql）")
     @Test void cloudProfileAcceptsSwarmServiceNamesWithUnderscores() {
-        var env = local().withProperty("CLOUD_DB_HOST", "lab_mysql")
+        MockEnvironment env = local().withProperty("CLOUD_DB_HOST", "lab_mysql")
                 .withProperty("spring.datasource.url", "jdbc:mysql://lab_mysql:3306/melonhub_rbac?sslMode=REQUIRED");
         env.setActiveProfiles("cloud");
         assertThatCode(() -> validate(env)).doesNotThrowAnyException();
@@ -54,7 +54,7 @@ class R30_DatabaseTargetGuardUnitTest {
 
     @DisplayName("R30 local 配置禁止指向非回环远程主机")
     @Test void localProfileCannotBeRedirectedToARemoteHost() {
-        var env = local().withProperty("LOCAL_DB_HOST", "db.example")
+        MockEnvironment env = local().withProperty("LOCAL_DB_HOST", "db.example")
                 .withProperty("spring.datasource.url", "jdbc:mysql://db.example:3306/melonhub_rbac?sslMode=REQUIRED");
         assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class);
     }
@@ -75,14 +75,14 @@ class R30_DatabaseTargetGuardUnitTest {
 
     @DisplayName("R30 禁止同时激活冲突的 cloud 与 local Profile")
     @Test void rejectsAmbiguousProfiles() {
-        var env = local();
+        MockEnvironment env = local();
         env.setActiveProfiles("cloud", "local");
         assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class);
     }
 
     @DisplayName("R30 test 配置强制显式目标并锁定独立测试库 melonhub_rbac_test")
     @Test void testsRequireAnExplicitLocalTargetAndTheIsolatedSchema() {
-        var env = local();
+        MockEnvironment env = local();
         env.setActiveProfiles("test");
         assertThatThrownBy(() -> validate(env)).isInstanceOf(IllegalStateException.class);
         env.setProperty("TEST_DB_TARGET", "local");

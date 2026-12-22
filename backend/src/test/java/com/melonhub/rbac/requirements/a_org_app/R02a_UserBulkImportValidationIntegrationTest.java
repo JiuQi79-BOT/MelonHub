@@ -33,7 +33,7 @@ class R02a_UserBulkImportValidationIntegrationTest extends SecurityIntegrationSu
                 .andExpect(jsonPath("$.updated").value(1))
                 .andExpect(jsonPath("$.failed").isEmpty());
 
-        assertThat(db.queryForObject("SELECT name FROM users WHERE id=?", String.class, existingId)).isEqualTo("更新姓名");
+        assertThat(cipher.decrypt(db.queryForObject("SELECT name FROM users WHERE id=?", String.class, existingId))).isEqualTo("更新姓名");
         assertThat(db.queryForObject("SELECT email FROM users WHERE id=?", String.class, existingId)).isEqualTo("source@example.com");
         assertThat(db.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id=?", Long.class, existingId)).isEqualTo(1);
         Long newUserId = db.queryForObject("SELECT id FROM users WHERE external_id=?", Long.class, newExternalId);
@@ -43,7 +43,7 @@ class R02a_UserBulkImportValidationIntegrationTest extends SecurityIntegrationSu
     @DisplayName("R2a 批量导入逐行报告非法数据而不整批失败")
     @Test void bulkImportReportsInvalidRowsInsteadOfRejectingTheRequest() throws Exception {
         String token = login(account(AdminPrincipal.ADMIN, null));
-        var rows = java.util.Arrays.asList(
+        List<Map<String, ? extends Object>> rows = java.util.Arrays.asList(
                 Map.of("name", "导入一", "externalId", "imp-" + suffix, "departmentCodes", List.of("sec-" + suffix)),
                 Map.of("name", "", "externalId", "imp2-" + suffix, "departmentCodes", List.of("sec-" + suffix)),
                 Map.of("name", "缺部门", "externalId", "imp3-" + suffix),
@@ -58,4 +58,6 @@ class R02a_UserBulkImportValidationIntegrationTest extends SecurityIntegrationSu
                 .andExpect(jsonPath("$.failed[1].error").value(org.hamcrest.Matchers.containsString("departmentCodes")))
                 .andExpect(jsonPath("$.failed[2].line").value(4));
     }
+
+    @org.springframework.beans.factory.annotation.Autowired private com.melonhub.rbac.security.integrity.RecordProtection cipher;
 }

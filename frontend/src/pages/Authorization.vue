@@ -14,7 +14,8 @@ import UserPicker from '../components/UserPicker.vue'
 
 const hub = useHub()
 const route = useRoute()
-const app = ref<number>(), tab = ref('permissions')
+const initialUser = hub.takeGrantTarget(Number(route.query.userId))
+const app = ref<number>(), tab = ref(hub.me?.allApplications ? 'roles' : 'permissions')
 const permissions = ref<ApplicationPermission[]>([]), roles = ref<GlobalRole[]>([]), grants = ref<GlobalRoleGrant[]>([])
 const allPermissions = ref<ApplicationPermission[]>([])
 const userId = ref<number | number[]>(), grantRole = ref<number>(), expiresAt = ref<string>()
@@ -23,17 +24,26 @@ const editPermission = ref(false), editRole = ref(false)
 const permissionId = ref<number>(), roleId = ref<number>()
 const permissionDraft = ref(newPermission()), roleDraft = ref(newRole())
 const roleSearch = ref('')
-type OperatorScope = { kind: 'PLATFORM' | 'DEPARTMENT' | 'APPLICATION'; targetId?: number; departmentIds?: number[] }
+type OperatorScope = { kind: 'PLATFORM' | 'DEPARTMENT' | 'APPLICATION'; targetId?: number }
 const operatorScope = ref<OperatorScope>({ kind: 'DEPARTMENT' })
 const operatorScopeReady = ref(false)
 const validScope = computed(() => operatorScope.value.kind === 'PLATFORM' ||
-  (operatorScope.value.kind === 'DEPARTMENT' && hub.mongoStorage
-    ? !!operatorScope.value.departmentIds?.length : !!operatorScope.value.targetId))
+  !!operatorScope.value.targetId)
 const scopeKindOptions = [
   { value: 'PLATFORM', label: '平台范围' },
   { value: 'DEPARTMENT', label: '部门范围' },
   { value: 'APPLICATION', label: '软件范围' },
 ]
+const roleFilter = ref(''), selectionOpen = ref(false), grantsReady = ref(false)
+const selection = ref<number[]>([])
+const importOpen = ref(false), grantJson = ref('')
+const filteredRoles = computed(() => {
+  const needle = roleFilter.value.trim().toLowerCase()
+  return roles.value.filter(role => !needle || [role.name, role.code].some(text => text.toLowerCase().includes(needle)))
+})
+watch([roles, () => route.query.roleId], ([values, id]) => {
+  if (id) roleFilter.value = values.find(row => row.id === Number(id))?.code ?? ''
+}, { immediate: true })
 const globalScope = computed(() => !!hub.me?.allApplications && !!hub.me?.allDepartments)
 const scopedUser = computed(() => typeof userId.value === 'number' ? userId.value : undefined)
 const courseApp = computed(() => hub.applications.find(application => application.code === 'course-project-management'))
@@ -102,13 +112,14 @@ async function loadRoles() {
 }
 
 async function loadGrants() {
+  grantsReady.value = false
   const request = ++userSequence
   grants.value = []
   const id = scopedUser.value
   if (!id || !globalScope.value) return
   try {
     const result = await get<GlobalRoleGrant[]>(authorizationPath + '/users/' + id + '/roles')
-    if (request === userSequence) grants.value = result
+    if (request === userSequence) { grants.value = result; grantsReady.value = true }
   } catch (exception) {
     if (request === userSequence) error.value = errorText(exception)
   }
@@ -122,9 +133,7 @@ async function loadOperatorScope() {
   try {
     const current = await get<OperatorScope | null>(authorizationPath + '/console-operators/' + id + '/scope')
     if (scopedUser.value !== id) return
-    if (current?.kind === 'DEPARTMENT' && hub.mongoStorage) {
-      operatorScope.value = { kind: current.kind, departmentIds: current.departmentIds ?? (current.targetId ? [current.targetId] : []) }
-    } else if (current) {
+    if (current) {
       operatorScope.value = { kind: current.kind, targetId: current.targetId ?? undefined }
     }
     operatorScopeReady.value = true
@@ -139,19 +148,21 @@ watch([() => hub.applicationOptions, () => route.query.applicationId], ([options
   else if (!options.some(option => option.value === app.value)) app.value = options[0]?.value
 }, { immediate: true })
 watch(() => route.query.tab, value => {
-  if (typeof value === 'string' && ['permissions', 'catalog', 'roles', 'grants', 'governance'].includes(value)) tab.value = value
+  if (typeof value === 'string' && (['permissions', 'catalog'].includes(value) ||
+      (globalScope.value && ['roles', 'grants'].includes(value)) ||
+      (value === 'governance' && canViewGovernance.value))) tab.value = value
 }, { immediate: true })
 watch(() => route.query.userId, value => {
   const parsed = Number(value)
   if (Number.isSafeInteger(parsed) && parsed > 0) userId.value = parsed
 }, { immediate: true })
 watch(app, () => { editPermission.value = false; void loadPermissions() }, { immediate: true })
-watch(scopedUser, () => { void loadGrants(); void loadOperatorScope() }, { immediate: true })
-watch(auditScopePath, () => { void loadAuditScope() })
+watch(scopedUser, () => { selectionOpen.value = false; grantRole.value = undefined; expiresAt.value = undefined; void loadGrants(); void loadOperatorScope() }, { immediate: true })
+watch(auditScopePath, () => { void loadAuditScope() }, { immediate: true })
 watch(globalScope, () => { void run(loadRoles) }, { immediate: true })
 watch([tab, governancePage, governanceStatus, canViewGovernance], () => {
   if (tab.value === 'governance' && canViewGovernance.value) void run(loadGovernance)
-})
+}, { immediate: true })
 
 async function run(task: () => Promise<void>) {
   error.value = ''
@@ -208,6 +219,35 @@ function remove(title: string, content: string, path: string, reload: () => Prom
   Modal.confirm({ title, content, onOk: () => run(async () => { await send('DELETE', path); await reload() }) })
 }
 
+function editSelection() {
+  selection.value = grants.value.filter(grant => !grant.expiresAt || Date.parse(grant.expiresAt) > Date.now()).map(grant => grant.roleId)
+  selectionOpen.value = true
+}
+async function replaceSelection() {
+  const id = scopedUser.value
+  if (!id || !grantsReady.value) return
+  await run(async () => {
+    await send('PUT', authorizationPath + '/users/' + id + '/roles', { roleIds: selection.value })
+    selectionOpen.value = false
+    await loadGrants()
+  })
+}
+async function importGrants() {
+  await run(async () => {
+    const rows: unknown = JSON.parse(grantJson.value)
+    if (!Array.isArray(rows) || !rows.length || rows.length > 500 || rows.some(row =>
+      !row || typeof row.externalId !== 'string' || !row.externalId.trim() || typeof row.roleCode !== 'string' ||
+      !row.roleCode.trim() || Object.keys(row).some(key => !['externalId', 'roleCode', 'expiresAt'].includes(key)))) {
+      throw new Error('请填写 1 至 500 条分配记录，每条包含 externalId、roleCode 和可选的 expiresAt')
+    }
+    const result = await send<{ created: number; updated: number; unchanged: number }>('POST',
+      authorizationPath + '/role-grants/import', { grants: rows })
+    importOpen.value = false
+    grantJson.value = ''
+    Modal.success({ title: '导入完成', content: '新增 ' + result.created + ' 条，更新 ' + result.updated + ' 条，未变更 ' + result.unchanged + ' 条' })
+    await loadGrants()
+  })
+}
 const assign = () => run(async () => {
   if (!scopedUser.value || !grantRole.value) return
   await send('PUT', authorizationPath + '/users/' + scopedUser.value + '/roles/' + grantRole.value, { expiresAt: expiresAt.value ?? null })
@@ -218,10 +258,8 @@ const assign = () => run(async () => {
 
 const saveOperatorScope = () => run(async () => {
   if (!scopedUser.value || !operatorScopeReady.value || !validScope.value) return
-  const { kind, targetId, departmentIds } = operatorScope.value
-  const body = kind === 'DEPARTMENT' && hub.mongoStorage
-    ? departmentIds?.length === 1 ? { kind, targetId: departmentIds[0] } : { kind, departmentIds }
-    : { kind, targetId: kind === 'PLATFORM' ? null : targetId }
+  const { kind, targetId } = operatorScope.value
+    const body = { kind, targetId: kind === 'PLATFORM' ? null : targetId }
   await send('PUT', authorizationPath + '/console-operators/' + scopedUser.value + '/scope', body)
 })
 
@@ -291,43 +329,20 @@ const submitDecision = () => run(async () => {
 </script>
 
 <template>
-  <PageHead title="统一授权" />
+  <PageHead title="全局授权" description="全局角色统一分配给用户，应用权限决定可执行的操作。部门只限定组织关系和数据范围。" />
   <a-alert v-if="error" type="error" show-icon :message="error" class="authorization-space" />
   <a-tabs v-model:activeKey="tab">
-    <a-tab-pane key="permissions" tab="应用权限树">
-      <a-space wrap class="authorization-space">
-        <a-select v-model:value="app" :options="hub.applicationOptions" class="authorization-select" placeholder="选择应用" />
-        <GuardedButton fn="domain.configure" :app="app" :dept="null" :disabled="!app" type="primary" @click="openPermission()">新建权限</GuardedButton>
-      </a-space>
-      <a-tree v-if="tree.length" :tree-data="tree" default-expand-all :key="app" class="authorization-space" />
-      <a-table :data-source="permissions" :columns="permissionColumns" size="small" row-key="id" :pagination="false">
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'kind'">{{ permissionKinds[(record as ApplicationPermission).kind] }}</template>
-          <template v-if="column.key === 'status'">{{ record.enabled ? '启用' : '停用' }}</template>
-          <template v-if="column.key === 'actions'">
-            <a-space wrap>
-              <GuardedButton fn="domain.configure" :app="app" :dept="null" size="small" @click="openPermission(record as ApplicationPermission)">编辑</GuardedButton>
-              <GuardedButton fn="domain.configure" :app="app" :dept="null" danger size="small"
-                             @click="remove('删除权限', record.name, permissionPath + '/' + record.id, loadPermissions)">删除</GuardedButton>
-            </a-space>
-          </template>
-        </template>
-      </a-table>
-    </a-tab-pane>
-    <a-tab-pane key="catalog" tab="API 目录">
-      <a-select v-model:value="app" :options="hub.applicationOptions" class="authorization-select authorization-space" placeholder="选择应用" />
-      <Catalog v-if="app" :application-id="app" :permissions="permissions" />
-    </a-tab-pane>
     <a-tab-pane v-if="globalScope" key="roles" tab="全局角色">
-      <GuardedButton fn="domain.configure" type="primary" class="authorization-space" @click="openRole()">新建全局角色</GuardedButton>
-      <a-table :data-source="roles" :columns="roleColumns" size="small" row-key="id">
+      <a-input-search v-model:value="roleFilter" placeholder="查找角色名称或编码" allow-clear class="authorization-select authorization-space" />
+        <GuardedButton fn="authorization.configure" type="primary" class="authorization-space" @click="openRole()">新建全局角色</GuardedButton>
+      <a-table :data-source="filteredRoles" :columns="roleColumns" size="small" row-key="id">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'direct'">{{ record.permissionIds.length }} 项</template>
           <template v-if="column.key === 'status'">{{ record.enabled ? '启用' : '停用' }}</template>
           <template v-if="column.key === 'actions'">
             <a-space wrap>
-              <GuardedButton fn="domain.configure" size="small" @click="openRole(record as GlobalRole)">编辑</GuardedButton>
-              <GuardedButton fn="domain.configure" danger size="small"
+              <GuardedButton fn="authorization.configure" size="small" @click="openRole(record as GlobalRole)">编辑</GuardedButton>
+              <GuardedButton fn="authorization.configure" danger size="small"
                              @click="remove('删除全局角色', record.name, rolePath + '/' + record.id, loadRoles)">删除</GuardedButton>
             </a-space>
           </template>
@@ -336,10 +351,12 @@ const submitDecision = () => run(async () => {
     </a-tab-pane>
     <a-tab-pane v-if="globalScope" key="grants" tab="用户角色">
       <a-space wrap class="authorization-space">
-        <UserPicker v-model:value="userId" class="authorization-select" />
+        <UserPicker v-model:value="userId" :initial-user="initialUser" class="authorization-select authorization-user" />
         <a-select v-model:value="grantRole" :options="eligibleRoles" class="authorization-select" placeholder="选择全局角色" />
         <a-date-picker v-model:value="expiresAt" show-time value-format="YYYY-MM-DDTHH:mm:ssZ" placeholder="到期时间（可空）" />
-        <GuardedButton fn="domain.assign" type="primary" :disabled="!scopedUser || !grantRole" :loading="busy" @click="assign">保存分配</GuardedButton>
+        <GuardedButton fn="authorization.assign" type="primary" :disabled="!scopedUser || !grantRole" :loading="busy" @click="assign">保存分配</GuardedButton>
+          <GuardedButton fn="authorization.assign" :disabled="!grantsReady || busy" @click="editSelection">组合分配</GuardedButton>
+          <GuardedButton v-if="hub.can('authorization.import')" fn="authorization.assign" @click="importOpen = true">批量导入</GuardedButton>
       </a-space>
       <a-table :data-source="grants" row-key="grantId" size="small"
                :columns="[{ title: '角色', key: 'role' }, { title: '到期时间', key: 'expires' }, { title: '授予人', dataIndex: 'grantedBy' }, { title: '操作', key: 'actions' }]">
@@ -349,7 +366,7 @@ const submitDecision = () => run(async () => {
           <template v-if="column.key === 'actions'">
             <a-space wrap>
               <GuardedButton fn="review.manage" size="small" @click="openReview(record.roleId)">发起复核</GuardedButton>
-              <GuardedButton fn="domain.assign" danger size="small"
+              <GuardedButton fn="authorization.assign" danger size="small"
                              @click="remove('撤销角色分配', roles.find(role => role.id === record.roleId)?.name ?? '', authorizationPath + '/users/' + scopedUser + '/roles/' + record.roleId, loadGrants)">撤销</GuardedButton>
             </a-space>
           </template>
@@ -358,11 +375,8 @@ const submitDecision = () => run(async () => {
       <a-card v-if="hub.can('role.manage')" title="平台管理范围" size="small" class="authorization-space">
         <a-space wrap>
           <a-select v-model:value="operatorScope.kind" :options="scopeKindOptions" class="authorization-select"
-                    @change="operatorScope.targetId = undefined; operatorScope.departmentIds = []" />
-          <a-select v-if="operatorScope.kind === 'DEPARTMENT' && hub.mongoStorage" v-model:value="operatorScope.departmentIds"
-                    mode="multiple" :options="hub.departmentOptions" option-filter-prop="label"
-                    class="authorization-select" placeholder="选择一个或多个部门" />
-          <a-select v-else-if="operatorScope.kind === 'DEPARTMENT'" v-model:value="operatorScope.targetId"
+                    @change="operatorScope.targetId = undefined" />
+          <a-select v-if="operatorScope.kind === 'DEPARTMENT'" v-model:value="operatorScope.targetId"
                     :options="hub.departmentOptions" class="authorization-select" placeholder="选择部门" />
           <a-select v-if="operatorScope.kind === 'APPLICATION'" v-model:value="operatorScope.targetId"
                     :options="hub.applicationOptions" class="authorization-select" placeholder="选择软件" />
@@ -379,6 +393,30 @@ const submitDecision = () => run(async () => {
                          :loading="auditScopeSaving" @click="saveAuditScope">保存审计范围</GuardedButton>
         </a-space>
       </a-card>
+    </a-tab-pane>
+    <a-tab-pane key="permissions" tab="应用权限树">
+      <a-space wrap class="authorization-space">
+        <a-select v-model:value="app" :options="hub.applicationOptions" class="authorization-select" placeholder="选择应用" />
+        <GuardedButton fn="authorization.configure" :app="app" :dept="null" :disabled="!app" type="primary" @click="openPermission()">新建权限</GuardedButton>
+      </a-space>
+      <a-tree v-if="tree.length" :tree-data="tree" default-expand-all :key="app" class="authorization-space" />
+      <a-table :data-source="permissions" :columns="permissionColumns" size="small" row-key="id" :pagination="false">
+        <template #bodyCell="{ column, record }">
+          <template v-if="column.key === 'kind'">{{ permissionKinds[(record as ApplicationPermission).kind] }}</template>
+          <template v-if="column.key === 'status'">{{ record.enabled ? '启用' : '停用' }}</template>
+          <template v-if="column.key === 'actions'">
+            <a-space wrap>
+              <GuardedButton fn="authorization.configure" :app="app" :dept="null" size="small" @click="openPermission(record as ApplicationPermission)">编辑</GuardedButton>
+              <GuardedButton fn="authorization.configure" :app="app" :dept="null" danger size="small"
+                             @click="remove('删除权限', record.name, permissionPath + '/' + record.id, loadPermissions)">删除</GuardedButton>
+            </a-space>
+          </template>
+        </template>
+      </a-table>
+    </a-tab-pane>
+    <a-tab-pane key="catalog" tab="API 目录">
+      <a-select v-model:value="app" :options="hub.applicationOptions" class="authorization-select authorization-space" placeholder="选择应用" />
+      <Catalog v-if="app" :application-id="app" :permissions="permissions" />
     </a-tab-pane>
     <a-tab-pane v-if="canViewGovernance" key="governance" tab="全局申请与复核">
       <a-select v-model:value="governanceStatus" allow-clear placeholder="全部状态" :options="governanceFilter"
@@ -408,6 +446,16 @@ const submitDecision = () => run(async () => {
       <a-pagination v-model:current="governancePage" :total="governanceTotal" :page-size="20" :show-size-changer="false" />
     </a-tab-pane>
   </a-tabs>
+    <a-modal v-model:open="selectionOpen" title="组合分配全局角色" ok-text="保存全部角色" :confirm-loading="busy" @ok="replaceSelection">
+      <p>一次选择用户应持有的全部角色，可同时满足共现规则。未选中的角色将被撤销，新角色长期有效，已有有效角色保留到期时间。</p>
+      <a-select v-model:value="selection" mode="multiple" :options="eligibleRoles" option-filter-prop="label" style="width:100%" />
+      <a-alert v-if="error" type="error" show-icon :message="error" />
+    </a-modal>
+    <a-modal v-model:open="importOpen" title="按外部标识批量导入全局角色" ok-text="提交分配" :confirm-loading="busy" @ok="importGrants">
+      <p>使用 JSON 数组，每次最多 500 条。不传 expiresAt 表示长期授权。请先核对已有分配的到期时间。</p>
+      <a-textarea v-model:value="grantJson" :rows="8" placeholder='[{"externalId":"SG000001","roleCode":"student"}]' />
+      <a-alert v-if="error" type="error" show-icon :message="error" />
+    </a-modal>
   <a-modal :open="!!reviewDraft" title="发起全局授权复核" :confirm-loading="busy"
            :ok-button-props="{ disabled: !reviewDraft?.reason.trim() }" @ok="submitReview" @cancel="reviewDraft = undefined">
     <a-form-item v-if="reviewDraft" label="复核原因" required><a-textarea v-model:value="reviewDraft.reason" :maxlength="500" /></a-form-item>
@@ -463,5 +511,7 @@ const submitDecision = () => run(async () => {
 
 <style scoped>
 .authorization-space { margin-bottom: 12px; }
-.authorization-select { width: min(240px, 100%); }
+.authorization-space :deep(.ant-space-item) { max-width: 100%; min-width: 0; }
+.authorization-select { width: 240px; max-width: 100%; }
+.authorization-user { width: 320px; }
 </style>

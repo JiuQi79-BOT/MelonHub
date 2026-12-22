@@ -2,35 +2,22 @@ package com.melonhub.client;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.melonhub.client.dto.AccessRequestView;
-import com.melonhub.client.dto.CheckResult;
-import com.melonhub.client.dto.ContextView;
-import com.melonhub.client.dto.UserAccessView;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
-/**
- * MelonHub 统一权限平台业务 API 客户端（线程安全）。
- * <p>失败语义：429/503 按 Retry-After 秒数退避重试（默认最多 2 次）；其余 4xx/5xx 抛
- * {@link MelonHubApiException}，401 且 code=CONTEXT_INVALID 抛子类 {@link ContextInvalidException}，
- * 409 且 code=DEPARTMENT_MISMATCH 抛子类 {@link DepartmentMismatchException}；
- * 网络/超时异常包装为 {@link MelonHubException}。</p>
- */
+/** 统一登录、授权决策和全局角色申请。只重试幂等的读取。 */
 public class MelonHubClient {
 
     private static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(3);
@@ -61,42 +48,39 @@ public class MelonHubClient {
         return new Builder(baseUrl, apiKey);
     }
 
-    /**
-     * 创建上下文；activeRoleIds 传 null 表示激活全部已分配启用角色，空列表表示无激活角色。
-     * 与平台默认行为一致：部门与用户当前部门不同时会切换部门。
-     */
-    public ContextView issueContext(String externalId, long departmentId, List<Long> activeRoleIds) {
-        return issueContext(externalId, departmentId, activeRoleIds, true);
+    public JsonNode currentUser(String accessToken, String application) {
+        String path = "/auth/me";
+        HttpRequest request = request(path).header("Authorization", "Bearer " + accessToken)
+                .header("X-MelonHub-Application", application).GET().build();
+        return parse(executeWithRetry(request, path));
     }
 
-    /**
-     * 创建上下文。switchDepartment=false 时只在用户当前部门（或尚无当前部门时）创建，
-     * 当前部门不同则抛 {@link DepartmentMismatchException}，不会让其他部门的上下文失效。
-     */
-    public ContextView issueContext(String externalId, long departmentId, List<Long> activeRoleIds, boolean switchDepartment) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("externalId", externalId);
-        body.put("departmentId", departmentId);
-        if (activeRoleIds != null) {
-            body.put("activeRoleIds", activeRoleIds);
+    /** 仅供受信业务服务调用。角色申请必须经全局审批，不携带用户令牌。 */
+    public JsonNode submitGlobalRequest(String externalId, long roleId, String reason, Integer durationDays) {
+        if (apiKey == null || apiKey.isBlank()) throw new IllegalStateException("缺少业务密钥");
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("externalId", externalId);
+        fields.put("roleId", roleId);
+        fields.put("reason", reason);
+        if (durationDays != null) fields.put("durationDays", durationDays);
+        String path = "/api/v1/global-access-requests";
+        try {
+            HttpRequest request = request(path).header("X-API-Key", apiKey).header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(fields))).build();
+            return parse(executeWithRetry(request, path));
+        } catch (IOException ex) {
+            throw new MelonHubException("无法构建角色申请", ex);
         }
-        body.put("switchDepartment", switchDepartment);
-        return send("POST", "/api/v1/contexts", null, body, ContextView.class);
     }
 
-    /** 查询上下文当前视图；失效/过期/跨软件时抛 {@link ContextInvalidException}。 */
-    public ContextView effective(String contextToken) {
-        return send("GET", "/api/v1/contexts/effective", contextToken, null, ContextView.class);
-    }
-
-    /** 逐项权限校验。 */
-    public CheckResult check(String contextToken, List<String> permissions) {
-        Map<String, Object> body = Map.of("permissions", permissions);
-        JsonNode node = send("POST", "/api/v1/contexts/check", contextToken, body, JsonNode.class);
-        Map<String, Boolean> decisions = new HashMap<>();
-        JsonNode d = node.path("decisions");
-        d.properties().forEach(e -> decisions.put(e.getKey(), e.getValue().asBoolean()));
-        return new CheckResult(node.path("allowed").asBoolean(), decisions, node.path("contextVersion").asLong());
+    private JsonNode parse(HttpResponse<String> response) {
+        try {
+            JsonNode value = mapper.readTree(response.body());
+            if (value == null || !value.isObject()) throw new IOException("响应必须是对象");
+            return value;
+        } catch (IOException ex) {
+            throw new MelonHubException("响应格式错误", ex);
+        }
     }
 
     /**
@@ -121,65 +105,6 @@ public class MelonHubClient {
         }
     }
 
-    /** 撤销上下文。 */
-    public void revoke(String contextToken) {
-        send("DELETE", "/api/v1/contexts", contextToken, null, JsonNode.class);
-    }
-
-    /** 只读查询用户在某部门的授权，不创建上下文。 */
-    public UserAccessView userAccess(String externalId, long departmentId) {
-        String query = "?externalId=" + encode(externalId) + "&departmentId=" + departmentId;
-        return send("GET", "/api/v1/users/access" + query, null, null, UserAccessView.class);
-    }
-
-    /** 提交角色申请；durationDays 传 null 表示长期。 */
-    public AccessRequestView submitAccessRequest(String externalId, long departmentId, long roleId,
-                                                 String reason, Integer durationDays) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("externalId", externalId);
-        body.put("departmentId", departmentId);
-        body.put("roleId", roleId);
-        body.put("reason", reason);
-        if (durationDays != null) {
-            body.put("durationDays", durationDays);
-        }
-        return send("POST", "/api/v1/access-requests", null, body, AccessRequestView.class);
-    }
-
-    /** 查询该用户在本软件的申请列表。 */
-    public List<AccessRequestView> myAccessRequests(String externalId) {
-        JsonNode node = send("GET", "/api/v1/access-requests?externalId=" + encode(externalId), null, null, JsonNode.class);
-        try {
-            return mapper.readerForListOf(AccessRequestView.class).readValue(node);
-        } catch (IOException e) {
-            throw new MelonHubException("解析申请列表失败", e);
-        }
-    }
-
-    /** 撤销自己的 PENDING 申请。 */
-    public void cancelAccessRequest(long id, String externalId) {
-        send("POST", "/api/v1/access-requests/" + id + "/cancel", null, Map.of("externalId", externalId), JsonNode.class);
-    }
-
-    private <T> T send(String method, String path, String contextToken, Object body, Class<T> type) {
-        HttpRequest.Builder builder = request(path).header("X-API-Key", apiKey);
-        if (contextToken != null) builder.header("X-Context-Token", contextToken);
-        try {
-            switch (method) {
-                case "GET" -> builder.GET();
-                case "DELETE" -> builder.DELETE();
-                case "POST" -> builder.header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(
-                                body == null ? "{}" : mapper.writeValueAsString(body), StandardCharsets.UTF_8));
-                default -> throw new IllegalArgumentException("不支持的方法: " + method);
-            }
-            HttpResponse<String> response = executeWithRetry(builder.build(), path);
-            return mapper.readValue(response.body(), type);
-        } catch (IOException e) {
-            throw new MelonHubException("无法处理 JSON: " + path, e);
-        }
-    }
-
     private HttpRequest.Builder request(String path) {
         return HttpRequest.newBuilder().uri(URI.create(baseUrl + path))
                 .timeout(requestTimeout).header("Accept", "application/json");
@@ -190,12 +115,12 @@ public class MelonHubClient {
         while (true) {
             HttpResponse<String> response = executeOnce(request, path);
             int status = response.statusCode();
-            if ((status == 429 || status == 503) && attempt < maxRetries) {
+            if ((status == 429 || status == 503) && "GET".equals(request.method()) && attempt < maxRetries) {
                 sleep(retryAfterMillis(response));
                 attempt++;
                 continue;
             }
-            if (status >= 400) {
+            if (status < 200 || status >= 300) {
                 throw toException(status, response.body());
             }
             return response;
@@ -236,12 +161,6 @@ public class MelonHubClient {
         if (message == null) {
             message = responseBody == null || responseBody.isBlank() ? "HTTP " + status : responseBody;
         }
-        if (status == 401 && "CONTEXT_INVALID".equals(code)) {
-            return new ContextInvalidException(code, message, requestId);
-        }
-        if (status == 409 && "DEPARTMENT_MISMATCH".equals(code)) {
-            return new DepartmentMismatchException(code, message, requestId);
-        }
         return new MelonHubApiException(status, code, message, requestId);
     }
 
@@ -269,10 +188,6 @@ public class MelonHubClient {
     private static String textOrNull(JsonNode node, String field) {
         JsonNode v = node == null ? null : node.get(field);
         return v != null && v.isTextual() ? v.asText() : null;
-    }
-
-    private static String encode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     private static String stripTrailingSlash(String url) {

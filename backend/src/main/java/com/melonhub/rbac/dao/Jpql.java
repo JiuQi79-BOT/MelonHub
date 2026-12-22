@@ -26,7 +26,7 @@ final class Jpql {
         final Map<String,Object> params = new LinkedHashMap<>();
 
         Where and(String clause, Object... values) {
-            var out = new StringBuilder();
+            StringBuilder out = new StringBuilder();
             int next = 0;
             for (char c : clause.toCharArray()) {
                 if (c != '?') { out.append(c); continue; }
@@ -47,15 +47,20 @@ final class Jpql {
 
     static Tuple tuple(TypedQuery<Tuple> query) { return query.getResultStream().findFirst().orElse(null); }
     static Map<String,Object> row(Tuple tuple) {
-        var row = new LinkedHashMap<String,Object>();
+        LinkedHashMap<String, Object> row = new LinkedHashMap<String,Object>();
         for (TupleElement<?> element : tuple.getElements()) {
             Object value = tuple.get(element);
+            if (value instanceof com.melonhub.rbac.entity.User u) value = u.getName();
             row.put(element.getAlias(), value instanceof Instant instant ? Timestamp.from(instant) : value);
+        }
+        if (row.containsKey("historicalName")) {
+            Object history = row.remove("historicalName");
+            if (row.get("userName") == null) row.put("userName", history);
         }
         return row;
     }
     static List<Map<String,Object>> rows(List<Tuple> tuples) {
-        var rows = new ArrayList<Map<String,Object>>(tuples.size());
+        ArrayList<Map<String, Object>> rows = new ArrayList<Map<String,Object>>(tuples.size());
         for (Tuple tuple : tuples) rows.add(row(tuple));
         return rows;
     }
@@ -64,7 +69,7 @@ final class Jpql {
     static RbacDao.Page page(EntityManager em, String select, String from, Where where, String order, int page, int size) {
         long total = where.bind(em.createQuery("select count(*) " + from + where.text, Long.class)).getSingleResult();
         if (total == 0) return new RbacDao.Page(new ArrayList<>(), 0);
-        var query = where.bind(em.createQuery(select + " " + from + where.text + " order by " + order, Tuple.class));
+        TypedQuery<Tuple> query = where.bind(em.createQuery(select + " " + from + where.text + " order by " + order, Tuple.class));
         query.setFirstResult((int) Math.min(Integer.MAX_VALUE, (long) (page - 1) * size)).setMaxResults(size);
         return new RbacDao.Page(rows(query.getResultList()), total);
     }

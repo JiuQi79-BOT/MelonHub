@@ -12,7 +12,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import org.hibernate.annotations.Generated;
 
-/** A department: one half of an isolation domain (department x application), with optional parent hierarchy. */
+/** 组织部门，可选父部门。成员归属用于目录与数据可见性。 */
 @Entity
 @Table(name = "departments")
 public class Department {

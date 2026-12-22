@@ -5,8 +5,8 @@ import type { AdminFunctionCode } from './types'
 export const functionLabels: Record<AdminFunctionCode, string> = {
   'org.view': '查看部门、用户与软件', 'department.manage': '维护部门', 'user.manage': '新建与编辑用户', 'application.manage': '维护软件',
   'user.delete': '永久删除用户', 'user.credentials': '管理用户登录凭据', 'user.status': '启停用户与强制下线',
-  'application.credentials': '管理 API Key 与 Webhook', 'domain.view': '查看授权配置', 'domain.configure': '配置角色与权限',
-  'domain.assign': '分配用户角色', 'domain.transfer': '复制配置与导入清单', 'governance.view': '查看审批与复核',
+  'application.credentials': '管理 API Key 与 Webhook', 'authorization.view': '查看授权配置', 'authorization.configure': '配置角色与权限',
+  'authorization.assign': '分配用户角色', 'authorization.import': '批量导入全局角色分配', 'governance.view': '查看审批与复核',
   'request.approve': '审批角色申请', 'review.manage': '发起与处理权限复核', 'audit.view': '查看与校验审计日志',
   'system.view': '查看系统状态', 'account.manage': '管理管理员账号', 'role.manage': '管理管理员角色',
 }
@@ -34,10 +34,17 @@ const actionGroups: [string, Record<string, string>][] = [
     APPLICATION_DELETED: '删除软件', API_KEY_CREATED: '新建 API Key', API_KEY_REVOKED: '吊销 API Key', API_KEY_ROTATED: '紧急轮换 API Key',
     APPLICATION_RATE_LIMIT_UPDATED: '调整软件限流',
   }],
-  ['授权配置', {
+  ['全局授权', {
+    GLOBAL_ROLE_CREATED: '新建全局角色', GLOBAL_ROLE_UPDATED: '修改全局角色', GLOBAL_ROLE_DELETED: '删除全局角色',
+    GLOBAL_ROLE_GRANTED: '授予全局角色', GLOBAL_ROLE_REVOKED: '撤销全局角色', GLOBAL_ROLE_EXPIRED: '全局角色到期',
+    GLOBAL_ROLE_GRANTS_IMPORTED: '导入全局角色分配', GLOBAL_ACCESS_REQUESTED: '提交全局申请', GLOBAL_REVIEW_OPENED: '发起全局复核',
+    APPLICATION_PERMISSION_CREATED: '新建应用权限', APPLICATION_PERMISSION_UPDATED: '修改应用权限', APPLICATION_PERMISSION_DELETED: '删除应用权限',
+    APPLICATION_AUDIT_SCOPE_CHANGED: '修改审计数据范围', UNIFIED_CONSOLE_SCOPE_CHANGED: '修改管理范围',
+  }],
+  ['历史授权记录', {
     ROLE_CREATED: '新建角色', ROLE_UPDATED: '修改角色', ROLE_ENABLED: '启用角色', ROLE_DISABLED: '停用角色', ROLE_DELETED: '删除角色',
     ROLE_PERMISSIONS_UPDATED: '调整角色权限', ROLE_MEMBERS_UPDATED: '调整角色成员', USER_ROLES_UPDATED: '调整用户角色', USER_ROLES_EXPIRED: '角色到期',
-    PERMISSION_CREATED: '新建权限', PERMISSION_UPDATED: '修改权限', PERMISSION_DELETED: '删除权限', DOMAIN_COPIED: '复制授权配置',
+    PERMISSION_CREATED: '新建权限', PERMISSION_UPDATED: '修改权限', PERMISSION_DELETED: '删除权限',
   }],
   ['申请与复核', {
     ACCESS_REQUESTED: '提交权限申请', ACCESS_REQUEST_APPROVED: '批准申请', ACCESS_REQUEST_REJECTED: '驳回申请', ACCESS_REQUEST_CANCELLED: '撤回申请',
@@ -47,7 +54,7 @@ const actionGroups: [string, Record<string, string>][] = [
     WEBHOOK_CREATED: '新建 Webhook', WEBHOOK_UPDATED: '修改 Webhook', WEBHOOK_DELETED: '删除 Webhook', WEBHOOK_TESTED: '测试 Webhook',
     USER_IMPORTED: '批量导入用户', MANIFEST_IMPORTED: '导入权限清单',
   }],
-  ['权限上下文', { CONTEXT_ISSUED: '创建权限上下文', CONTEXT_REVOKED: '注销权限上下文' }],
+  ['账号安全', { USER_SESSIONS_REVOKED: '强制下线' }],
 ]
 export const actionLabels: Record<string, string> = Object.assign({}, ...actionGroups.map(([, items]) => items))
 export const actionOptions = actionGroups.map(([label, items]) => ({ label, options: Object.entries(items).map(([value, text]) => ({ value, label: text })) }))
@@ -55,7 +62,7 @@ const riskyActions = new Set(['LOGIN_FAILED', 'LOGIN_BLOCKED', 'ACCOUNT_LOCKED',
 export function actionColor(action: string) {
   if (riskyActions.has(action)) return 'red'
   if (action.endsWith('_DELETED') || action.endsWith('_DISABLED') || action.endsWith('_REVOKED') || action.endsWith('_EXPIRED')) return 'orange'
-  if (action.endsWith('_CREATED') || action === 'DOMAIN_COPIED') return 'green'
+  if (action.endsWith('_CREATED')) return 'green'
   if (action.startsWith('LOG')) return 'default'
   return 'blue'
 }
@@ -88,7 +95,7 @@ export const webhookEventLabels: Record<string, string> = {
   '*': '全部事件',
   'user.enabled': '用户启用', 'user.disabled': '用户停用', 'user.deleted': '用户删除', 'user.updated': '用户资料变更',
   'user.roles.changed': '用户角色变更', 'user.roles.expired': '用户角色到期', 'role.disabled': '角色停用', 'role.permissions.changed': '角色权限变更', 'role.inheritance.changed': '角色继承变更',
-  'user.contexts.revoked': '用户强制下线', 'role.enabled': '角色启用', 'role.deleted': '角色删除',
+  'user.sessions.revoked': '用户强制下线', 'role.enabled': '角色启用', 'role.deleted': '角色删除',
   'permission.updated': '权限修改', 'permission.deleted': '权限删除',
   'application.enabled': '软件启用', 'application.disabled': '软件停用', 'apikey.revoked': '密钥吊销',
   'access.approved': '申请批准', 'access.rejected': '申请驳回', 'review.closed': '复核关闭', 'webhook.test': '测试事件',

@@ -14,8 +14,8 @@ import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.Credentials;
-import com.melonhub.rbac.service.port.AuthUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.console.AuthUseCase;
+import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -51,7 +51,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @ActiveProfiles("test")
 @ContextConfiguration(initializers = CloudTestDatabaseGuard.class)
-class R31_ApiContractIntegrationTest {
+public class R31_ApiContractIntegrationTest {
     private static final Path RECORDED = Path.of("src/test/resources/contract/api-shapes.json");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}.*)?");
     private static final Pattern NUMERIC_KEY = Pattern.compile("\\d+");
@@ -85,21 +85,11 @@ class R31_ApiContractIntegrationTest {
                 new Requests.Application("Contract App " + s, "ca-" + s, "contract fixture", "owner"), true);
         long a1 = created.get("id").asLong();
         apiKey = created.get("apiKey").asText();
-        String domain = "departmentId=" + d1 + "&applicationId=" + a1;
 
         long u1 = r.user(new Requests.User("Contract User " + s, external, "u1@example.com", List.of(d1, d2)), null, "contract");
         long u2 = r.user(new Requests.User("Contract Second " + s, external2, "", List.of(d1)), null, "contract");
-        long p1 = r.permission(new Requests.Permission("Read", "item:read", "item", "read"), null, d1, a1, "contract");
-        long p2 = r.permission(new Requests.Permission("Write", "item:write", "item", "write"), null, d1, a1, "contract");
-        long r1 = r.role(new Requests.Role("Reader " + s, "reader", "reads items"), null, d1, a1, "contract");
-        long r2 = r.role(new Requests.Role("Writer " + s, "writer", ""), null, d1, a1, "contract");
-        r.rolePermissions(r1, d1, a1, List.of(p1), "contract");
-        r.rolePermissions(r2, d1, a1, List.of(p1, p2), "contract");
-        r.roleParents(r2, d1, a1, List.of(r1), "contract");
         JsonNode hook = record("POST /api/admin/applications/{id}/webhooks", post("/api/admin/applications/" + a1 + "/webhooks"),
                 new Requests.Webhook("Contract hook", "http://127.0.0.1:1/hook", null, List.of("*"), true), true);
-        r.userRoles(u1, d1, a1, List.of(r1, r2), 30, "contract");
-        r.roleMembers(r1, d1, a1, List.of(u1, u2), "contract");
 
         // ---- organisation and applications ----
         record("GET /api/admin/departments", get("/api/admin/departments"), ids(d1, d2));
@@ -108,57 +98,21 @@ class R31_ApiContractIntegrationTest {
         record("GET /api/admin/applications/{id}/keys", get("/api/admin/applications/" + a1 + "/keys"));
         record("GET /api/admin/users", get("/api/admin/users?keyword=" + s + "&page=1&size=20"));
         record("GET /api/admin/users/export", get("/api/admin/users/export?keyword=" + s));
-        record("GET /api/admin/users/{id}/access", get("/api/admin/users/" + u1 + "/access"));
         record("POST /api/admin/users/import", post("/api/admin/users/import"), new Requests.UserImport(List.of(
                 new Requests.UserImportRow("Imported " + s, "imp-" + s, "", List.of(code1)),
                 new Requests.UserImportRow("Broken " + s, "bad-" + s, "", List.of("no-such-department-" + s)))), true);
 
-        // ---- one isolation domain ----
-        record("GET /api/admin/roles", get("/api/admin/roles?" + domain));
-        record("GET /api/admin/roles/{id}/members", get("/api/admin/roles/" + r1 + "/members?" + domain));
-        record("GET /api/admin/permissions", get("/api/admin/permissions?" + domain));
-        record("GET /api/admin/users/{id}/roles", get("/api/admin/users/" + u1 + "/roles?" + domain));
-        record("GET /api/admin/assignments", get("/api/admin/assignments?" + domain + "&page=1&size=20"));
-        record("POST /api/admin/assignments/batch", post("/api/admin/assignments/batch?" + domain),
-                new Requests.BatchUserRoles(List.of(u2), List.of(r2), 15), true);
-        record("GET /api/admin/overview", get("/api/admin/overview?" + domain));
-        record("POST /api/admin/simulate", post("/api/admin/simulate"),
-                new Requests.Simulation(u1, d1, a1, null, List.of("item:read", "item:write", "item:delete")), true);
-        record("POST /api/admin/domains/copy", post("/api/admin/domains/copy"), new Requests.DomainCopy(a1, d1, d2), true);
-        record("GET /api/admin/manifest", get("/api/admin/manifest?applicationId=" + a1));
-        record("POST /api/admin/manifest/import", post("/api/admin/manifest/import?applicationId=" + a1), new Requests.Manifest(1, List.of(
-                new Requests.ManifestDepartment(code2,
-                        List.of(new Requests.ManifestPermission("item:export", "Export", "item", "export")),
-                        List.of(new Requests.ManifestRole("exporter", "Exporter", "", true, List.of("item:export", "item:read")))))), true);
-        record("GET /api/admin/permissions/who", get("/api/admin/permissions/who?applicationId=" + a1 + "&code=item:read"));
-        record("GET /api/admin/assignments/expiring", get("/api/admin/assignments/expiring?days=60&applicationId=" + a1));
+        String root = "/api/admin/authorization";
+        record("GET /api/admin/authorization/roles", get(root + "/roles"));
+        record("GET /api/admin/authorization/applications/{app}/permissions", get(root + "/applications/" + a1 + "/permissions"));
+        record("GET /api/admin/authorization/users/{user}/roles", get(root + "/users/" + u1 + "/roles"));
+        record("GET /api/admin/authorization/users/{user}/applications/{app}/permissions",
+                get(root + "/users/" + u1 + "/applications/" + a1 + "/permissions"));
+        record("GET /api/admin/authorization/constraints", get(root + "/constraints"));
 
         // ---- business API ----
         record("GET /api/v1/departments", business(get("/api/v1/departments")), ids(d1, d2));
         record("GET /api/v1/departments/{dept}/users", business(get("/api/v1/departments/" + d1 + "/users")));
-        record("GET /api/v1/departments/{dept}/roles", business(get("/api/v1/departments/" + d1 + "/roles")));
-        record("GET /api/v1/departments/{dept}/permissions", business(get("/api/v1/departments/" + d1 + "/permissions")));
-        record("GET /api/v1/departments/{dept}/users/{id}/roles", business(get("/api/v1/departments/" + d1 + "/users/" + u1 + "/roles")));
-        JsonNode context = record("POST /api/v1/contexts", business(post("/api/v1/contexts")), new Requests.Context(external, d1, null), false);
-        String token = context.get("contextToken").asText();
-        record("GET /api/v1/contexts/effective", business(get("/api/v1/contexts/effective")).header("X-Context-Token", token));
-        record("POST /api/v1/contexts/check", business(post("/api/v1/contexts/check")).header("X-Context-Token", token),
-                new Requests.Check(List.of("item:read", "item:delete")), false);
-        JsonNode submitted = record("POST /api/v1/access-requests", business(post("/api/v1/access-requests")),
-                new Requests.AccessRequestSubmit(external2, d1, r1, "contract", 7), false);
-        record("GET /api/v1/access-requests", business(get("/api/v1/access-requests?externalId=" + external2)));
-        record("GET /api/v1/users/access", business(get("/api/v1/users/access?externalId=" + external + "&departmentId=" + d1)));
-
-        // ---- governance ----
-        record("GET /api/admin/access-requests", get("/api/admin/access-requests?applicationId=" + a1));
-        record("POST /api/admin/access-requests/{id}/approve", post("/api/admin/access-requests/" + submitted.get("id").asLong() + "/approve"),
-                new Requests.RequestApprove(30, "approved"), true);
-        JsonNode review = record("POST /api/admin/reviews", post("/api/admin/reviews"), new Requests.ReviewCreate("Contract review", a1, d1, 7), true);
-        long reviewId = review.get("id").asLong();
-        record("GET /api/admin/reviews", get("/api/admin/reviews?applicationId=" + a1));
-        record("GET /api/admin/reviews/{id}", get("/api/admin/reviews/" + reviewId));
-        record("GET /api/admin/reviews/{id}/items", get("/api/admin/reviews/" + reviewId + "/items"));
-        record("POST /api/admin/reviews/{id}/close", post("/api/admin/reviews/" + reviewId + "/close"), null, true);
         record("GET /api/admin/applications/{id}/webhooks", get("/api/admin/applications/" + a1 + "/webhooks"));
         record("GET /api/admin/webhooks/{id}/deliveries", get("/api/admin/webhooks/" + hook.get("id").asLong() + "/deliveries"));
 
@@ -188,7 +142,7 @@ class R31_ApiContractIntegrationTest {
         JsonNode node = mapper.readTree(text);
         JsonNode kept = node;
         if (keep != null && node.isArray()) {
-            var rows = NODES.arrayNode();
+            ArrayNode rows = NODES.arrayNode();
             node.forEach(row -> { if (keep.test(row)) rows.add(row); });
             kept = rows;
         }
@@ -196,13 +150,13 @@ class R31_ApiContractIntegrationTest {
         return node;
     }
     private static Predicate<JsonNode> ids(long... ids) {
-        var wanted = new TreeSet<Long>();
+        TreeSet<Long> wanted = new TreeSet<Long>();
         for (long id : ids) wanted.add(id);
         return row -> wanted.contains(row.path("id").asLong());
     }
 
     // ---- shapes ----
-    static JsonNode shape(JsonNode node) {
+    public static JsonNode shape(JsonNode node) {
         if (node == null || node.isMissingNode()) return TextNode.valueOf("absent");
         if (node.isNull()) return TextNode.valueOf("null");
         if (node.isBoolean()) return TextNode.valueOf("boolean");
@@ -213,20 +167,20 @@ class R31_ApiContractIntegrationTest {
             return TextNode.valueOf(DATE.matcher(text).matches() ? "datetime:" + text.replaceAll("\\d", "d") : "string");
         }
         if (node.isArray()) {
-            var array = NODES.arrayNode();
+            ArrayNode array = NODES.arrayNode();
             JsonNode merged = null;
             for (JsonNode item : node) merged = merged == null ? shape(item) : merge(merged, shape(item));
             if (merged != null) array.add(merged);
             return array;
         }
-        var fields = new TreeMap<String, JsonNode>();
+        TreeMap<String, JsonNode> fields = new TreeMap<String, JsonNode>();
         node.fields().forEachRemaining(e -> {
             String key = NUMERIC_KEY.matcher(e.getKey()).matches() ? "<number>" : e.getKey();
             JsonNode value = key.equals("exportedAt") && e.getValue().isTextual()
                     ? instantShape(e.getValue()) : shape(e.getValue());
             fields.merge(key, value, R31_ApiContractIntegrationTest::merge);
         });
-        var object = NODES.objectNode();
+        ObjectNode object = NODES.objectNode();
         fields.forEach(object::set);
         return object;
     }
@@ -245,10 +199,10 @@ class R31_ApiContractIntegrationTest {
     static JsonNode merge(JsonNode a, JsonNode b) {
         if (a.equals(b)) return a;
         if (a.isObject() && b.isObject()) {
-            var names = new TreeSet<String>();
+            TreeSet<String> names = new TreeSet<String>();
             a.fieldNames().forEachRemaining(names::add);
             b.fieldNames().forEachRemaining(names::add);
-            var object = NODES.objectNode();
+            ObjectNode object = NODES.objectNode();
             for (String name : names) {
                 JsonNode left = a.has(name) ? a.get(name) : TextNode.valueOf("absent");
                 JsonNode right = b.has(name) ? b.get(name) : TextNode.valueOf("absent");
@@ -262,12 +216,12 @@ class R31_ApiContractIntegrationTest {
             return NODES.arrayNode().add(merge(a.get(0), b.get(0)));
         }
         if (a.isTextual() && b.isTextual()) {
-            var kinds = new TreeSet<String>(List.of(a.asText().split("\\|")));
+            TreeSet<String> kinds = new TreeSet<String>(List.of(a.asText().split("\\|")));
             kinds.addAll(List.of(b.asText().split("\\|")));
             return TextNode.valueOf(String.join("|", kinds));
         }
         // A container that is sometimes null or a scalar.
-        var choices = new ArrayList<JsonNode>();
+        ArrayList<JsonNode> choices = new ArrayList<JsonNode>();
         for (JsonNode side : new JsonNode[] {a, b}) {
             if (side.has("oneOf")) side.get("oneOf").forEach(choices::add); else choices.add(side);
         }
@@ -284,12 +238,18 @@ class R31_ApiContractIntegrationTest {
         shapes.forEach(actual::set);
         if (Boolean.getBoolean("contract.update") || !Files.exists(RECORDED)) {
             Files.createDirectories(RECORDED.getParent());
+            if (Files.exists(RECORDED)) {
+                JsonNode known = mapper.readTree(Files.readString(RECORDED)).get("identityContracts");
+                if (known != null) ((ObjectNode)actual).set("identityContracts",known);
+            }
             Files.writeString(RECORDED, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(actual) + System.lineSeparator());
             return;
         }
         JsonNode expected = mapper.readTree(Files.readString(RECORDED));
-        var problems = new ArrayList<String>();
-        var labels = new TreeSet<String>();
+        // 同一快照里的统一身份 HTTP 契约由 R39 在两套网络栈上校验。
+        ((ObjectNode) expected).remove("identityContracts");
+        ArrayList<String> problems = new ArrayList<String>();
+        TreeSet<String> labels = new TreeSet<String>();
         expected.fieldNames().forEachRemaining(labels::add);
         actual.fieldNames().forEachRemaining(labels::add);
         for (String label : labels) {
@@ -305,7 +265,7 @@ class R31_ApiContractIntegrationTest {
     private static void differences(String path, JsonNode want, JsonNode got, List<String> problems) {
         if (want.equals(got)) return;
         if (want.isObject() && got.isObject() && !want.has("oneOf") && !got.has("oneOf")) {
-            var names = new TreeSet<String>();
+            TreeSet<String> names = new TreeSet<String>();
             want.fieldNames().forEachRemaining(names::add);
             got.fieldNames().forEachRemaining(names::add);
             for (String name : names) {

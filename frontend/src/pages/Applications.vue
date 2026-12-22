@@ -13,7 +13,6 @@ import PageHead from '../components/PageHead.vue'
 import KeysDrawer from '../components/KeysDrawer.vue'
 import SecretModal from '../components/SecretModal.vue'
 import WebhooksDrawer from '../components/WebhooksDrawer.vue'
-import AuthorizationDrawer from '../components/AuthorizationDrawer.vue'
 import GuardedButton from '../components/GuardedButton.vue'
 import GuardedLink from '../components/GuardedLink.vue'
 
@@ -30,7 +29,6 @@ const columns: TableColumnsType<Application> = [
   { title: '编码', dataIndex: 'code', key: 'code', width: 140, ellipsis: true },
   { title: '负责人', dataIndex: 'owner', key: 'owner', width: 100, ellipsis: true },
   { title: '状态', key: 'enabled', width: 72 },
-  { title: '角色', dataIndex: 'roleCount', width: 60, align: 'right' },
   { title: '权限', dataIndex: 'permissionCount', width: 60, align: 'right' },
   { title: '有效密钥', dataIndex: 'activeKeyCount', key: 'keys', width: 84, align: 'right' },
   { title: '限流', key: 'rateLimit', width: 80, align: 'right' },
@@ -81,7 +79,6 @@ async function save() {
   await reload()
   if (createdId) {
     configurationId.value = createdId
-    configurationDepartment.value = undefined
     configureAfterSecret.value = true
     secret.value = key
     secretOpen.value = true
@@ -92,7 +89,7 @@ function toggle(row: Application) {
   const enabling = !row.enabled
   Modal.confirm({
     title: `${enabling ? '启用' : '停用'}软件“${row.name}”？`,
-    content: enabling ? '启用后该软件的有效 API Key 恢复可用。' : '停用后该软件的 API 调用全部被拒绝，所有用户在该软件中的权限上下文立即清除。',
+    content: enabling ? '启用后该软件的有效 API Key 恢复可用。' : '停用后该软件的 API 调用全部被拒绝，暂停该软件的登录和权限访问。',
     okText: enabling ? '启用' : '停用', okType: enabling ? 'primary' : 'danger', cancelText: '取消',
     async onOk() {
       try { await send('PATCH', `/admin/applications/${row.id}/status`, { enabled: enabling }); message.success(enabling ? '软件已启用' : '软件已停用'); await reload() }
@@ -122,23 +119,11 @@ async function saveLimit() {
   if (ok) { limitOpen.value = false; await reload() }
 }
 
-const configurationOpen = ref(false), configurationId = ref<number>(), configurationDepartment = ref<number>()
+const configurationId = ref<number>()
 function configure(row: Application) {
-  if (hub.mongoStorage) {
+  if (hub.me?.allDepartments && hub.can('authorization.view', row.id))
     router.push({ path: '/authorization', query: { tab: 'permissions', applicationId: String(row.id) } })
-    return
-  }
-  configurationId.value = row.id
-  configurationDepartment.value = undefined
-  configurationOpen.value = true
 }
-watch(() => [route.query.configure, route.query.departmentId, hub.applications.length], () => {
-  const row = hub.applications.find(a => a.id === Number(route.query.configure))
-  if (row) { configure(row); configurationDepartment.value = Number(route.query.departmentId) || undefined }
-}, { immediate: true })
-watch(configurationOpen, value => {
-  if (!value && route.query.configure) router.replace({ query: { ...route.query, configure: undefined, departmentId: undefined } })
-})
 function more(row: Application, key: string) {
   if (key === 'edit') edit(row)
   else if (key === 'toggle') toggle(row)
@@ -146,14 +131,14 @@ function more(row: Application, key: string) {
   else if (key === 'delete') askDelete(row)
 }
 function exportRows() {
-  downloadCsv('applications', ['ID', '软件名称', '编码', '负责人', '描述', '状态', '角色数', '权限数'],
-    rows.value.map(a => [a.id, a.name, a.code, a.owner, a.description, a.enabled ? '启用' : '停用', a.roleCount, a.permissionCount]))
+  downloadCsv('applications', ['ID', '软件名称', '编码', '负责人', '描述', '状态', '权限数'],
+    rows.value.map(a => [a.id, a.name, a.code, a.owner, a.description, a.enabled ? '启用' : '停用', a.permissionCount]))
 }
 </script>
 
 <template>
   <div class="page">
-    <PageHead title="软件接入" :description="hub.mongoStorage ? '配置应用权限树、受控 API 和软件密钥。' : '选中软件，在配置抽屉中维护部门的角色与权限；配好一处后可复制到多个部门。'">
+    <PageHead title="软件接入" description="为每个应用维护独立的权限树、API 目录与密钥。全局角色可以组合多个应用的权限。">
       <a-button @click="exportRows"><ExportOutlined />导出列表</a-button>
       <a-button :loading="loading" @click="reload"><ReloadOutlined />刷新</a-button>
       <GuardedButton fn="application.manage" type="primary" :allowed="hub.can('application.manage') && !!hub.me?.allApplications"
@@ -171,7 +156,7 @@ function exportRows() {
                :pagination="{ size: 'small', defaultPageSize: 20, showSizeChanger: true, showTotal: (t: number) => `共 ${t} 条` }">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'">
-            <div class="cell-main"><a @click="configure(record)">{{ record.name }}</a></div>
+            <div class="cell-main">{{ record.name }}</div>
             <div v-if="record.description" class="cell-sub">{{ record.description }}</div>
           </template>
           <template v-else-if="column.key === 'code'"><code>{{ record.code }}</code></template>
@@ -186,7 +171,7 @@ function exportRows() {
           <template v-else-if="column.key === 'createdAt'"><a-tooltip :title="fmt(record.createdAt)">{{ record.createdAt?.slice(0, 10) }}</a-tooltip></template>
           <template v-else-if="column.key === 'actions'">
             <a-space :size="4">
-              <a @click="configure(record)">{{ hub.mongoStorage ? '应用权限' : '部门与授权' }}</a>
+              <a v-if="hub.me?.allDepartments && hub.can('authorization.view', record.id)" @click="configure(record)">应用权限</a>
               <a-divider type="vertical" />
               <a @click="manageKeys(record)">API Key</a>
               <a-divider type="vertical" />
@@ -218,12 +203,12 @@ function exportRows() {
         </a-row>
         <a-form-item label="负责人" name="owner"><a-input v-model:value="form.owner" :maxlength="100" placeholder="团队或联系人" /></a-form-item>
         <a-form-item label="描述" name="description"><a-textarea v-model:value="form.description" :maxlength="500" :rows="3" show-count /></a-form-item>
-        <p v-if="!editing" class="hint">创建后保存 API Key，即可在配置抽屉中设置角色与权限，并复制给多个部门。</p>
+        <p v-if="!editing" class="hint">创建后保存 API Key，再设置应用权限与 API 映射。</p>
       </a-form>
     </a-modal>
 
     <a-modal v-model:open="deleteOpen" title="删除软件" ok-text="删除" :ok-button-props="{ danger: true, disabled: deleteInput !== deleteTarget?.code }" :confirm-loading="deleting" destroy-on-close @ok="confirmDelete">
-      <a-alert type="error" show-icon class="block-gap" message="删除无法恢复" description="会删除该软件的全部 API Key、管理员授权和权限上下文。仍有角色或权限的软件无法删除，请先清理或改为停用。" />
+      <a-alert type="error" show-icon class="block-gap" message="删除无法恢复" description="将删除软件密钥和管理范围。请先清理权限和 API，或改为停用。" />
       <p>请输入软件编码 <code>{{ deleteTarget?.code }}</code> 确认：</p>
       <a-input v-model:value="deleteInput" autocomplete="off" />
     </a-modal>
@@ -238,7 +223,6 @@ function exportRows() {
 
     <KeysDrawer v-model:open="keysOpen" :application="keysApp" @changed="reload" />
     <WebhooksDrawer v-model:open="hooksOpen" :application="hooksApp" />
-    <AuthorizationDrawer v-model:open="configurationOpen" :application-id="configurationId" :department-id="configurationDepartment" initial-tab="roles" />
     <SecretModal v-model:open="secretOpen" title="软件已接入：默认 API Key" :secret="secret" />
   </div>
 </template>

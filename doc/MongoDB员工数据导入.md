@@ -1,5 +1,12 @@
 # 员工数据导入与 MongoDB 日志说明
 
+## V41 现行口径
+
+当前员工、组织和授权写入 MySQL。MongoDB 只承担运行日志。当前测试使用 `scripts/generate-test-import.py` 生成虚构夹具，以 R02a 和 SourceOrganizationImportHttpIntegrationTest 在专用 MySQL 验证。下方旧 MongoDB 导入流程已退役，不得用于现网。 详见[架构](ARCHITECTURE.md)及[验证记录](验证记录.md)。
+
+## 以下为历史版本记录
+
+
 > 当前目标模型中，员工、组织、角色和授权数据导入 MySQL。MongoDB 只保存独立运行日志，不再承载员工或授权业务数据。本文后面的 MongoDB 员工导入记录属于历史误读方向，保留用于追溯，不作为当前部署步骤。
 
 导入从 `review/` 的原始员工和组织工作簿以及已复核的组织分组重新生成数据。总公司员工分配教师角色，其他员工分配学生角色。组织关系按分公司和部门匹配，学生课程管理部建在总公司下。

@@ -1,8 +1,11 @@
 package com.melonhub.rbac.controller;
 
-import static com.melonhub.rbac.security.AdminFunction.DOMAIN_ASSIGN;
-import static com.melonhub.rbac.security.AdminFunction.DOMAIN_CONFIGURE;
-import static com.melonhub.rbac.security.AdminFunction.DOMAIN_VIEW;
+import com.melonhub.rbac.service.port.constraint.*;
+import com.melonhub.rbac.service.port.constraint.ConstraintUseCase.*;
+
+import static com.melonhub.rbac.security.AdminFunction.AUTHORIZATION_ASSIGN;
+import static com.melonhub.rbac.security.AdminFunction.AUTHORIZATION_CONFIGURE;
+import static com.melonhub.rbac.security.AdminFunction.AUTHORIZATION_VIEW;
 import static com.melonhub.rbac.security.AdminFunction.GOVERNANCE_VIEW;
 import static com.melonhub.rbac.security.AdminFunction.REQUEST_APPROVE;
 import static com.melonhub.rbac.security.AdminFunction.REVIEW_MANAGE;
@@ -22,18 +25,18 @@ import com.melonhub.rbac.dto.AuthorizationContracts.GrantImportInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalDecisionInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalGovernanceView;
 import com.melonhub.rbac.dto.AuthorizationContracts.GlobalReviewInput;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import com.melonhub.rbac.dto.AuthorizationContracts.Permission;
 import com.melonhub.rbac.dto.AuthorizationContracts.PermissionInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.Role;
 import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.RequiresFunction;
-import com.melonhub.rbac.service.port.ApiCatalogUseCase;
-import com.melonhub.rbac.service.port.AuthorizationUseCase;
+import com.melonhub.rbac.service.port.authorization.ApiCatalogUseCase;
+import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -66,89 +69,91 @@ public class AuthorizationController {
         this.catalog = catalog;
     }
 
-    @RequiresFunction(DOMAIN_VIEW)
+    @RequiresFunction(AUTHORIZATION_VIEW)
     @GetMapping("/applications/{app}/permissions")
     List<Permission> permissions(@PathVariable @Positive long app, HttpServletRequest request) {
         requireApplicationScope(request, app);
         return authorization.permissions(app);
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @PostMapping("/applications/{app}/permissions")
     @ResponseStatus(HttpStatus.CREATED)
     Permission createPermission(@PathVariable @Positive long app, @Valid @RequestBody PermissionInput input, HttpServletRequest request) {
         return authorization.savePermission(app, null, input, requireApplicationConfiguration(request, app).actor());
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @PutMapping("/applications/{app}/permissions/{id}")
     Permission updatePermission(@PathVariable @Positive long app, @PathVariable @Positive long id,
                                 @Valid @RequestBody PermissionInput input, HttpServletRequest request) {
         return authorization.savePermission(app, id, input, requireApplicationConfiguration(request, app).actor());
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @DeleteMapping("/applications/{app}/permissions/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void deletePermission(@PathVariable @Positive long app, @PathVariable @Positive long id, HttpServletRequest request) {
         authorization.deletePermission(app, id, requireApplicationConfiguration(request, app).actor());
     }
 
-    @RequiresFunction(DOMAIN_VIEW)
+    @RequiresFunction(AUTHORIZATION_VIEW)
     @GetMapping("/roles")
     List<Role> roles(HttpServletRequest request) {
         requireGlobalScope(request);
         return authorization.roles();
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @PostMapping("/roles")
     @ResponseStatus(HttpStatus.CREATED)
     Role createRole(@Valid @RequestBody RoleInput input, HttpServletRequest request) {
-        var admin = requireGlobalScope(request);
+        AdminPrincipal admin = requireGlobalScope(request);
         return authorization.saveRole(null, input, admin.actor(), admin);
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @PutMapping("/roles/{id}")
     Role updateRole(@PathVariable @Positive long id, @Valid @RequestBody RoleInput input, HttpServletRequest request) {
-        var admin = requireGlobalScope(request);
+        AdminPrincipal admin = requireGlobalScope(request);
         return authorization.saveRole(id, input, admin.actor(), admin);
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @DeleteMapping("/roles/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void deleteRole(@PathVariable @Positive long id, HttpServletRequest request) {
         authorization.deleteRole(id, requireGlobalScope(request));
     }
 
-    @RequiresFunction(DOMAIN_VIEW)
+    @RequiresFunction(AUTHORIZATION_VIEW)
     @GetMapping("/users/{user}/roles")
     List<Grant> grants(@PathVariable @Positive long user, HttpServletRequest request) {
         requireGlobalScope(request);
         return authorization.grants(user);
     }
 
-    @RequiresFunction(DOMAIN_ASSIGN)
+    @RequiresFunction(AUTHORIZATION_ASSIGN)
     @PutMapping("/users/{user}/roles/{role}")
     Grant grant(@PathVariable @Positive long user, @PathVariable @Positive long role,
                 @Valid @RequestBody GrantInput input, HttpServletRequest request) {
-        var admin = requireGlobalScope(request);
+        AdminPrincipal admin = requireGlobalScope(request);
         return authorization.grant(user, role, input, admin.actor(), admin);
     }
 
-    @RequiresFunction(DOMAIN_ASSIGN)
+    @RequiresFunction(AUTHORIZATION_ASSIGN)
     @DeleteMapping("/users/{user}/roles/{role}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void revoke(@PathVariable @Positive long user, @PathVariable @Positive long role, HttpServletRequest request) {
         authorization.revoke(user, role, requireGlobalScope(request));
     }
 
-    @RequiresFunction(DOMAIN_ASSIGN)
+    @RequiresFunction(AUTHORIZATION_ASSIGN)
     @PostMapping("/role-grants/import")
     Map<String, Object> importGrants(@Valid @RequestBody GrantImportInput input, HttpServletRequest request) {
-        return authorization.importGrants(input, requireGlobalScope(request));
+        AdminPrincipal admin = requireGlobalScope(request);
+        if (!admin.canUse(AdminFunction.AUTHORIZATION_IMPORT)) throw ApiException.forbidden("缺少批量导入全局角色分配权限");
+        return authorization.importGrants(input, admin);
     }
 
     @RequiresFunction(GOVERNANCE_VIEW)
@@ -186,7 +191,7 @@ public class AuthorizationController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void setConsoleOperatorScope(@PathVariable @Positive long user, @Valid @RequestBody ConsoleScopeInput input,
                                  HttpServletRequest request) {
-        var admin = requireGlobalScope(request);
+        AdminPrincipal admin = requireGlobalScope(request);
         authorization.saveConsoleScope(user, input, admin.actor());
     }
 
@@ -203,66 +208,66 @@ public class AuthorizationController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void saveAuditScope(@PathVariable @Positive long user, @PathVariable @Positive long app,
                         @Valid @RequestBody AuditScopeInput input, HttpServletRequest request) {
-        var admin = requireApplicationScope(request, app);
+        AdminPrincipal admin = requireApplicationScope(request, app);
         authorization.saveAuditDepartments(user, app, input.departmentIds(), admin.actor());
     }
 
-    @RequiresFunction(DOMAIN_VIEW)
+    @RequiresFunction(AUTHORIZATION_VIEW)
     @GetMapping("/users/{user}/applications/{app}/permissions")
     EffectivePermissions effective(@PathVariable @Positive long user, @PathVariable @Positive long app, HttpServletRequest request) {
         requireApplicationScope(request, app);
         return authorization.effectivePermissions(user, app);
     }
 
-    @RequiresFunction(DOMAIN_VIEW)
+    @RequiresFunction(AUTHORIZATION_VIEW)
     @GetMapping("/applications/{app}/api-catalog")
     List<Operation> operations(@PathVariable @Positive long app, HttpServletRequest request) {
         requireApplicationScope(request, app);
         return catalog.operations(app);
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @PostMapping("/applications/{app}/api-catalog")
     @ResponseStatus(HttpStatus.CREATED)
     Operation createOperation(@PathVariable @Positive long app, @Valid @RequestBody OperationInput input, HttpServletRequest request) {
         return catalog.save(app, null, input, requireApplicationScope(request, app).actor());
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @PutMapping("/applications/{app}/api-catalog/{id}")
     Operation updateOperation(@PathVariable @Positive long app, @PathVariable @Positive long id,
                               @Valid @RequestBody OperationInput input, HttpServletRequest request) {
         return catalog.save(app, id, input, requireApplicationScope(request, app).actor());
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @PutMapping("/applications/{app}/api-catalog/{id}/permissions")
     Operation updateMapping(@PathVariable @Positive long app, @PathVariable @Positive long id,
                             @Valid @RequestBody PermissionMapping input, HttpServletRequest request) {
         return catalog.mapping(app, id, input.permissionIds(), requireApplicationScope(request, app).actor());
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @DeleteMapping("/applications/{app}/api-catalog/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void deleteOperation(@PathVariable @Positive long app, @PathVariable @Positive long id, HttpServletRequest request) {
         catalog.delete(app, id, requireApplicationScope(request, app).actor());
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @PostMapping("/applications/{app}/api-catalog/preview")
     List<ImportRow> preview(@PathVariable @Positive long app, @Valid @RequestBody ImportInput input, HttpServletRequest request) {
         requireApplicationScope(request, app);
         return catalog.preview(app, input);
     }
 
-    @RequiresFunction(DOMAIN_CONFIGURE)
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
     @PostMapping("/applications/{app}/api-catalog/import")
     List<ImportRow> apply(@PathVariable @Positive long app, @Valid @RequestBody ImportInput input, HttpServletRequest request) {
         return catalog.apply(app, input, requireApplicationScope(request, app).actor());
     }
 
-    @RequiresFunction(DOMAIN_VIEW)
+    @RequiresFunction(AUTHORIZATION_VIEW)
     @GetMapping("/users/{user}/applications/{app}/api-decision")
     Decision decision(@PathVariable @Positive long user, @PathVariable @Positive long app,
                       @RequestParam @NotBlank @Size(max = 100) String operation, HttpServletRequest request) {
@@ -276,7 +281,7 @@ public class AuthorizationController {
     }
 
     private AdminPrincipal requireApplicationConfiguration(HttpServletRequest request, long app) {
-        var admin = requireApplicationScope(request, app);
+        AdminPrincipal admin = requireApplicationScope(request, app);
         // 节点移动会隐式更新多个已有角色的有效权限，因此平台树需要完整控制台管理权限。
         if (authorization.isConsoleApplication(app) && !Arrays.stream(AdminFunction.values()).allMatch(admin::has)) {
             throw ApiException.forbidden("需要完整的平台管理权限才能修改控制台权限树");
@@ -288,5 +293,67 @@ public class AuthorizationController {
         AdminPrincipal admin = AdminAccess.allDepartments(request);
         if (!admin.allApplications()) throw ApiException.forbidden("全局角色需要管理全部应用");
         return admin;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired private ConstraintUseCase constraints;
+
+    public record RuleInput(@jakarta.validation.constraints.NotNull ConstraintScope scope,
+                            @jakarta.validation.constraints.NotNull ConstraintType type,
+                            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max=20) Map<String, Object> params,
+                            @jakarta.validation.constraints.NotNull Boolean enabled) {
+        ConstraintCommand command() { return new ConstraintCommand(scope, type, params, enabled); }
+    }
+    public record SwitchInput(@jakarta.validation.constraints.NotNull Boolean enabled) {}
+
+    @RequiresFunction(AUTHORIZATION_VIEW)
+    @GetMapping("/constraints")
+    List<ConstraintDefinition> constraints(HttpServletRequest request) {
+        requireGlobalScope(request);
+        return constraints.list();
+    }
+
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
+    @PostMapping("/constraints")
+    @ResponseStatus(HttpStatus.CREATED)
+    ConstraintDefinition createConstraint(@Valid @RequestBody RuleInput input, HttpServletRequest request) {
+        return constraints.save(null, input.command(), requireGlobalScope(request).actor());
+    }
+
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
+    @PutMapping("/constraints/{id}")
+    ConstraintDefinition updateConstraint(@PathVariable @Positive long id, @Valid @RequestBody RuleInput input,
+                                          HttpServletRequest request) {
+        return constraints.save(id, input.command(), requireGlobalScope(request).actor());
+    }
+
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
+    @PutMapping("/constraints/{id}/enabled")
+    ConstraintDefinition enableConstraint(@PathVariable @Positive long id, @Valid @RequestBody SwitchInput input,
+                                          HttpServletRequest request) {
+        return constraints.enable(id, input.enabled(), requireGlobalScope(request).actor());
+    }
+
+    @RequiresFunction(AUTHORIZATION_CONFIGURE)
+    @DeleteMapping("/constraints/{id}")
+    void deleteConstraint(@PathVariable @Positive long id, HttpServletRequest request) {
+        constraints.delete(id, requireGlobalScope(request).actor());
+    }
+
+    @RequiresFunction(AUTHORIZATION_VIEW)
+    @GetMapping("/constraints/status")
+    ConstraintResult constraintStatus(@RequestParam(required=false) @Positive Long userId,
+                                      @RequestParam(required=false) @Positive Long roleId,
+                                      @RequestParam(required=false) @Positive Long applicationId, HttpServletRequest request) {
+        requireGlobalScope(request);
+        return constraints.status(userId, roleId, applicationId);
+    }
+
+    public record GrantSet(@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max=500)
+                           java.util.Set<@jakarta.validation.constraints.NotNull @Positive Long> roleIds) {}
+
+    @RequiresFunction(AUTHORIZATION_ASSIGN)
+    @PutMapping("/users/{user}/roles")
+    List<Grant> replaceGrants(@PathVariable @Positive long user, @Valid @RequestBody GrantSet input, HttpServletRequest request) {
+        return authorization.replaceGrants(user, input.roleIds(), requireGlobalScope(request));
     }
 }

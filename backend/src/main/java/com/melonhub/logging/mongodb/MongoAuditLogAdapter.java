@@ -44,6 +44,7 @@ public final class MongoAuditLogAdapter implements AuditLogPort {
                 .append("durationMs", entry.durationMs())
                 .append("exceptionType", entry.exceptionType())
                 .append("requestId", entry.requestId())
+                .append("route", "route".equals(entry.targetType()) ? entry.targetId() : null)
                 .append("actorId", entry.actorId())
                 .append("action", safeResult(entry.action()))
                 .append("targetType", safeResult(entry.targetType()))
@@ -56,6 +57,7 @@ public final class MongoAuditLogAdapter implements AuditLogPort {
     public List<AuditLogEntry> query(AuditLogQuery query) {
         Instant from = query.from() == null ? Instant.now().minusSeconds(31L * 24 * 3600) : query.from();
         Instant to = query.to() == null ? Instant.now() : query.to();
+        int limit = Math.multiplyExact(query.page(), query.size());
         List<AuditLogEntry> result = new ArrayList<>();
         YearMonth month = YearMonth.from(from.atZone(ZONE));
         YearMonth finalMonth = YearMonth.from(to.atZone(ZONE));
@@ -70,7 +72,7 @@ public final class MongoAuditLogAdapter implements AuditLogPort {
                 if (query.requestId() != null && !query.requestId().isBlank()) criteria = criteria.and("requestId").is(query.requestId());
                 if (query.actorId() != null) criteria = criteria.and("actorId").is(query.actorId());
                 Query mongoQuery = new Query(criteria).with(Sort.by(Sort.Direction.DESC, "timestamp"))
-                        .limit(1000);
+                        .limit(limit);
                 for (Document document : mongo.find(mongoQuery, Document.class, collection)) result.add(toEntry(document));
             }
             month = month.plusMonths(1);

@@ -7,8 +7,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.Credentials;
-import com.melonhub.rbac.service.port.AuthUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.console.AuthUseCase;
+import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -106,11 +106,11 @@ class R18_AdminRoleIntegrationTest {
 
     @DisplayName("R18 管理员不可在角色中授予自己不拥有的功能")
     @Test void operatorsCannotGrantFunctionsTheyDoNotHold() throws Exception {
-        String managerRole = role("ROLE_EDITOR", List.of("role.manage", "domain.view"));
+        String managerRole = role("ROLE_EDITOR", List.of("role.manage", "authorization.view"));
         String manager = login(account("editor", managerRole, null));
         as(manager, post("/api/admin/admin-roles"), new Requests.AdminRoleCreate("WIDER_" + suffix, "wider", "", List.of("audit.view")))
                 .andExpect(status().isForbidden());
-        as(manager, post("/api/admin/admin-roles"), new Requests.AdminRoleCreate("NARROW_" + suffix, "narrow", "", List.of("domain.view")))
+        as(manager, post("/api/admin/admin-roles"), new Requests.AdminRoleCreate("NARROW_" + suffix, "narrow", "", List.of("authorization.view")))
                 .andExpect(status().isOk());
         as(root, post("/api/admin/admin-roles"), new Requests.AdminRoleCreate("BAD_" + suffix, "bad", "", List.of("no.such.function")))
                 .andExpect(status().isBadRequest());
@@ -125,8 +125,8 @@ class R18_AdminRoleIntegrationTest {
         long a2 = ((Number) r.application(new Requests.Application("ScopeTwo", "sa2-" + suffix, ""), "test").get("id")).longValue();
         String limited = login(account("limited", "ADMIN", List.of(a1)));
         as(limited, get("/api/auth/me"), null).andExpect(jsonPath("$.allApplications").value(false)).andExpect(jsonPath("$.applicationIds[0]").value(a1));
-        as(limited, get("/api/admin/roles").param("departmentId", "" + dept).param("applicationId", "" + a1), null).andExpect(status().isOk());
-        as(limited, get("/api/admin/roles").param("departmentId", "" + dept).param("applicationId", "" + a2), null).andExpect(status().isForbidden());
+        as(limited, get("/api/admin/authorization/applications/" + a1 + "/permissions"), null).andExpect(status().isOk());
+        as(limited, get("/api/admin/authorization/applications/" + a2 + "/permissions"), null).andExpect(status().isForbidden());
         as(limited, get("/api/admin/applications"), null).andExpect(jsonPath("$.length()").value(1));
         // A platform function stays platform-wide: the limit only applies to per-application operations.
         as(limited, post("/api/admin/departments"), Map.of("name", "d", "code", "d-" + suffix)).andExpect(status().isOk());

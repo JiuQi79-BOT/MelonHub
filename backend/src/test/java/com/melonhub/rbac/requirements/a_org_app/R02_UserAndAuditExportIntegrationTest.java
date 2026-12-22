@@ -1,5 +1,7 @@
 package com.melonhub.rbac.requirements.a_org_app;
 
+import java.util.ArrayList;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -18,9 +20,9 @@ class R02_UserAndAuditExportIntegrationTest extends SecurityIntegrationSupport {
     @Test void exportsIncludeAllFilteredUsersAndOnlyVisibleAuditRows() throws Exception {
         String manager = account(AdminPrincipal.APP_ADMIN, List.of(a1));
         String bearer = "Bearer " + auth.login(new Requests.Login(manager, PASSWORD)).get("token");
-        var rows = new java.util.ArrayList<Object[]>();
+        ArrayList<Object[]> rows = new java.util.ArrayList<Object[]>();
         for (int i = 0; i < 205; i++) rows.add(new Object[]{"Export", "export-" + suffix + "-" + i, ""});
-        db.batchUpdate("INSERT INTO users(name,external_id,email) VALUES (?,?,?)", rows);
+        rows.forEach(row -> r.user(new Requests.User((String) row[0], (String) row[1], "", List.of()), null, "test"));
         mvc.perform(get("/api/admin/users/export").header("Authorization", bearer).param("keyword", "export-" + suffix))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(205)).andExpect(jsonPath("$.items.length()").value(205));
         r.audit("export-" + suffix, "EXPORT_TEST", "visible", d1, a1, "");

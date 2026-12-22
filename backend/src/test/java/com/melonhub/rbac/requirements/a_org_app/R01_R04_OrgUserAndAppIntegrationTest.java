@@ -5,94 +5,24 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.requirements.support.RbacIntegrationSupport;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.MediaType;
 
 /** 对应需求：R1、R2、R3、R4（见 doc/requirements.md）。 */
 class R01_R04_OrgUserAndAppIntegrationTest extends RbacIntegrationSupport {
 
-    @DisplayName("R2 停用用户旧上下文失效且重新启用不恢复")
-    @Test void disabledUserCannotReuseOldContextAfterReactivation() {
-        String token = issue(a1, d1);
-        r.userStatus(u1, false, "test");
-        assertThatThrownBy(() -> c.effective(a1, token)).isInstanceOf(ApiException.class);
-        r.userStatus(u1, true, "test");
-        assertThatThrownBy(() -> c.effective(a1, token)).isInstanceOf(ApiException.class);
-    }
-
-    @DisplayName("R2 修改姓名邮箱保留上下文但修改外部标识立即失效上下文")
-    @Test void editingDisplayFieldsKeepsContextsButChangingExternalIdEndsThem() {
-        String token = issue(a1, d1);
-        r.user(new Requests.User("Renamed", external, "renamed@example.com", List.of(d1, d2)), u1, "test");
-        assertThat(c.effective(a1, token).get("permissions")).isEqualTo(List.of("item:read", "item:write"));
-        r.user(new Requests.User("Renamed", external + "-moved", "", List.of(d1, d2)), u1, "test");
-        assertThatThrownBy(() -> c.effective(a1, token)).isInstanceOf(ApiException.class);
-    }
-
-    @DisplayName("R2 移出部门成员关系清除该部门授权与上下文")
-    @Test void removingMembershipEndsContextsInThatDepartment() {
-        String token = issue(a1, d1);
-        r.user(new Requests.User("User", external, "", List.of(d2)), u1, "test");
-        assertThatThrownBy(() -> c.effective(a1, token)).isInstanceOf(ApiException.class);
-        assertThat(r.assignments(u1, d1, a1).get("roleIds")).isEqualTo(List.of());
-    }
-
-    @DisplayName("R1/R3 删除有依赖的部门或软件返回 409 并列出剩余数量")
-    @Test void deletingDepartmentOrApplicationInUseNamesWhatRemains() {
-        assertThatThrownBy(() -> r.deleteDepartment(d2, "test")).isInstanceOf(ApiException.class)
-                .hasMessageContaining("1 名成员").hasMessageContaining("1 个角色").hasMessageContaining("1 个权限");
-        assertThatThrownBy(() -> r.deleteApplication(a2, "test")).isInstanceOf(ApiException.class)
-                .hasMessageContaining("1 个角色").hasMessageContaining("1 个权限");
-        issue(a1, d2);
-        r.user(new Requests.User("User", external, "", List.of(d1)), u1, "test");
-        r.deleteRole(rOther, d2, a1, "test");
-        r.deletePermission(pOther, d2, a1, "test");
-        r.deleteDepartment(d2, "test");
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM departments WHERE id=?", Long.class, d2)).isZero();
-        assertThat(db.queryForObject("SELECT target FROM audit_events WHERE action='DEPARTMENT_DELETED' ORDER BY id DESC LIMIT 1", String.class)).isEqualTo("Second");
-        r.deleteRole(rOtherApp, d1, a2, "test");
-        r.deletePermission(pOtherApp, d1, a2, "test");
-        r.deleteApplication(a2, "test");
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM applications WHERE id=?", Long.class, a2)).isZero();
-        assertThat(db.queryForObject("SELECT target FROM audit_events WHERE action='APPLICATION_DELETED' ORDER BY id DESC LIMIT 1", String.class)).isEqualTo("Two");
-    }
-
-    @DisplayName("R2 强制下线撤销用户全部上下文")
-    @Test void forcedSignOutEndsEveryContextOfTheUser() {
-        String one = issue(a1, d1), two = issue(a2, d1);
-        assertThat(r.revokeUserContexts(u1, "test", null)).isEqualTo(2);
-        assertThatThrownBy(() -> c.effective(a1, one)).isInstanceOf(ApiException.class);
-        assertThatThrownBy(() -> c.effective(a2, two)).isInstanceOf(ApiException.class);
-        assertThat(c.effective(a1, issue(a1, d1)).get("permissions")).isEqualTo(List.of("item:read", "item:write"));
-    }
-
     @DisplayName("R2 用户列表支持分页、关键词及筛选检索")
     @Test void usersArePagedAndSearchable() {
-        var page = r.users(external, null, null, null, 1, 1);
+        Map<String, Object> page = r.users(external, null, null, null, 1, 1);
         assertThat(page.get("total")).isEqualTo(2L);
         assertThat((List<?>) page.get("items")).hasSize(1);
         assertThat(((Map<?, ?>) ((List<?>) page.get("items")).get(0)).get("departmentIds")).isEqualTo(List.of(d1, d2));
         assertThat(r.users(external, d2, null, null, 1, 20).get("total")).isEqualTo(1L);
         assertThat(r.users("%", null, null, null, 1, 20).get("total")).isEqualTo(0L);
-        var assignments = r.domainAssignments(d1, a1, external, 1, 20);
-        assertThat(assignments.get("total")).isEqualTo(2L);
-    }
-
-    @DisplayName("R4 API Key 绑定所属软件不可操作异软件角色")
-    @Test void apiKeyIsBoundToApplicationAndCannotAssignForeignRoles() throws Exception {
-        mvc.perform(get("/api/v1/departments/" + d1 + "/roles").param("applicationId", String.valueOf(a2)).header("X-API-Key", key1))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
-        mvc.perform(put("/api/v1/departments/" + d1 + "/users/" + u1 + "/roles").header("X-API-Key", key1)
-                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(Map.of("ids", List.of(rOtherApp)))))
-                .andExpect(status().isForbidden());
-        String token = issue(a1, d1);
-        mvc.perform(get("/api/v1/contexts/effective").header("X-API-Key", key2).header("X-Context-Token", token))
-                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("CONTEXT_INVALID"));
     }
 
     @DisplayName("R4 控制台凭证与业务 API Key 严格隔离不可混用")
@@ -112,7 +42,7 @@ class R01_R04_OrgUserAndAppIntegrationTest extends RbacIntegrationSupport {
 
     @DisplayName("R4 单软件支持多密钥独立有效期与吊销")
     @Test void applicationsCanHoldSeveralKeysWithExpiryAndRevocation() throws Exception {
-        var second = r.createKey(a1, new Requests.ApiKey("second", 30), "test");
+        Map<String, Object> second = r.createKey(a1, new Requests.ApiKey("second", 30), "test");
         String key = (String) second.get("apiKey");
         mvc.perform(get("/api/v1/departments").header("X-API-Key", key)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/departments").header("X-API-Key", key1)).andExpect(status().isOk());
@@ -126,12 +56,119 @@ class R01_R04_OrgUserAndAppIntegrationTest extends RbacIntegrationSupport {
         mvc.perform(get("/api/v1/departments").header("X-API-Key", key)).andExpect(status().isUnauthorized());
     }
 
-    @DisplayName("R3 停用软件后其密钥与上下文全部失效")
-    @Test void disabledApplicationLosesKeysAndContexts() throws Exception {
-        String token = issue(a1, d1);
-        r.applicationStatus(a1, false, "test");
-        mvc.perform(get("/api/v1/departments").header("X-API-Key", key1)).andExpect(status().isUnauthorized());
-        assertThatThrownBy(() -> c.effective(a1, token)).isInstanceOf(ApiException.class);
-        assertThatThrownBy(() -> c.issue(a1, new Requests.Context(external, d1, null), "test")).isInstanceOf(ApiException.class);
+
+    @Test void scopedMembershipChangesCannotEditAnOutsideDepartmentOrSharedProfile() {
+        List<Long> scope = List.of(d1);
+        assertThatThrownBy(() -> r.user(new Requests.User("User", external, "", List.of(d1)), u1, "test", scope))
+                .isInstanceOf(ApiException.class).hasMessageContaining("范围");
+        assertThatThrownBy(() -> r.user(new Requests.User("User", external, "changed@example.com", List.of(d1, d2)), u1, "test", scope))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.user(new Requests.User("Other", external, "", List.of(d1, d2)), u1, "test", scope))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.user(new Requests.User("User", "modified", "", List.of(d1, d2)), u1, "test", scope))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.deleteUser(u1, "test", scope)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.user(new Requests.User("User", external, "", List.of(d1)), u2, "test", List.of(d2)))
+                .isInstanceOf(ApiException.class);
+        assertThat(r.user(new Requests.User("User", external, "", List.of(d2)), u1, "test", scope)).isEqualTo(u1);
+        assertThat(r.users(external, d1, true, scope, 1, 10).get("total")).isEqualTo(1L);
+        assertThat(r.users(external, d2, true, List.of(d2), 1, 10).get("total")).isEqualTo(1L);
+    }
+
+    @Test void scopedCreationRequiresOwnedDepartmentsAndAccountActionsRequireFullOwnership() {
+        List<Long> scope = List.of(d1);
+        for (List<Long> departments : List.of(List.<Long>of(), List.of(d2), List.of(d1, d2))) {
+            assertThatThrownBy(() -> r.user(new Requests.User("New", external + "-new", "", departments), null, "test", scope))
+                    .isInstanceOf(ApiException.class);
+        }
+        long id = r.user(new Requests.User("New", external + "-new", "", List.of(d1)), null, "test", scope);
+        assertThat(r.revokeUserSessions(id, "test", scope)).isZero();
+        r.userStatus(id, false, "test", scope);
+        assertThat(r.users(external + "-new", null, false, scope, 1, 10).get("total")).isEqualTo(1L);
+        r.userStatus(id, true, "test", scope);
+        r.user(new Requests.User("Renamed", external + "-new", "", List.of()), id, "test", scope);
+        assertThatThrownBy(() -> r.lockOwnedUser(id, scope)).isInstanceOf(ApiException.class);
+        r.deleteUser(id, "test", null);
+        assertThat(r.users(external + "-new", null, null, null, 1, 10).get("total")).isEqualTo(0L);
+    }
+
+    @Test void applicationLifecycleKeepsItsOwnKeysAndIndependentLimits() throws Exception {
+        r.updateApplication(a2, new Requests.Application("New App", "updated-" + a2, "changed", "Owner"), "test");
+        for (Integer limit : java.util.Arrays.asList(1, 0, null)) {
+            r.applicationRateLimit(a2, limit, "test");
+            assertThat(r.applications(List.of(a2))).singleElement().satisfies(row -> {
+                assertThat(row).containsEntry("name", "New App").containsEntry("code", "updated-" + a2);
+                assertThat(row.get("rateLimit")).isEqualTo(limit);
+            });
+        }
+        r.applicationStatus(a2, false, "test");
+        mvc.perform(get("/api/v1/departments").header("X-API-Key", key2)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/departments").header("X-API-Key", key1)).andExpect(status().isOk());
+        r.applicationStatus(a2, true, "test");
+        mvc.perform(get("/api/v1/departments").header("X-API-Key", key2)).andExpect(status().isOk());
+        r.deleteApplication(a2, "test");
+        assertThat(r.applications(List.of(a2))).isEmpty();
+    }
+
+    @Test void directoryEditsAndRenamesHaveNoRoleOrApplicationDimension() {
+        long id = r.department(new Requests.Department("Temporary", "new-" + u1), null, "test");
+        r.department(new Requests.Department("Updated", "edited-" + u1), id, "test");
+        assertThat(r.departments(List.of(id))).singleElement().satisfies(row ->
+                assertThat(row).containsEntry("name", "Updated").doesNotContainKeys("roleCount", "applicationId"));
+        r.user(new Requests.User("Renamed", external + "-updated", "new@example.com", List.of(id)), u1, "test");
+        assertThat(r.departmentUsers(id)).singleElement().satisfies(row ->
+                assertThat(row).containsEntry("externalId", external + "-updated").doesNotContainKeys("roleIds", "activeDepartmentId"));
+        assertThatThrownBy(() -> r.deleteDepartment(id, "test")).isInstanceOf(ApiException.class);
+        r.deleteUser(u1, "test", List.of(id));
+        r.deleteDepartment(id, "test");
+        assertThat(r.departments(List.of(id))).isEmpty();
+    }
+
+    @Test void missingTargetsRejectMutationsBeforeSideEffects() {
+        long absent = Long.MAX_VALUE;
+        var missingUser = new Requests.User("Missing", external + "-absent", "", List.of(absent));
+        assertThatThrownBy(() -> r.user(missingUser, null, "test")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.department(new Requests.Department("Missing", "missing"), absent, "test")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.deleteDepartment(absent, "test")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.deleteUser(absent, "test", null)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.applicationRateLimit(absent, 100, "test")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.updateApplication(absent, new Requests.Application("Missing", "missing", ""), "test")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.applicationStatus(absent, false, "test")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.deleteApplication(absent, "test")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.createKey(absent, new Requests.ApiKey("x", 1), "test")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.keys(absent)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.revokeKey(absent, 1, "test")).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> r.rotateKey(absent, "test")).isInstanceOf(ApiException.class);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    com.melonhub.rbac.service.port.governance.OrganizationImportUseCase organization;
+
+    @Test void hierarchyReimportDoesNotCreateOrInheritGrants() {
+        var root = new Requests.DepartmentImportRow("根部门", "root-" + u1, "组长", null);
+        var child = new Requests.DepartmentImportRow("子部门", "child-" + u1, null, root.code());
+        var rows = new Requests.DepartmentImport(List.of(root, child));
+        var before = db.queryForObject("SELECT COUNT(*) FROM global_role_grants", Long.class);
+        assertThat(organization.importHierarchy(rows, "test")).containsEntry("created", 2);
+        assertThat(organization.importHierarchy(rows, "test")).containsEntry("created", 0);
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM global_role_grants", Long.class)).isEqualTo(before);
+        assertThatThrownBy(() -> organization.importHierarchy(new Requests.DepartmentImport(List.of(
+                new Requests.DepartmentImportRow("修改后的名称", child.code(), null, root.code()))), "test"))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test void conflictingAndCyclicDepartmentsCannotBeImported() {
+        var one = new Requests.DepartmentImportRow("一级", "a", "组长", null);
+        var two = new Requests.DepartmentImportRow("二级", "b", null, "a");
+        for (List<Requests.DepartmentImportRow> invalid : List.of(
+                List.of(one, one),
+                List.of(one, new Requests.DepartmentImportRow("一级", "b", null, null)),
+                List.of(new Requests.DepartmentImportRow("一级", "a", null, "a")),
+                List.of(two, new Requests.DepartmentImportRow("一级", "a", "组长", "b")),
+                List.of(new Requests.DepartmentImportRow("一级", "absent-node", null, "missing-parent")),
+                List.of(two, one))) {
+            assertThatThrownBy(() -> organization.importHierarchy(new Requests.DepartmentImport(invalid), "test"))
+                    .isInstanceOf(ApiException.class);
+        }
     }
 }

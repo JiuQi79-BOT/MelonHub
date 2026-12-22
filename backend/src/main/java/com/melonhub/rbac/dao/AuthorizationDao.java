@@ -1,5 +1,7 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.dao.Jpql.Where;
+
 import com.melonhub.rbac.entity.ApplicationPermission;
 import com.melonhub.rbac.entity.ApplicationApi;
 import com.melonhub.rbac.entity.ApplicationAuditDepartment;
@@ -9,7 +11,7 @@ import com.melonhub.rbac.entity.GlobalRole;
 import com.melonhub.rbac.entity.GlobalRoleGrant;
 import com.melonhub.rbac.entity.GlobalRoleGovernance;
 import com.melonhub.rbac.entity.RbacConstraint;
-import com.melonhub.rbac.dto.AuthorizationContracts.GovernanceStatus;
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
 import com.melonhub.rbac.service.port.constraint.ConstraintScope;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -25,6 +27,8 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class AuthorizationDao implements AuthorizationStore {
+    @org.springframework.beans.factory.annotation.Autowired private com.melonhub.rbac.security.integrity.SignedRows signatures;
+    @org.springframework.beans.factory.annotation.Autowired private RolePermissionIntegrity links;
     private final EntityManager em;
 
     public AuthorizationDao(EntityManager em) {
@@ -53,12 +57,12 @@ public class AuthorizationDao implements AuthorizationStore {
 
     /** 调用方持有用户行锁，按差异应用范围变更。 */
     public void saveAuditDepartments(long userId, long applicationId, Set<Long> departments) {
-        var remaining = new HashSet<>(departments);
-        var current = em.createQuery("""
+        HashSet<Long> remaining = new HashSet<>(departments);
+        List<ApplicationAuditDepartment> current = em.createQuery("""
                 select a from ApplicationAuditDepartment a
                 where a.userId = :user and a.applicationId = :app""", ApplicationAuditDepartment.class)
                 .setParameter("user", userId).setParameter("app", applicationId).getResultList();
-        for (var scope : current) {
+        for (ApplicationAuditDepartment scope : current) {
             if (!remaining.remove(scope.departmentId())) em.remove(scope);
         }
         for (long departmentId : remaining.stream().sorted().toList()) {
@@ -87,7 +91,9 @@ public class AuthorizationDao implements AuthorizationStore {
     }
 
     public List<GlobalRole> roles() {
-        return em.createQuery("select r from GlobalRole r order by r.code", GlobalRole.class).getResultList();
+        List<GlobalRole> roles = em.createQuery("select r from GlobalRole r order by r.code", GlobalRole.class).getResultList();
+        links.verify(roles);
+        return roles;
     }
 
     /** 读取当前启用的某一关系范围约束。 */
@@ -98,7 +104,9 @@ public class AuthorizationDao implements AuthorizationStore {
     }
 
     public Optional<GlobalRole> role(long roleId) {
-        return Optional.ofNullable(em.find(GlobalRole.class, roleId));
+        Optional<GlobalRole> result = Optional.ofNullable(em.find(GlobalRole.class, roleId));
+        result.ifPresent(role -> links.verify(List.of(role)));
+        return result;
     }
 
     public List<GlobalRoleGrant> grants(long userId) {
@@ -113,24 +121,26 @@ public class AuthorizationDao implements AuthorizationStore {
 
     public Map<Long, Set<Long>> activeRoleIds(Set<Long> userIds) {
         if (userIds.isEmpty()) return Map.of();
-        var result = new HashMap<Long, Set<Long>>();
+        Map<Long, Set<Long>> result = new HashMap<>();
+        Instant now = Instant.now();
         for (Tuple row : em.createQuery("""
-                select g.userId, g.roleId from GlobalRoleGrant g, User u
-                where g.userId in :users and u.id = g.userId and u.enabled = true
-                  and (g.expiresAt is null or g.expiresAt > current_timestamp)""", Tuple.class)
+                select g, u from GlobalRoleGrant g, User u
+                where g.userId in :users and u.id = g.userId""", Tuple.class)
                 .setParameter("users", userIds).getResultList()) {
-            result.computeIfAbsent(row.get(0, Long.class), key -> new HashSet<>()).add(row.get(1, Long.class));
+            GlobalRoleGrant g = row.get(0, GlobalRoleGrant.class);
+            if (row.get(1, com.melonhub.rbac.entity.User.class).isEnabled()
+                    && (g.expiresAt() == null || g.expiresAt().isAfter(now))) {
+                result.computeIfAbsent(g.userId(), key -> new HashSet<>()).add(g.roleId());
+            }
         }
         return result;
     }
 
     public List<ActiveGrant> activeGrants(long userId, Instant now) {
-        return em.createQuery("""
-                select new com.melonhub.rbac.dao.AuthorizationStore$ActiveGrant(g.roleId, g.expiresAt)
-                from GlobalRoleGrant g, User u
-                where g.userId = :user and u.id = g.userId and u.enabled = true
-                  and (g.expiresAt is null or g.expiresAt > :now)""", ActiveGrant.class)
-                .setParameter("user", userId).setParameter("now", now).getResultList();
+        com.melonhub.rbac.entity.User user = em.find(com.melonhub.rbac.entity.User.class, userId);
+        if (user == null || !user.isEnabled()) return List.of();
+        return grants(userId).stream().filter(g -> g.expiresAt() == null || g.expiresAt().isAfter(now))
+                .map(g -> new ActiveGrant(g.roleId(), g.expiresAt())).toList();
     }
 
     public Optional<GlobalRoleGovernance> governanceCase(long id, boolean lock) {
@@ -141,7 +151,7 @@ public class AuthorizationDao implements AuthorizationStore {
 
     public GovernancePage governanceCases(GovernanceStatus status, Set<Long> applications, int page, int size) {
         if (applications != null && applications.isEmpty()) return new GovernancePage(List.of(), 0);
-        var where = new Jpql.Where();
+        Where where = new Jpql.Where();
         if (status != null) where.and("g.status = ?", status);
         if (applications != null) {
             where.and("not exists (select 1 from GlobalRoleGovernance x join x.applicationIds app "
@@ -149,7 +159,7 @@ public class AuthorizationDao implements AuthorizationStore {
         }
         String source = "from GlobalRoleGovernance g" + where.text;
         long total = where.bind(em.createQuery("select count(g) " + source, Long.class)).getSingleResult();
-        var items = where.bind(em.createQuery("select g " + source + " order by g.id desc", GlobalRoleGovernance.class))
+        List<GlobalRoleGovernance> items = where.bind(em.createQuery("select g " + source + " order by g.id desc", GlobalRoleGovernance.class))
                 .setFirstResult((int) Math.min(Integer.MAX_VALUE, (long) (page - 1) * size))
                 .setMaxResults(size).getResultList();
         return new GovernancePage(items, total);
@@ -181,17 +191,23 @@ public class AuthorizationDao implements AuthorizationStore {
     }
 
     public void save(Object entity, boolean created) {
+        Object managed = entity;
         if (created) em.persist(entity);
+        else if (!em.contains(entity)) managed = em.merge(entity);
         em.flush();
+        if (managed instanceof GlobalRole role) links.seal(role);
+        if (created && (managed instanceof GlobalRoleGrant || managed instanceof RbacConstraint)) {
+            signatures.beforeWrite(managed);
+            em.flush();
+        }
     }
 
     public void saveNewBatch(List<?> entities) {
-        entities.forEach(em::persist);
-        em.flush();
+        entities.forEach(item -> save(item, true));
     }
 
     public void delete(Object entity) {
-        em.remove(entity);
+        em.remove(em.contains(entity) ? entity : em.merge(entity));
         em.flush();
     }
 }

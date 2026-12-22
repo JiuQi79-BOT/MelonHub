@@ -1,5 +1,7 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.repository.AdminRoleRepository.RoleUsage;
+
 import com.melonhub.rbac.entity.AdminRole;
 import com.melonhub.rbac.repository.AdminFunctionRepository;
 import com.melonhub.rbac.repository.AdminRoleRepository;
@@ -35,15 +37,15 @@ public class AdminRoleDao {
     public boolean exists(String code) { return roles.existsById(code); }
     /** The functions of every role, by role code. */
     public Map<String,Set<String>> functionsByRole() {
-        var result = new HashMap<String,Set<String>>();
-        for (var role : roles.listed()) result.put(role.getCode(), Set.copyOf(role.getFunctions()));
+        HashMap<String, Set<String>> result = new HashMap<String,Set<String>>();
+        for (AdminRole role : roles.listed()) result.put(role.getCode(), Set.copyOf(role.getFunctions()));
         return result;
     }
     public long accounts(String code) { return roles.accounts(code); }
 
     public List<Map<String,Object>> functions() {
         return functions.findAllByOrderBySortOrder().stream().map(function -> {
-            var row = new LinkedHashMap<String,Object>();
+            LinkedHashMap<String, Object> row = new LinkedHashMap<String,Object>();
             row.put("code", function.getCode());
             row.put("name", function.getName());
             row.put("category", function.getCategory());
@@ -51,10 +53,10 @@ public class AdminRoleDao {
         }).toList();
     }
     public List<Map<String,Object>> roles() {
-        var usage = new HashMap<String,Long>();
-        for (var row : roles.usage()) usage.put(row.getRole(), row.getAccounts());
+        HashMap<String, Long> usage = new HashMap<String,Long>();
+        for (RoleUsage row : roles.usage()) usage.put(row.getRole(), row.getAccounts());
         return roles.listed().stream().map(role -> {
-            var row = new LinkedHashMap<String,Object>();
+            LinkedHashMap<String, Object> row = new LinkedHashMap<String,Object>();
             row.put("code", role.getCode());
             row.put("name", role.getName());
             row.put("description", role.getDescription());
@@ -68,7 +70,7 @@ public class AdminRoleDao {
 
     public void create(String code, String name, String description, Collection<String> functionCodes) {
         // persist, not save(): with an assigned key save() would overwrite an existing role.
-        var role = new AdminRole(code, name, description);
+        AdminRole role = new AdminRole(code, name, description);
         role.getFunctions().addAll(functionCodes);
         em.persist(role);
         em.flush();

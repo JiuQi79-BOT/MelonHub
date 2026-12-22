@@ -11,7 +11,7 @@ function Read-MelonConfiguration {
 }
 
 function Import-MelonRuntimeConfiguration($Values) {
-    foreach ($name in @('CLOUD_DB_HOST','CLOUD_DB_PORT','CLOUD_DB_NAME','CLOUD_DB_USERNAME','CLOUD_DB_PASSWORD','LOCAL_DB_HOST','LOCAL_DB_PORT','LOCAL_DB_NAME','LOCAL_DB_USERNAME','LOCAL_DB_PASSWORD','LOCAL_DB_CONTAINER','ADMIN_USERNAME','ADMIN_PASSWORD','SPRING_PROFILES_ACTIVE','MELONHUB_BACKEND_STRATEGY','MELONHUB_FULLPOWER_R2DBC_URL','MELONHUB_FULLPOWER_R2DBC_USERNAME','MELONHUB_FULLPOWER_R2DBC_PASSWORD','SEED_DEMO','SERVER_PORT','SERVER_ADDRESS','CACHE_ENABLED','REDIS_HOST','REDIS_PORT','REDIS_PASSWORD','REDIS_DATABASE','REDIS_CONTAINER','APP_RATE_LIMIT','DB_POOL_SIZE','AUDIT_RETENTION_DAYS','ADMIN_PASSWORD_RESET','ADMIN_IDLE_MINUTES','MANAGEMENT_PORT','HTTP_MAX_THREADS','GLOBAL_RATE_LIMIT','WEBHOOK_DELIVERY_ENABLED','WEBHOOK_RETENTION_DAYS','MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN','MELONHUB_UNIFIED_CONSOLE_ENABLED','MELONHUB_IDENTITY_COURSE_GLOBAL_ENABLED')) {
+    foreach ($name in @('BCRYPT_STRENGTH','MELONHUB_CACHE_PREFIX','MELONHUB_KEY_VERSION','MELONHUB_PREVIOUS_VERSION','MELONHUB_PREVIOUS_AES_KEY','MELONHUB_PREVIOUS_HMAC_KEY','MELONHUB_ROTATE_KEYS','MELONHUB_AES_KEY','MELONHUB_HMAC_KEY','CLOUD_DB_HOST','CLOUD_DB_PORT','CLOUD_DB_NAME','CLOUD_DB_USERNAME','CLOUD_DB_PASSWORD','LOCAL_DB_HOST','LOCAL_DB_PORT','LOCAL_DB_NAME','LOCAL_DB_USERNAME','LOCAL_DB_PASSWORD','LOCAL_DB_CONTAINER','ADMIN_USERNAME','ADMIN_PASSWORD','SPRING_PROFILES_ACTIVE','MELONHUB_BACKEND_STRATEGY','MELONHUB_FULLPOWER_R2DBC_URL','MELONHUB_FULLPOWER_R2DBC_USERNAME','MELONHUB_FULLPOWER_R2DBC_PASSWORD','SEED_DEMO','SERVER_PORT','SERVER_ADDRESS','CACHE_ENABLED','REDIS_HOST','REDIS_PORT','REDIS_PASSWORD','REDIS_DATABASE','REDIS_CONTAINER','APP_RATE_LIMIT','DB_POOL_SIZE','AUDIT_RETENTION_DAYS','ADMIN_PASSWORD_RESET','ADMIN_IDLE_MINUTES','MANAGEMENT_PORT','HTTP_MAX_THREADS','GLOBAL_RATE_LIMIT','WEBHOOK_DELIVERY_ENABLED','WEBHOOK_RETENTION_DAYS','MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN','MELONHUB_UNIFIED_CONSOLE_ENABLED')) {
         # PowerShell passes $null to .NET string parameters as '', which would create empty variables
         # that override Spring defaults (an empty SERVER_ADDRESS binds every interface).
         if ($Values[$name]) { Set-Item -LiteralPath ("Env:" + $name) -Value $Values[$name] }
@@ -24,14 +24,12 @@ function Import-MelonRuntimeConfiguration($Values) {
         Set-Item -LiteralPath 'Env:MELONHUB_BACKEND_STRATEGY' -Value $backendStrategy
     }
     if ($backendStrategy -notin @('structured','ddd','fullpower')) { throw 'MELONHUB_BACKEND_STRATEGY must be structured, ddd or fullpower in .env.' }
-    if ($backendStrategy -eq 'fullpower') {
-        foreach ($name in @('MELONHUB_FULLPOWER_R2DBC_URL','MELONHUB_FULLPOWER_R2DBC_USERNAME','MELONHUB_FULLPOWER_R2DBC_PASSWORD')) {
-            if (-not $Values[$name]) { throw "$name must be configured when MELONHUB_BACKEND_STRATEGY=fullpower." }
-        }
-    }
     $prefix = if ($Values['SPRING_PROFILES_ACTIVE'] -eq 'local') { 'LOCAL_DB_' } else { 'CLOUD_DB_' }
     foreach ($name in @(($prefix + 'HOST'),($prefix + 'PORT'),($prefix + 'NAME'),($prefix + 'USERNAME'),($prefix + 'PASSWORD'),'ADMIN_PASSWORD')) {
         if (-not $Values[$name]) { throw "$name must be configured in .env." }
+    }
+    if ($backendStrategy -eq 'fullpower' -and -not $Values['MELONHUB_FULLPOWER_R2DBC_URL'] -and $Values[$prefix + 'HOST'].Contains('_')) {
+        throw 'Use a DNS alias without underscores for the MySQL host when deriving the R2DBC URL.'
     }
     if ($Values[$prefix + 'NAME'] -ne 'melonhub_rbac') { throw ($prefix + 'NAME must be melonhub_rbac.') }
     if ($prefix -eq 'LOCAL_DB_' -and $Values['LOCAL_DB_HOST'] -notin @('127.0.0.1','localhost')) { throw 'LOCAL_DB_HOST must be 127.0.0.1 or localhost.' }
@@ -157,7 +155,7 @@ function Wait-MelonService([string]$Url, [string]$Service, [int]$Seconds = 90) {
         try {
             if ($Service -eq 'backend') {
                 $health = Invoke-RestMethod -Uri $Url -TimeoutSec 3
-                if ($health.status -eq 'UP' -and $health.database -eq 'UP' -and $health.model -eq 'RBAC1') { return }
+                if ($health.status -eq 'UP' -and $health.database -eq 'UP' -and $health.model -eq 'RBAC2' -and $health.storage -eq 'mysql') { return }
             } else {
                 $response = Invoke-WebRequest -Uri $Url -TimeoutSec 3 -UseBasicParsing
                 if ($response.StatusCode -eq 200 -and $response.Content.Contains('MelonHub')) { return }

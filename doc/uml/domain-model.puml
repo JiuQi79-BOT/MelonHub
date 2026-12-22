@@ -4,22 +4,26 @@ skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
 skinparam classBackgroundColor #F5F8FC
 skinparam classBorderColor #59708C
-title MelonHub 统一身份与 RBAC2 领域模型
+title MelonHub · 全局 RBAC2、应用权限和组织数据范围
 left to right direction
 
 package "Identity and organization" {
   class User <<Aggregate Root>> {
     +id
     +externalId
+    +nameIndex
+    +securityVersion
+    +signature
     +enabled
   }
   class Membership <<Entity>> {
-    +userId
-    +departmentId
+    +user
+    +department
   }
   class IdentityCredential <<Entity>> {
     +userId
-    +systemCode
+    +username
+    +passwordHash
   }
   class IdentitySession <<Entity>> {
     +tokenHash
@@ -28,7 +32,7 @@ package "Identity and organization" {
   class Department <<Aggregate Root>> {
     +id
     +code
-    +parentId
+    +parent
   }
   User "1" -- "0..*" Membership
   User "1" -- "0..*" IdentityCredential
@@ -63,12 +67,13 @@ package "Application permissions and API catalog" {
     +code
   }
   class ApplicationApi <<Entity>> {
-    +operationId
+    +code
+    +authorityCode
     +route
   }
-  class ApplicationApiPermission <<Entity>> {
-    +apiId
-    +permissionId
+  class "ApplicationApi.permissionIds" as ApplicationApiPermission <<ElementCollection>> {
+    api_id
+    permission_id
   }
   Application "1" -- "0..*" ApplicationKey
   Application "1" -- "0..*" ApplicationPermission
@@ -83,7 +88,7 @@ package "Application permissions and API catalog" {
     MySQL tables
     application_permissions,
     application_api_permissions,
-    permissions, role_permissions
+    global_role_permissions
   end note
   note right of ApplicationApi
     MySQL tables
@@ -92,9 +97,16 @@ package "Application permissions and API catalog" {
 }
 
 package "Global roles and authorization" {
+  class RolePermissionSeal <<Entity>> {
+    +roleId
+    +signature
+  }
+  GlobalRole "1" -- "1" RolePermissionSeal
   class GlobalRole <<Aggregate Root>> {
     +id
     +code
+    +permissionIds
+    +parentIds
     +enabled
   }
   class GlobalRoleGrant <<Entity>> {
@@ -102,8 +114,10 @@ package "Global roles and authorization" {
     +roleId
     +expiresAt
     +grantId
+    +signature
   }
   class RbacConstraint <<Policy>> {
+    +signature
     +scope
     +type
     +params
@@ -119,9 +133,7 @@ package "Global roles and authorization" {
     MySQL tables
     global_roles, global_role_grants,
     global_role_inheritances, global_role_permissions,
-    compatibility roles, role_inheritances, user_roles,
-    role_migration_archive, permission_migration_archive,
-    permission_merge_archive
+    role_permission_seals
   end note
   note right of RbacConstraint
     MySQL table
@@ -129,45 +141,19 @@ package "Global roles and authorization" {
   end note
 }
 
-package "Context and governance" {
-  class PermissionContext <<Aggregate Root>> {
-    +userId
-    +applicationId
-    +contextVersion
-    +expiresAt
-  }
-  class ContextRole <<Entity>> {
-    +contextId
-    +roleId
-  }
-  class AccessRequest <<Aggregate Root>> {
-    +userId
-    +status
-  }
-  class AccessReview <<Aggregate Root>> {
-    +status
-    +dueAt
-  }
-  class AccessReviewItem <<Entity>> {
+package "Global authorization governance" {
+  class GlobalRoleGovernance <<Aggregate Root>> {
     +userId
     +roleId
     +grantId
+    +applicationIds
+    +status
+    +openSlot
   }
-  User "1" -- "0..*" PermissionContext
-  Application "1" -- "0..*" PermissionContext
-  PermissionContext "1" -- "0..*" ContextRole
-  AccessReview "1" -- "0..*" AccessReviewItem
-  note right of PermissionContext
+  GlobalRoleGovernance ..> GlobalRoleGrant : grantId
+  GlobalRoleGovernance ..> Application : affected applications
+  note right of GlobalRoleGovernance
     MySQL tables
-    permission_contexts, context_roles
-  end note
-  note right of AccessRequest
-    MySQL table
-    access_requests
-  end note
-  note right of AccessReview
-    MySQL tables
-    access_reviews, access_review_items,
     global_role_governance, global_role_governance_applications
   end note
 }
@@ -218,7 +204,7 @@ package "Admin and audit" {
 
 package "Webhook" {
   class Webhook <<Aggregate Root>> {
-    +applicationId
+    +application
     +enabled
   }
   class WebhookDelivery <<Entity>> {
@@ -234,7 +220,7 @@ package "Webhook" {
 }
 
 note bottom
-  MySQL is the only business-data store.
+  Flyway metadata · flyway_schema_history
   MongoDB stores runtime and operation logs separately.
 end note
 @enduml
@@ -243,90 +229,108 @@ end note
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-title Structured 视角 · Service 持有业务运算
+skinparam classBackgroundColor #F4F8FE
+skinparam classBorderColor #486786
+skinparam ArrowColor #486786
+title Structured · 同一组授权变更的校验职责
 left to right direction
-
-package "service.structured" {
-  class StructuredRbacService <<Service>>
-}
-package "dto" {
-  class "Requests.Role" as RoleCommand <<DTO>>
-  class "Requests.Permission" as PermissionCommand <<DTO>>
-}
-package "dao" {
-  class RbacDao <<Data Access>>
-}
-StructuredRbacService ..> RoleCommand : validates and maps
-StructuredRbacService ..> PermissionCommand : validates and maps
-StructuredRbacService --> RbacDao : loads and saves
-note right of RbacDao
-MySQL tables
-departments, applications, users,
-roles, permissions, user_roles,
-role_permissions, role_inheritances
+interface ConstraintUseCase
+interface ConstraintRepository
+interface ConstraintChecker
+class StructuredConstraintService <<Service>>
+class StructuredConstraintRepository <<Adapter>>
+ConstraintUseCase <|.. StructuredConstraintService
+StructuredConstraintRepository ..|> ConstraintRepository
+StructuredConstraintService --> ConstraintRepository
+note bottom of StructuredConstraintRepository
+  用户与角色 · users、global_role_grants
+  角色与权限 · global_roles、global_role_permissions
+  封签和约束 · role_permission_seals、rbac_constraints
 end note
+class ConstraintContext <<record>>
+class ConstraintDefinition <<record>>
+StructuredConstraintService --> ConstraintChecker : supports
+StructuredConstraintService ..> ConstraintDefinition
+StructuredConstraintService ..> ConstraintContext
 @enduml
 
 @startuml
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-title DDD 视角 · 聚合执行业务规则
+skinparam classBackgroundColor #F4F8FE
+skinparam classBorderColor #486786
+skinparam ArrowColor #486786
+title DDD · 同一组授权变更的校验职责
 left to right direction
-
-package "service.ddd.application" {
-  class DddRbacService <<Application Service>>
-}
-package "service.ddd.domain.model" {
-  class DomainAuthorizationAggregate <<Aggregate>>
-  class UserMembershipAggregate <<Aggregate>>
-}
-package "service.ddd.domain.repository" {
-  interface RbacRepositoryPort <<Repository Port>>
-}
-package "service.ddd.infrastructure" {
-  class JpaRbacRepositoryAdapter <<Adapter>>
-}
-DddRbacService --> DomainAuthorizationAggregate : coordinates
-DddRbacService --> UserMembershipAggregate : coordinates
-DddRbacService --> RbacRepositoryPort : uses
-JpaRbacRepositoryAdapter ..|> RbacRepositoryPort
-note right of RbacRepositoryPort
-MySQL tables
-global_roles, global_role_grants,
-global_role_inheritances, global_role_permissions,
-application_permissions, rbac_constraints
+interface ConstraintUseCase
+interface ConstraintRepository
+interface ConstraintChecker
+class DddConstraintService <<Service>>
+class DddConstraintRepository <<Adapter>>
+ConstraintUseCase <|.. DddConstraintService
+DddConstraintRepository ..|> ConstraintRepository
+DddConstraintService --> ConstraintRepository
+note bottom of DddConstraintRepository
+  用户与角色 · users、global_role_grants
+  角色与权限 · global_roles、global_role_permissions
+  封签和约束 · role_permission_seals、rbac_constraints
 end note
+class Rbac2DomainService {
+  +check()
+}
+class UserAggregate <<record>> {
+  +checkConstraints()
+}
+class RoleAggregate <<record>> {
+  +checkConstraints()
+}
+DddConstraintService ..> Rbac2DomainService
+Rbac2DomainService ..> UserAggregate
+Rbac2DomainService ..> RoleAggregate
+UserAggregate ..> ConstraintChecker
+RoleAggregate ..> ConstraintChecker
 @enduml
 
 @startuml
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-title FullPower 视角 · 领域对象与 Repository Port 协作
+skinparam classBackgroundColor #F4F8FE
+skinparam classBorderColor #486786
+skinparam ArrowColor #486786
+title FullPower · 同一组授权变更的校验职责
 left to right direction
-
-package "service.fullpower.application" {
-  class FullPowerRbacService <<Application Service>>
-}
-package "service.fullpower.domain.model" {
-  class DomainAuthorizationAggregate <<Domain Object>>
-  class UserMembershipAggregate <<Domain Object>>
-}
-package "service.fullpower.domain.repository" {
-  interface RbacRepositoryPort <<Repository Port>>
-}
-package "service.fullpower.infrastructure" {
-  class JpaRbacRepositoryAdapter <<Adapter>>
-}
-FullPowerRbacService --> DomainAuthorizationAggregate : coordinates
-FullPowerRbacService --> UserMembershipAggregate : coordinates
-FullPowerRbacService --> RbacRepositoryPort : uses
-JpaRbacRepositoryAdapter ..|> RbacRepositoryPort
-note right of RbacRepositoryPort
-MySQL tables
-global_roles, global_role_grants,
-global_role_inheritances, global_role_permissions,
-application_permissions, rbac_constraints
+interface ConstraintUseCase
+interface ConstraintRepository
+interface ConstraintChecker
+class FullPowerConstraintService <<Service>>
+class ConstraintCatalogService <<Service>>
+FullPowerConstraintService --> ConstraintCatalogService
+class FullPowerConstraintRepository <<Adapter>>
+ConstraintUseCase <|.. FullPowerConstraintService
+FullPowerConstraintRepository ..|> ConstraintRepository
+ConstraintCatalogService --> ConstraintRepository
+note bottom of FullPowerConstraintRepository
+  用户与角色 · users、global_role_grants
+  角色与权限 · global_roles、global_role_permissions
+  封签和约束 · role_permission_seals、rbac_constraints
 end note
+class ConstraintDependencies <<record>> {
+  +repository
+  +checkers
+}
+class User {
+  +checkConstraints()
+}
+class Role {
+  +checkConstraints()
+}
+ConstraintCatalogService ..> User
+ConstraintCatalogService ..> Role
+ConstraintCatalogService --> ConstraintDependencies
+User --> ConstraintDependencies
+Role --> ConstraintDependencies
+ConstraintDependencies --> ConstraintRepository
+ConstraintDependencies --> ConstraintChecker
 @enduml

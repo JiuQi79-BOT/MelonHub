@@ -2,14 +2,14 @@ package com.melonhub.rbac.controller;
 
 import static com.melonhub.rbac.security.AdminFunction.*;
 
-import com.melonhub.rbac.dao.Visibility;
+import com.melonhub.rbac.service.port.common.Visibility;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.exception.ApiException;
+import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.AdminAccess;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.RequiresFunction;
-import com.melonhub.rbac.service.port.IdentityUseCase;
-import com.melonhub.rbac.service.port.RbacUseCase;
+import com.melonhub.rbac.service.port.identity.IdentityUseCase;
+import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import com.melonhub.rbac.service.port.audit.AuditLogPort;
 import com.melonhub.rbac.service.port.audit.AuditLogQuery;
 import jakarta.servlet.http.HttpServletRequest;
@@ -66,7 +66,7 @@ public class AdminController {
     @GetMapping("/applications") Object applications(HttpServletRequest req) { return r.applications(AdminAccess.of(req).visibleApplications()); }
     @RequiresFunction(APPLICATION_MANAGE)
     @PostMapping("/applications") Object application(@Valid @RequestBody Requests.Application b, HttpServletRequest req) {
-        var operator = AdminAccess.of(req);
+        AdminPrincipal operator = AdminAccess.of(req);
         if (!operator.allApplications()) throw ApiException.forbidden("接入软件需要全部软件的管理范围");
         return r.application(b, operator.actor());
     }
@@ -82,7 +82,7 @@ public class AdminController {
     @DeleteMapping("/applications/{id}") Object deleteApplication(@PathVariable long id, HttpServletRequest req) {
         r.deleteApplication(id, AdminAccess.application(req, id).actor()); return ok();
     }
-    @RequiresFunction(DOMAIN_VIEW)
+    @RequiresFunction(AUTHORIZATION_VIEW)
     @GetMapping("/applications/{id}/keys") Object keys(@PathVariable long id, HttpServletRequest req) { AdminAccess.application(req, id); return r.keys(id); }
     @RequiresFunction(APPLICATION_CREDENTIALS)
     @PostMapping("/applications/{id}/keys") Object createKey(@PathVariable long id, @Valid @RequestBody Requests.ApiKey b, HttpServletRequest req) {
@@ -102,19 +102,19 @@ public class AdminController {
     @GetMapping("/users") Object users(@RequestParam(required=false) String keyword, @RequestParam(required=false) Long departmentId,
                                        @RequestParam(required=false) Boolean enabled, @RequestParam(defaultValue="1") int page,
                                        @RequestParam(defaultValue="20") int size, HttpServletRequest req) {
-        var principal = departmentId == null ? AdminAccess.of(req) : AdminAccess.department(req, departmentId);
+        AdminPrincipal principal = departmentId == null ? AdminAccess.of(req) : AdminAccess.department(req, departmentId);
         return r.users(keyword, departmentId, enabled, principal.visibleDepartments(), page(page), size(size));
     }
     @RequiresFunction(ORG_VIEW)
     @GetMapping("/users/export") Object exportUsers(@RequestParam(required=false) String keyword,
                                                      @RequestParam(required=false) Long departmentId,
                                                      @RequestParam(required=false) Boolean enabled, HttpServletRequest req) {
-        var principal = departmentId == null ? AdminAccess.of(req) : AdminAccess.department(req, departmentId);
+        AdminPrincipal principal = departmentId == null ? AdminAccess.of(req) : AdminAccess.department(req, departmentId);
         return r.users(keyword, departmentId, enabled, principal.visibleDepartments(), 1, Integer.MAX_VALUE);
     }
     @RequiresFunction(USER_MANAGE)
     @PostMapping("/users") Object user(@Valid @RequestBody Requests.UserCreate b, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         return Map.of("id", identity.createUser(b, principal));
     }
     @RequiresFunction(USER_CREDENTIALS)
@@ -125,119 +125,23 @@ public class AdminController {
     }
     @RequiresFunction(USER_MANAGE)
     @PutMapping("/users/{id}") Object user(@PathVariable long id, @Valid @RequestBody Requests.User b, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         return Map.of("id", r.user(b, id, principal.actor(), principal.visibleDepartments()));
     }
     @RequiresFunction(USER_STATUS)
     @PatchMapping("/users/{id}/status") Object userStatus(@PathVariable long id, @Valid @RequestBody Requests.Enabled b, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         r.userStatus(id, b.enabled(), principal.actor(), principal.visibleDepartments()); return ok();
     }
     @RequiresFunction(USER_DELETE)
     @DeleteMapping("/users/{id}") Object deleteUser(@PathVariable long id, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         r.deleteUser(id, principal.actor(), principal.visibleDepartments()); return ok();
     }
-    @RequiresFunction(ORG_VIEW)
-    @GetMapping("/users/{id}/access") Object access(@PathVariable long id, HttpServletRequest req) { return r.userAccess(id, visible(AdminAccess.of(req))); }
     @RequiresFunction(USER_STATUS)
-    @DeleteMapping("/users/{id}/contexts") Object revokeContexts(@PathVariable long id, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
-        return Map.of("revoked", r.revokeUserContexts(id, principal.actor(), principal.visibleDepartments()));
-    }
-
-    // ---- one isolation domain (department x application) ----
-    @RequiresFunction(DOMAIN_VIEW)
-    @GetMapping("/roles") Object roles(@RequestParam long departmentId, @RequestParam long applicationId, HttpServletRequest req) {
-        AdminAccess.domain(req, departmentId, applicationId); return r.roles(departmentId, applicationId);
-    }
-    @RequiresFunction(DOMAIN_CONFIGURE)
-    @PostMapping("/roles") Object role(@RequestParam long departmentId, @RequestParam long applicationId, @Valid @RequestBody Requests.Role b, HttpServletRequest req) {
-        return Map.of("id", r.role(b, null, departmentId, applicationId, AdminAccess.domain(req, departmentId, applicationId).actor()));
-    }
-    @RequiresFunction(DOMAIN_CONFIGURE)
-    @PutMapping("/roles/{id}") Object role(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId,
-                                           @Valid @RequestBody Requests.Role b, HttpServletRequest req) {
-        return Map.of("id", r.role(b, id, departmentId, applicationId, AdminAccess.domain(req, departmentId, applicationId).actor()));
-    }
-    @RequiresFunction(DOMAIN_CONFIGURE)
-    @PatchMapping("/roles/{id}/status") Object roleStatus(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId,
-                                                          @Valid @RequestBody Requests.Enabled b, HttpServletRequest req) {
-        r.roleStatus(id, departmentId, applicationId, b.enabled(), AdminAccess.domain(req, departmentId, applicationId).actor()); return ok();
-    }
-    @RequiresFunction(DOMAIN_CONFIGURE)
-    @DeleteMapping("/roles/{id}") Object deleteRole(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId, HttpServletRequest req) {
-        r.deleteRole(id, departmentId, applicationId, AdminAccess.domain(req, departmentId, applicationId).actor()); return ok();
-    }
-    @RequiresFunction(DOMAIN_CONFIGURE)
-    @PutMapping("/roles/{id}/permissions") Object rolePermissions(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId,
-                                                                  @Valid @RequestBody Requests.Ids b, HttpServletRequest req) {
-        r.rolePermissions(id, departmentId, applicationId, b.ids(), AdminAccess.domain(req, departmentId, applicationId).actor()); return ok();
-    }
-    @RequiresFunction(DOMAIN_CONFIGURE)
-    @PutMapping("/roles/{id}/parents") Object roleParents(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId,
-                                                          @Valid @RequestBody Requests.Ids b, HttpServletRequest req) {
-        r.roleParents(id, departmentId, applicationId, b.ids(), AdminAccess.domain(req, departmentId, applicationId).actor()); return ok();
-    }
-    @RequiresFunction(DOMAIN_VIEW)
-    @GetMapping("/roles/{id}/members") Object roleMembers(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId, HttpServletRequest req) {
-        AdminAccess.domain(req, departmentId, applicationId); return r.roleMembers(id, departmentId, applicationId);
-    }
-    @RequiresFunction(DOMAIN_ASSIGN)
-    @PutMapping("/roles/{id}/members") Object roleMembers(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId,
-                                                          @Valid @RequestBody Requests.Ids b, HttpServletRequest req) {
-        r.roleMembers(id, departmentId, applicationId, b.ids(), AdminAccess.domain(req, departmentId, applicationId).actor()); return ok();
-    }
-    @RequiresFunction(DOMAIN_VIEW)
-    @GetMapping("/permissions") Object permissions(@RequestParam long departmentId, @RequestParam long applicationId, HttpServletRequest req) {
-        AdminAccess.domain(req, departmentId, applicationId); return r.permissions(departmentId, applicationId);
-    }
-    @RequiresFunction(DOMAIN_CONFIGURE)
-    @PostMapping("/permissions") Object permission(@RequestParam long departmentId, @RequestParam long applicationId,
-                                                   @Valid @RequestBody Requests.Permission b, HttpServletRequest req) {
-        return Map.of("id", r.permission(b, null, departmentId, applicationId, AdminAccess.domain(req, departmentId, applicationId).actor()));
-    }
-    @RequiresFunction(DOMAIN_CONFIGURE)
-    @PutMapping("/permissions/{id}") Object permission(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId,
-                                                       @Valid @RequestBody Requests.Permission b, HttpServletRequest req) {
-        return Map.of("id", r.permission(b, id, departmentId, applicationId, AdminAccess.domain(req, departmentId, applicationId).actor()));
-    }
-    @RequiresFunction(DOMAIN_CONFIGURE)
-    @DeleteMapping("/permissions/{id}") Object deletePermission(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId, HttpServletRequest req) {
-        r.deletePermission(id, departmentId, applicationId, AdminAccess.domain(req, departmentId, applicationId).actor()); return ok();
-    }
-    @RequiresFunction(DOMAIN_VIEW)
-    @GetMapping("/users/{id}/roles") Object userRoles(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId, HttpServletRequest req) {
-        AdminAccess.domain(req, departmentId, applicationId); return r.assignments(id, departmentId, applicationId);
-    }
-    @RequiresFunction(DOMAIN_ASSIGN)
-    @PutMapping("/users/{id}/roles") Object userRoles(@PathVariable long id, @RequestParam long departmentId, @RequestParam long applicationId,
-                                                      @Valid @RequestBody Requests.UserRoles b, HttpServletRequest req) {
-        r.userRoles(id, departmentId, applicationId, b.ids(), b.expiresInDays(), b.expiries(), AdminAccess.domain(req, departmentId, applicationId).actor()); return ok();
-    }
-    @RequiresFunction(DOMAIN_VIEW)
-    @GetMapping("/assignments") Object assignments(@RequestParam long departmentId, @RequestParam long applicationId, @RequestParam(required=false) String keyword,
-                                                   @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size, HttpServletRequest req) {
-        AdminAccess.domain(req, departmentId, applicationId);
-        return r.domainAssignments(departmentId, applicationId, keyword, page(page), size(size));
-    }
-    @RequiresFunction(DOMAIN_ASSIGN)
-    @PostMapping("/assignments/batch") Object addUserRoles(@RequestParam long departmentId, @RequestParam long applicationId,
-                                                           @Valid @RequestBody Requests.BatchUserRoles b, HttpServletRequest req) {
-        return r.addUserRoles(departmentId, applicationId, b, AdminAccess.domain(req, departmentId, applicationId).actor());
-    }
-    @RequiresFunction(DOMAIN_TRANSFER)
-    @PostMapping("/domains/copy") Object copy(@Valid @RequestBody Requests.DomainCopy b, HttpServletRequest req) {
-        AdminAccess.domain(req, b.sourceDepartmentId(), b.applicationId());
-        return r.copyDomain(b, AdminAccess.domain(req, b.targetDepartmentId(), b.applicationId()).actor());
-    }
-    @RequiresFunction(DOMAIN_VIEW)
-    @PostMapping("/simulate") Object simulate(@Valid @RequestBody Requests.Simulation b, HttpServletRequest req) {
-        AdminAccess.domain(req, b.departmentId(), b.applicationId()); return r.simulate(b);
-    }
-    @RequiresFunction(DOMAIN_VIEW)
-    @GetMapping("/overview") Object overview(@RequestParam long departmentId, @RequestParam long applicationId, HttpServletRequest req) {
-        AdminAccess.domain(req, departmentId, applicationId); return r.overview(departmentId, applicationId);
+    @DeleteMapping("/users/{id}/sessions") Object revokeSessions(@PathVariable long id, HttpServletRequest req) {
+        AdminPrincipal principal = AdminAccess.of(req);
+        return Map.of("revoked", r.revokeUserSessions(id, principal.actor(), principal.visibleDepartments()));
     }
 
     // ---- audit ----
@@ -257,7 +161,7 @@ public class AdminController {
                                        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
                                        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,
                                        @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size, HttpServletRequest req) {
-        var principal = AdminAccess.of(req);
+        AdminPrincipal principal = AdminAccess.of(req);
         return r.events(departmentId, applicationId, visible(principal), actor, action, keyword, from, to, page(page), size(size));
     }
 
@@ -269,13 +173,28 @@ public class AdminController {
                                                        @RequestParam(required=false) Instant to,
                                                        @RequestParam(defaultValue="1") int page,
                                                        @RequestParam(defaultValue="50") int size) {
+        if (requestId != null && !requestId.matches("[A-Za-z0-9._:-]{1,128}")) throw ApiException.bad("请求编号格式不正确");
+        if (actorId != null && actorId <= 0) throw ApiException.bad("操作人 ID 必须是正整数");
+        Instant upper = to == null ? Instant.now() : to;
+        Instant lower = from == null ? upper.minus(java.time.Duration.ofDays(31)) : from;
+        if (!lower.isBefore(upper) || java.time.Duration.between(lower, upper).compareTo(java.time.Duration.ofDays(93)) > 0)
+            throw ApiException.bad("请选择不超过 93 天的有效时间范围");
+        if (page < 1 || size < 1 || size > 500 || (long) page * size > 10000) throw ApiException.bad("请缩小分页范围");
         AuditLogPort port = runtimeLogs.getIfAvailable();
         if (port == null) return Map.of("available", false, "items", java.util.List.of());
         try {
-            return Map.of("available", true, "items", port.query(new AuditLogQuery(requestId, actorId, from, to, page(page), size(size))));
+            return Map.of("available", true, "items", port.query(new AuditLogQuery(requestId, actorId, lower, upper, page(page), size(size))));
         } catch (RuntimeException failure) {
             log.warn("MongoDB 运行日志查询失败，异常类型={}", failure.getClass().getSimpleName());
             return Map.of("available", false, "items", java.util.List.of());
         }
+    }
+
+    @RequiresFunction(USER_MANAGE)
+    @GetMapping("/users/{id}/contact")
+    public org.springframework.http.ResponseEntity<com.melonhub.rbac.service.port.rbac.RbacUseCase.Contact> contact(
+            @PathVariable long id, HttpServletRequest req) {
+        return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(r.contact(id, visible(AdminAccess.of(req))));
     }
 }

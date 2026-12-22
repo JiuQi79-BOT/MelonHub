@@ -1,40 +1,33 @@
 package com.melonhub.rbac.service.fullpower.domain.model;
 
 import com.melonhub.rbac.service.fullpower.domain.value.DomainException;
-import com.melonhub.rbac.service.fullpower.domain.value.IsolationDomain;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
  * 用户身份与部门归属聚合根：封装部门级管理员归属权校验、用户资料/外部标识变更检测，
- * 以及移出部门时按隔离域精确识别待清除遗留角色分配的核心规则。
+ * 以及移出部门时的组织关系变更。角色授予独立于部门。
  */
 public final class UserMembershipAggregate {
-    public record DomainGrant(long departmentId, long applicationId, long roleId, String roleCode) {}
-
-    public record StaleDomainRevocation(IsolationDomain domain, List<Long> roleIds, List<String> roleCodes) {}
 
     public record UpdatePlan(
             String normalizedEmail,
             boolean externalIdChanged,
             Set<Long> finalDepartments,
-            List<Long> removedDepartments,
-            List<StaleDomainRevocation> staleRevocations
+            List<Long> removedDepartments
     ) {
         public String auditDetail(String previousExternalId) {
-            var parts = new ArrayList<String>();
+            ArrayList<String> parts = new ArrayList<String>();
             if (externalIdChanged) {
-                parts.add("外部标识由 " + previousExternalId + " 变更，原有上下文已失效");
+                parts.add("外部标识由 " + previousExternalId + " 变更，旧会话已撤销");
             }
             if (!removedDepartments.isEmpty()) {
-                parts.add("移出部门 " + removedDepartments.size() + " 个，相关角色已解除");
+                parts.add("移出部门 " + removedDepartments.size() + " 个，全局角色不变");
             }
             return String.join("；", parts);
         }
@@ -75,19 +68,18 @@ public final class UserMembershipAggregate {
             String newExternalId,
             String newEmail,
             Collection<Long> requestedDepartments,
-            Collection<Long> operatorScope,
-            List<DomainGrant> assignmentsInRemovedDepartments
+            Collection<Long> operatorScope
     ) {
         String cleanEmail = Objects.requireNonNullElse(newEmail, "").strip();
-        var wantedDepartments = new LinkedHashSet<>(requestedDepartments);
+        LinkedHashSet<Long> wantedDepartments = new LinkedHashSet<>(requestedDepartments);
         if (operatorScope != null) {
             if (currentDepartments.stream().noneMatch(operatorScope::contains)) {
                 throw DomainException.forbidden("该用户不在你管理的部门中");
             }
-            var outsideCurrent = currentDepartments.stream()
+            Set<Long> outsideCurrent = currentDepartments.stream()
                     .filter(d -> !operatorScope.contains(d))
                     .collect(Collectors.toSet());
-            var outsideWanted = wantedDepartments.stream()
+            Set<Long> outsideWanted = wantedDepartments.stream()
                     .filter(d -> !operatorScope.contains(d))
                     .collect(Collectors.toSet());
             if (!outsideCurrent.equals(outsideWanted)) {
@@ -101,25 +93,10 @@ public final class UserMembershipAggregate {
             }
         }
         boolean externalIdChanged = !externalId.equals(newExternalId);
-        var removedDepartments = currentDepartments.stream()
+        List<Long> removedDepartments = currentDepartments.stream()
                 .filter(d -> !wantedDepartments.contains(d))
                 .toList();
-        var revocations = groupStaleRevocations(assignmentsInRemovedDepartments);
-        return new UpdatePlan(cleanEmail, externalIdChanged, wantedDepartments, removedDepartments, revocations);
+        return new UpdatePlan(cleanEmail, externalIdChanged, wantedDepartments, removedDepartments);
     }
 
-    private static List<StaleDomainRevocation> groupStaleRevocations(List<DomainGrant> grants) {
-        var grouped = new LinkedHashMap<IsolationDomain, List<DomainGrant>>();
-        for (var grant : grants) {
-            var domain = new IsolationDomain(grant.departmentId(), grant.applicationId());
-            grouped.computeIfAbsent(domain, k -> new ArrayList<>()).add(grant);
-        }
-        var result = new ArrayList<StaleDomainRevocation>();
-        for (var entry : grouped.entrySet()) {
-            var roleIds = entry.getValue().stream().map(DomainGrant::roleId).toList();
-            var roleCodes = entry.getValue().stream().map(DomainGrant::roleCode).toList();
-            result.add(new StaleDomainRevocation(entry.getKey(), roleIds, roleCodes));
-        }
-        return result;
-    }
 }

@@ -1,5 +1,8 @@
 # MelonHub 开发规范与任务交接
 
+> **现行架构补充，2026-12-22**　V41 已统一为全局 RBAC2，用户、全局角色和应用权限之间不带部门授权条件。部门只负责组织关系与数据范围。三种后端策略均使用 MySQL 业务库、独立 MongoDB 运行日志及 Redis。课程受众和现有调用方式保留。现行契约见 [架构](doc/ARCHITECTURE.md)、[接口](doc/API.md)、[验证记录](doc/验证记录.md) 和[部署手册](deploy/README.md)。下文旧路径、分支、发布计划及授权模型仅供历史追溯。继续遵守数据、环境、凭据及工程边界，按用户最新指示保留本地提交，未获新指示不推送。
+
+
 最后更新：2026-12-13（Asia/Shanghai）。当前工作目录：`D:\PersonalStudy\MelonHub`。本地当前分支为 `main`。`origin` 指向 GitHub 源仓库 `https://github.com/JiuQi79-BOT/MelonHub`，`gitee` 指向 `https://gitee.com/jiuqi97bot/MelonHub`；当前没有配置 `upstream` 远端。后续改动按用户要求推送到源仓库 `main` 和 Gitee `main`，不要切换到个人 Fork。
 
 2026-11-26 验收环境使用 Docker Swarm。PR #8 合并后的代码基线为 `8bd2fcd`；为补充 RBAC1 角色层级，MelonHub 后端当前镜像为 `melonhub-backend:rbac1-d1f4d36`，前端镜像为 `melonhub-frontend:rbac1-d1f4d36-role-select-fix-20261126`，采用默认 `structured` 策略；前端保留 `3c85d8a-origin-fix`。MySQL 使用 `lab_mysql` 的 `melonhub_rbac`，正式库已应用至 V17，Redis 关闭。服务器端口与更新步骤见 `deploy/README.md`，镜像、副本和实际验证范围见 `doc/验证记录.md`。本机开发是独立流程。

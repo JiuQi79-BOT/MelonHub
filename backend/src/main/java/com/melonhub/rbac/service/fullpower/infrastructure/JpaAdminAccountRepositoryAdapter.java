@@ -1,5 +1,7 @@
 package com.melonhub.rbac.service.fullpower.infrastructure;
 
+import com.melonhub.rbac.dao.AuthDao.AccountRow;
+
 import com.melonhub.rbac.dao.AuthDao;
 import com.melonhub.rbac.service.fullpower.domain.model.AdminCredentialAccount;
 import com.melonhub.rbac.service.fullpower.domain.model.AdminHierarchy;
@@ -35,7 +37,7 @@ public class JpaAdminAccountRepositoryAdapter implements AdminAccountRepositoryP
     @Override public boolean recordFailure(long id, int maxFailures, int lockMinutes) { return dao.recordFailure(id, maxFailures, lockMinutes); }
     @Override public void recordSuccess(long id) { dao.recordSuccess(id); }
     @Override public int createSession(String tokenHash, AdminCredentialAccount account, Instant expiresAt, String sourceIp) {
-        var row = new AuthDao.AccountRow(account.id(), account.username(), account.displayName(), account.role(),
+        AccountRow row = new AuthDao.AccountRow(account.id(), account.username(), account.displayName(), account.role(),
                 account.enabled(), account.passwordHash(), account.locked(), account.mfaSecret(), account.mfaLastStep(),
                 account.credentialVersion(), account.scope().allApplications(), account.kind(), account.root(),
                 account.scope().allDepartments());

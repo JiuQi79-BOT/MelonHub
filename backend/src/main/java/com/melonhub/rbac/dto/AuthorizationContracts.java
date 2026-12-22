@@ -1,5 +1,9 @@
 package com.melonhub.rbac.dto;
 
+import com.melonhub.rbac.service.port.authorization.GovernanceStatus;
+
+import com.melonhub.rbac.service.port.authorization.GovernanceKind;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -46,8 +50,6 @@ public final class AuthorizationContracts {
         public ConsoleScopeInput(ConsoleScopeKind kind, Long targetId) { this(kind, targetId, null); }
     }
     public record AuditScopeInput(@NotNull @Size(max = 200) Set<@NotNull @Positive Long> departmentIds) {}
-    public enum GovernanceKind { REQUEST, REVIEW }
-    public enum GovernanceStatus { PENDING, APPROVED, REJECTED, OPEN, KEPT, REVOKED, SKIPPED }
     public enum GovernanceDecision { APPROVE, REJECT, KEEP, REVOKE }
     public record GlobalRequestInput(@NotBlank @Size(max = 100) String externalId, @Positive long roleId,
                                      @NotBlank @Size(max = 500) String reason, @Min(1) @Max(3650) Integer durationDays) {}

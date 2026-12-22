@@ -55,7 +55,7 @@ public final class AuditHashChainAggregate {
         long seen = previousLink != null ? previousLink.seq() : seal.anchorSeq();
         long checked = 0, firstId = -1, lastId = -1, firstSeq = -1, brokenAt = -1, brokenSeq = -1;
         String problem = null;
-        for (var row : rows) {
+        for (AuditEventData row : rows) {
             long id = row.id();
             long seq = row.sealSeq();
             if (!AuditCanonicalizer.constantTimeEquals(row.prevHash(), expected)) {
@@ -81,7 +81,7 @@ public final class AuditHashChainAggregate {
         if (complete && (seen != seal.lastSeq() || !AuditCanonicalizer.constantTimeEquals(expected, seal.lastHash()))) {
             problem = "TAIL_MISSING";
         }
-        var result = new LinkedHashMap<String, Object>();
+        LinkedHashMap<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("ok", problem == null);
         result.put("problem", problem);
         result.put("checked", checked);

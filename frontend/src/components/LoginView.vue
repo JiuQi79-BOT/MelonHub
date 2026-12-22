@@ -49,12 +49,11 @@ function back() { mfaRequired.value = false; mfaForm.code = ''; error.value = ''
     <main class="login-box">
       <img class="login-logo" src="/brand.png" alt="MelonHub" />
       <h1>{{ mfaRequired ? '两步验证' : '登录 MelonHub' }}</h1>
-      <p class="login-sub">{{ mfaRequired ? `输入 ${form.username} 的身份验证器上的 6 位口令` : hub.mongoStorage ? '使用 SG 工号和统一密码登录' : '使用统一身份账号登录' }}</p>
+      <p class="login-sub">{{ mfaRequired ? `输入 ${form.username} 的身份验证器上的 6 位口令` : '使用统一身份账号登录' }}</p>
       <a-alert v-if="error" type="error" :message="error" show-icon class="login-alert" />
       <a-alert v-else-if="notice" type="warning" :message="notice" show-icon class="login-alert" />
       <a-form v-if="!mfaRequired" layout="vertical" :model="form" :required-mark="false" @finish="submit">
-        <a-form-item :label="hub.mongoStorage ? '工号' : '账号'" name="username" :rules="[{ required: true, message: '请输入账号' },
-                       { pattern: hub.mongoStorage ? /^SG[0-9]+$/ : undefined, message: '工号须为大写 SG 后接数字' }]">
+        <a-form-item label="账号" name="username" :rules="[{ required: true, message: '请输入账号' }]">
           <a-input v-model:value="form.username" size="large" autocomplete="username" :maxlength="100" autofocus />
         </a-form-item>
         <a-form-item label="密码" name="password" :rules="[{ required: true, message: '请输入密码' }]">

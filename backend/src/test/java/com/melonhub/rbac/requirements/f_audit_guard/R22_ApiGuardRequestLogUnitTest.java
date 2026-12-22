@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.security.ApiGuard;
 import com.melonhub.rbac.security.ApplicationRateLimits;
 import com.melonhub.rbac.security.GlobalRateLimiter;
-import com.melonhub.rbac.service.port.AuthUseCase;
+import com.melonhub.rbac.service.port.console.AuthUseCase;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,7 +26,7 @@ class R22_ApiGuardRequestLogUnitTest {
     @DisplayName("R22 / MH-06 管理菜单请求记录同一请求编号且省略凭据和用户输入")
     void recordsMenuRequestWithoutCredentialsOrUserInput(CapturedOutput output) throws Exception {
         ApiGuard guard = new ApiGuard(mock(AuthUseCase.class),
-                mock(com.melonhub.rbac.service.port.ConsoleIdentityUseCase.class), new ObjectMapper(),
+                mock(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class), new ObjectMapper(),
                 mock(GlobalRateLimiter.class), mock(ApplicationRateLimits.class), 10, false);
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/admin/accounts/42");
         request.addHeader("X-Request-Id", "menu-test-1234");
@@ -50,7 +50,7 @@ class R22_ApiGuardRequestLogUnitTest {
     @DisplayName("R22 统一身份控制台切换后拒绝旧管理员登录入口")
     void retiresLegacyAdminLoginWhenUnifiedConsoleIsEnabled() throws Exception {
         ApiGuard guard = new ApiGuard(mock(AuthUseCase.class),
-                mock(com.melonhub.rbac.service.port.ConsoleIdentityUseCase.class), new ObjectMapper(),
+                mock(com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase.class), new ObjectMapper(),
                 mock(GlobalRateLimiter.class), mock(ApplicationRateLimits.class), 10, true);
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/login");
         MockHttpServletResponse response = new MockHttpServletResponse();

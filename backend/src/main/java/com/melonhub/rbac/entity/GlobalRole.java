@@ -14,6 +14,8 @@ import java.util.Set;
 
 @Entity
 @Table(name = "global_roles")
+@lombok.AllArgsConstructor
+@lombok.Getter
 public class GlobalRole {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     private String code;

@@ -11,7 +11,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class MelonHubAutoConfigurationTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(MelonHubAutoConfiguration.class))
-            .withPropertyValues("melonhub.client.api-key=test-only");
+            .withPropertyValues("melonhub.client.application=orders");
 
     @DisplayName("R27 SDK 自动装配在非 Web 应用中不强依赖 Servlet 或 MVC")
     @Test void nonWebApplicationNeedsNeitherMvcNorServlet() {

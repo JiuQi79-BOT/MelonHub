@@ -117,8 +117,8 @@ const applyImport = () => run(async () => {
 <template>
   <a-alert v-if="error" :message="error" type="error" show-icon class="catalog-error" />
   <a-space wrap class="catalog-actions">
-    <GuardedButton fn="domain.configure" :app="applicationId" :disabled="!applicationId" type="primary" @click="edit()">登记 API</GuardedButton>
-    <GuardedButton fn="domain.configure" :app="applicationId" :disabled="!applicationId" @click="importOpen = true">增量导入</GuardedButton>
+    <GuardedButton fn="authorization.configure" :app="applicationId" :disabled="!applicationId" type="primary" @click="edit()">登记 API</GuardedButton>
+    <GuardedButton fn="authorization.configure" :app="applicationId" :disabled="!applicationId" @click="importOpen = true">增量导入</GuardedButton>
   </a-space>
   <a-table :columns="columns" :data-source="operations" :loading="loading" size="small" row-key="id">
     <template #bodyCell="{ column, record }">
@@ -126,9 +126,9 @@ const applyImport = () => run(async () => {
       <template v-if="column.key === 'status'"><a-tag :color="record.enabled ? 'green' : undefined">{{ record.enabled ? '启用' : '停用' }}</a-tag></template>
       <template v-if="column.key === 'actions'">
         <a-space wrap>
-          <GuardedButton fn="domain.configure" :app="applicationId" size="small" @click="edit(record as Operation)">编辑</GuardedButton>
-          <GuardedButton fn="domain.configure" :app="applicationId" size="small" @click="openMapping(record as Operation)">权限映射</GuardedButton>
-          <GuardedButton fn="domain.configure" :app="applicationId" size="small" danger @click="remove(record as Operation)">删除</GuardedButton>
+          <GuardedButton fn="authorization.configure" :app="applicationId" size="small" @click="edit(record as Operation)">编辑</GuardedButton>
+          <GuardedButton fn="authorization.configure" :app="applicationId" size="small" @click="openMapping(record as Operation)">权限映射</GuardedButton>
+          <GuardedButton fn="authorization.configure" :app="applicationId" size="small" danger @click="remove(record as Operation)">删除</GuardedButton>
         </a-space>
       </template>
     </template>
@@ -162,8 +162,8 @@ const applyImport = () => run(async () => {
       <template #bodyCell="{ column, record }"><template v-if="column.key === 'change'">{{ changes[(record as PreviewRow).change] }}</template></template>
     </a-table>
     <a-space wrap class="catalog-actions">
-      <GuardedButton fn="domain.configure" :app="applicationId" :disabled="!importText.trim()" :loading="saving" @click="previewImport">预览</GuardedButton>
-      <GuardedButton fn="domain.configure" :app="applicationId" :disabled="!pending || preview.some(row => row.change === 'CONFLICT')"
+      <GuardedButton fn="authorization.configure" :app="applicationId" :disabled="!importText.trim()" :loading="saving" @click="previewImport">预览</GuardedButton>
+      <GuardedButton fn="authorization.configure" :app="applicationId" :disabled="!pending || preview.some(row => row.change === 'CONFLICT')"
                      :loading="saving" type="primary" @click="applyImport">确认导入</GuardedButton>
     </a-space>
   </a-modal>

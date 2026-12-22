@@ -24,15 +24,24 @@ package "service.ddd.domain" as D {
 }
 package "service.ddd.infrastructure" as I {}
 package "service.fullpower.application" as FApp {}
-package "service.fullpower.domain" as FDom {}
+package "service.fullpower.domain" as FDom {
+  package "model" as FModel {}
+  package "collaboration" as FDeps {}
+  package "gateway" as FGateway {}
+  package "repository" as FRepo {}
+}
+FModel ..> FRepo
+FModel ..> FDeps
+FApp ..> FGateway
 package "service.fullpower.infrastructure" as FInf {}
+FInf ..> FGateway
 package "dao / cache / identity" as Shared {}
 package "logging" as Logging {
   class LayerLoggingAspect
   class MongoAuditLogAdapter
 }
 package "entity / repository（Spring Data）" as JPA {}
-package "dto / exception" as Boundary {}
+package "dto / service.port.error" as Boundary {}
 Entry ..> Port
 Entry ..> Boundary
 S ..> Port
@@ -42,6 +51,16 @@ A ..> D
 A ..> Boundary
 I ..> D
 I ..> Shared
+package "service.port.identity.IdentityGateway" as Gateway {}
+package "security.integrity" as Protection {}
+package "config.ReactiveRoutes" as Netty {}
+package "Spring Data R2DBC" as R2 {}
+Netty ..> Port
+FApp ..> Gateway
+FInf ..> Gateway
+FInf ..> R2
+FInf ..> Protection
+Shared ..> Protection
 FApp ..> Port
 FApp ..> FDom
 FInf ..> FDom
@@ -50,7 +69,8 @@ Shared ..> JPA
 Logging ..> Port
 Model ..> Value
 note bottom of Port
-AuthUseCase、IdentityUseCase 等 10 个用例接口。
+15 个同步用例接口，按业务子包组织。
+另有 FullPower 专用 ReactiveIdentityUseCase。
 实现关系在类图中展开；包之间画编译期依赖。
 end note
 note bottom of D

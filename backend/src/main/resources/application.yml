@@ -115,11 +115,15 @@ melonhub:
     expires-seconds: ${IDENTITY_JWT_EXPIRES_SECONDS:7200}
     bootstrap-console-admin: ${MELONHUB_IDENTITY_BOOTSTRAP_CONSOLE_ADMIN:false}
     unified-console-enabled: ${MELONHUB_UNIFIED_CONSOLE_ENABLED:false}
-    course-global-enabled: ${MELONHUB_IDENTITY_COURSE_GLOBAL_ENABLED:false}
   security:
     bcrypt-strength: ${BCRYPT_STRENGTH:10}
-    aes-key: ${MELONHUB_AES_KEY:01234567890123456789012345678901}
-    hmac-key: ${MELONHUB_HMAC_KEY:01234567890123456789012345678901}
+    aes-key: ${MELONHUB_AES_KEY:}
+    hmac-key: ${MELONHUB_HMAC_KEY:}
+    rotate: ${MELONHUB_ROTATE_KEYS:false}
+    key-version: ${MELONHUB_KEY_VERSION:1}
+    previous-version: ${MELONHUB_PREVIOUS_VERSION:0}
+    previous-aes-key: ${MELONHUB_PREVIOUS_AES_KEY:}
+    previous-hmac-key: ${MELONHUB_PREVIOUS_HMAC_KEY:}
   logging:
     mongodb:
       enabled: ${MELONHUB_LOG_MONGODB_ENABLED:false}

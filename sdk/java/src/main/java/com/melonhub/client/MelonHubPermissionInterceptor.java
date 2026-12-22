@@ -12,64 +12,27 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Spring MVC 拦截器：按 {@link RequirePermission} 校验权限。
- * 身份取自请求头（默认 X-MelonHub-User / X-MelonHub-Department，可在构造器配置）；
- * 缺头返回 401，无权限或平台拒绝返回 403，用户当前部门不是请求部门返回 409（DEPARTMENT_MISMATCH，需由业务系统
- * 引导用户显式切换部门），响应体为平台风格的 JSON 错误。
- */
+/** MVC 业务接口的权限检查只使用统一身份令牌与服务端配置的应用编码。 */
 public class MelonHubPermissionInterceptor implements HandlerInterceptor {
-
-    public static final String DEFAULT_USER_HEADER = "X-MelonHub-User";
-    public static final String DEFAULT_DEPARTMENT_HEADER = "X-MelonHub-Department";
     private static final ObjectMapper JSON = new ObjectMapper();
-
     private final MelonHubAuthorizer authorizer;
-    private final String userHeader;
-    private final String departmentHeader;
 
     public MelonHubPermissionInterceptor(MelonHubAuthorizer authorizer) {
-        this(authorizer, DEFAULT_USER_HEADER, DEFAULT_DEPARTMENT_HEADER);
-    }
-
-    public MelonHubPermissionInterceptor(MelonHubAuthorizer authorizer, String userHeader, String departmentHeader) {
         this.authorizer = authorizer;
-        this.userHeader = userHeader;
-        this.departmentHeader = departmentHeader;
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
         RequirePermission required = findAnnotation(handler);
-        if (required == null) {
-            return true;
-        }
-        String externalId = request.getHeader(userHeader);
-        String department = request.getHeader(departmentHeader);
-        if (externalId == null || externalId.isBlank() || department == null || department.isBlank()) {
-            writeError(response, 401, "UNAUTHORIZED", "缺少身份请求头 " + userHeader + " / " + departmentHeader);
+        if (required == null) return true;
+        String header = request.getHeader("Authorization");
+        if (header == null || !header.regionMatches(true, 0, "Bearer ", 0, 7) ||
+                header.length() <= 7 || header.substring(7).chars().anyMatch(Character::isWhitespace)) {
+            writeError(response, 401, "UNAUTHORIZED", "请提供访问令牌");
             return false;
         }
-        long departmentId;
-        try {
-            departmentId = Long.parseLong(department.trim());
-        } catch (NumberFormatException e) {
-            writeError(response, 401, "UNAUTHORIZED", "部门编号非法: " + department);
-            return false;
-        }
-        boolean allowed;
-        try {
-            allowed = authorizer.hasPermission(externalId, departmentId, required.value());
-        } catch (DepartmentMismatchException e) {
-            writeError(response, 409, e.getCode(), e.getMessage());
-            return false;
-        } catch (MelonHubApiException e) {
-            // 用户不存在、已停用、不属于该部门等平台拒绝，同样按无权限处理
-            writeError(response, 403, e.getCode() == null ? "FORBIDDEN" : e.getCode(), e.getMessage());
-            return false;
-        }
-        if (!allowed) {
-            writeError(response, 403, "FORBIDDEN", "缺少权限: " + required.value());
+        if (!authorizer.hasPermission(header.substring(7), required.value())) {
+            writeError(response, 403, "FORBIDDEN", "当前操作未获授权");
             return false;
         }
         return true;
