@@ -167,6 +167,17 @@ def check(page, base):
         checkbox.click()
         assert "checkbox-checked" in checkbox.get_attribute("class")
     assert tree.locator(".ant-tree-checkbox-checked").count() == 2
+    search = page.get_by_placeholder("按名称或平台权限编码查找")
+    search.fill("authorization.configure")
+    tree.locator(".matched").get_by_text("authorization.configure", exact=True).wait_for()
+    assert tree.locator(".ant-tree-checkbox-checked").count() == 2
+    for width, height in [(375, 700), (1440, 900)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        page.wait_for_timeout(250)
+        box = page.locator(".ant-modal:visible .ant-modal-footer").bounding_box()
+        assert box and box["y"] + box["height"] <= height, box
+        assert tree.evaluate("node => getComputedStyle(node).maxHeight !== 'none'")
+    search.clear()
     page.locator(".ant-modal-close:visible").first.click()
     page.goto(base + "/#/authorization?tab=permissions&applicationId=9")
     page.get_by_text("平台内置权限", exact=True).wait_for()
