@@ -1,5 +1,10 @@
 package com.melonhub.rbac.config;
 
+import static com.melonhub.rbac.config.ReactiveSecurityConfiguration.ME;
+import static com.melonhub.rbac.config.ReactiveSecurityConfiguration.OPERATION;
+import static com.melonhub.rbac.config.ReactiveSecurityConfiguration.OPERATIONS;
+import static com.melonhub.rbac.config.ReactiveSecurityConfiguration.PERMISSION;
+
 import com.melonhub.logging.LayerLoggingAspect;
 import com.melonhub.rbac.service.port.common.Authorizer;
 import java.util.*;
@@ -7,7 +12,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.server.reactive.ReactorHttpHandlerAdapter;
+import org.springframework.security.web.server.WebFilterChainProxy;
 import org.springframework.web.reactive.function.server.*;
+import org.springframework.web.server.adapter.WebHttpHandlerBuilder;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
 
@@ -40,7 +47,8 @@ public class ReactiveRoutes {
     @Bean(destroyMethod = "disposeNow")
     DisposableServer identityServer(@Value("${melonhub.fullpower.port:8082}") int port,
             @Value("${server.address:127.0.0.1}") String address,
-            com.melonhub.rbac.controller.ReactiveIdentityHandler handler) {
+            com.melonhub.rbac.controller.ReactiveIdentityHandler handler,
+            WebFilterChainProxy identitySecurityFilter) {
         HandlerFunction<ServerResponse> entry = request -> {
             String id = Authorizer.requestId(request.headers().firstHeader("X-Request-Id"));
             String route = request.attribute(RouterFunctions.MATCHING_PATTERN_ATTRIBUTE).orElseThrow().toString();
@@ -49,11 +57,14 @@ public class ReactiveRoutes {
         };
         RouterFunction<ServerResponse> router = RouterFunctions.route()
                 .POST("/auth/login", entry)
-                .GET("/auth/me", entry)
-                .GET("/auth/permissions/{permission}", entry)
-                .GET("/auth/api-permissions", entry)
-                .GET("/auth/api-permissions/{operationId}", entry)
+                .GET(ME, entry)
+                .GET(PERMISSION, entry)
+                .GET(OPERATIONS, entry)
+                .GET(OPERATION, entry)
                 .build();
-        return HttpServer.create().host(address).port(port).handle(new ReactorHttpHandlerAdapter(RouterFunctions.toHttpHandler(router))).bindNow();
+        ReactorHttpHandlerAdapter adapter = new ReactorHttpHandlerAdapter(
+                WebHttpHandlerBuilder.webHandler(RouterFunctions.toWebHandler(router))
+                        .filter(identitySecurityFilter).build());
+        return HttpServer.create().host(address).port(port).handle(adapter).bindNow();
     }
 }

@@ -13,6 +13,12 @@ class R22_NonCanonicalPathsCannotBypassAuthenticationIntegrationTest extends R22
     @DisplayName("R22 非规范路径（分号/编码/双斜杠）不能绕过认证返回 400")
     @MethodSource("nonCanonicalPaths")
     void nonCanonicalPathsCannotBypassAuthentication(String path) throws Exception {
-        mvc.perform(get(URI.create(path))).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PATH"));
+        String requestId = "invalid-path-r22";
+        mvc.perform(get(URI.create(path)).header("X-Request-Id", requestId))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("X-Request-Id", requestId))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.code").value("INVALID_PATH"))
+                .andExpect(jsonPath("$.requestId").value(requestId));
     }
 }

@@ -54,19 +54,19 @@ public class ReactiveIdentityCatalogService {
                 })));
     }
 
-    public Mono<IdentityResult> read(ReadCommand command) {
-        String application = command.application();
-        String token = Authorizer.token(command.authorization());
+    public Mono<AuthenticatedIdentity> authenticate(String authorization, String application) {
+        String token = Authorizer.token(authorization);
         Claims claims = tokens.verifyAnyAudience(token);
         if (application == null && claims.audience().size() != 1) throw ApiException.bad("多受众会话需要指定目标应用");
         String target = application == null ? claims.audience().get(0) : application;
         if (!claims.audience().contains(target)) throw ApiException.unauthorized();
-        boolean course = "course-project-management".equals(target);
         return reads.view(Credentials.hash(token), claims.audience().get(0), target, claims.subject())
-                .map(view -> response(view, course, command.route(), command.code()));
+                .map(view -> new AuthenticatedIdentity(target, view));
     }
 
-    private IdentityResult response(IdentityGateway.View view, boolean course, String route, String code) {
+    public IdentityResult read(AuthenticatedIdentity identity, String route, String code) {
+        IdentityGateway.View view = identity.view();
+        boolean course = "course-project-management".equals(identity.application());
         List<String> ui = course ? view.permissions().stream()
                 .filter(IdentityProtocolCatalogService.COURSE_UI_PERMISSIONS::contains).toList() : view.permissions();
         List<String> operations = course ? view.operations().stream()

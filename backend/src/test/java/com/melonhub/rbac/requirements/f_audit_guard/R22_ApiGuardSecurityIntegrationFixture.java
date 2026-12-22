@@ -9,6 +9,7 @@ import java.util.stream.Stream;
 /** 对应需求：R22（见 doc/requirements.md）。 */
 abstract class R22_ApiGuardSecurityIntegrationFixture extends SecurityIntegrationSupport {
     protected static final String HEALTH = "/api/health", USERS = "/api/admin/users";
+    protected static final String ALLOWED_ORIGIN = "http://localhost:5174";
     protected static final String TRACE = "X-Request-Id", ACCEPTABLE = "trace-12345678", UNSAFE = "bad id with spaces";
     protected static final List<String> NON_CANONICAL = List.of("/api;x=1/admin/users", "/%61pi/admin/users",
             "/api/admin;x/users", "/api/%61dmin/departments", "/api/admin/../admin/users", "/api//admin/users",

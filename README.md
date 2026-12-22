@@ -11,7 +11,7 @@ MelonHub 控制台也作为应用 `melonhub-console` 参与全局授权。打开
 | 能力 | 实现 |
 |---|---|
 | 授权与约束 | 用户与角色、角色与权限均支持基数、互斥、有向共现。全局角色可继承，按应用解析权限树和 API 目录 |
-| 安全 | Spring Security BCrypt 校验口令，AES-GCM 保护姓名和电话，HMAC-SHA256 验证用户及两类授权关系 |
+| 安全 | Spring Security 无状态过滤链保护 MVC 控制台、应用 API 及 FullPower 响应式身份查询，BCrypt 校验口令，AES-GCM 保护姓名和电话，HMAC-SHA256 验证用户及两类授权关系 |
 | 数据与日志 | MySQL、Spring Data JPA 与 Flyway 管理业务数据，Spring Data MongoDB 保存月度运行日志。Spring Cache 与 Redis 加速热读 |
 | 三套后端 | `MELONHUB_BACKEND_STRATEGY=structured`、`ddd` 或 `fullpower`。三套通过 Spring MVC 提供相同业务契约。FullPower 另有 WebFlux 和 Spring Data R2DBC 身份入口 |
 | 控制台与接入 | Vue 3、TypeScript、Ant Design Vue，统一控制台登录。Java SDK 2 直接使用用户访问令牌和目标应用 |

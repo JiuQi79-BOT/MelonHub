@@ -34,6 +34,8 @@ RBAC2   用户 ──全局授予──▶ 全局角色 ──权限关联──
 
 登录验证 BCrypt、用户可用性及目标应用登录权，创建数据库会话并签发带受众的身份令牌。每次读取验证有效会话及目标应用，解析尚未过期的授予和可用父角色，折算权限祖先及 API 映射。停用上级后其后代不能继续生效。角色名称、界面权限及接口操作码分别返回。
 
+MVC 使用无状态 Spring Security `SecurityFilterChain`。框架的 `AuthenticationFilter` 调用项目的认证提供者校验统一控制台会话、兼容管理员会话或应用密钥，授权链要求受保护接口已认证。请求上下文过滤器负责请求编号、响应安全头、登录限流和退役入口的 410 响应。控制台功能与业务对象范围由原用例检查。
+
 组织变更保留会话和全局授予。改登录标识、账号停用、凭据修改及强制下线会撤销相应会话。控制台功能与其可管理对象分别校验。课程内课程、教学班等对象归属继续由课程应用判断。
 
 ## 4. 存储、安全和性能
@@ -64,6 +66,8 @@ RBAC2   用户 ──全局授予──▶ 全局角色 ──权限关联──
 | 同步读与审计 | 策略内声明缓存，经端口访问基础设施 | 独立适配器 | 独立适配器及响应式缓存 |
 
 **高频路径**　两组代理在 FullPower 时把 POST /auth/login、GET /auth/me、GET /auth/api-permissions、GET /auth/api-permissions/{operationId}、GET /auth/permissions/{permission} 分发至 Reactor Netty。ReactiveIdentityHandler 调用 FullPowerReactiveIdentityService，数据库适配器使用 Spring DatabaseClient 与独立的 R2DBC 池。BCrypt 工作离开事件循环。注销、管理与治理经 MVC，授权与会话失效要在两个入口同时可见。
+
+FullPower 响应式入口在独立 Reactor Netty 服务上装配 Spring Security `SecurityWebFilterChain`。四条读取接口在认证阶段验证 JWT、活动会话及应用受众，处理器使用同一次认证读取的授权快照。登录继续走既有的账号校验与会话签发用例。
 
 **设计选择**　四种设计的九个维度、授权和共现用例、真实源码及测试入口见[四种设计比较](结构化设计与DDD设计的区别与联系.md)。函数式设计只比较纯计算、组合与外部副作用的边界。已有 record、Stream 和集合工厂可以直接用于三套实现。领域及包关系见[后端 UML 与代码导读](后端UML与代码导读.md)。
 

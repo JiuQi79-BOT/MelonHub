@@ -9,8 +9,8 @@ public interface ReactiveIdentityUseCase {
         @Override public String toString() { return "LoginCommand[redacted]"; }
     }
 
-    record ReadCommand(String authorization, String application, String route, String code) {
-        @Override public String toString() { return "ReadCommand[redacted]"; }
+    record AuthenticatedIdentity(String application, IdentityGateway.View view) {
+        @Override public String toString() { return "AuthenticatedIdentity[redacted]"; }
     }
 
     sealed interface IdentityResult permits LoginResult, ProfileResult, OperationsResult, AllowedResult, OperationResult {}
@@ -26,5 +26,6 @@ public interface ReactiveIdentityUseCase {
     record OperationResult(String operationId, boolean allowed) implements IdentityResult {}
 
     Mono<IdentityResult> login(LoginCommand command);
-    Mono<IdentityResult> read(ReadCommand command);
+    Mono<AuthenticatedIdentity> authenticate(String authorization, String application);
+    IdentityResult read(AuthenticatedIdentity identity, String route, String code);
 }

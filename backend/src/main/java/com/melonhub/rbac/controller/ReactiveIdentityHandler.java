@@ -6,7 +6,6 @@ import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.GlobalRateLimiter;
 import com.melonhub.rbac.security.RateLimiter;
-import com.melonhub.rbac.service.port.common.Authorizer;
 import com.melonhub.rbac.service.port.identity.ReactiveIdentityUseCase;
 import jakarta.validation.Validator;
 import java.util.*;
@@ -16,6 +15,7 @@ import org.springframework.core.codec.DecodingException;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.reactive.function.server.*;
 import org.springframework.web.server.ServerWebInputException;
 import reactor.core.publisher.Mono;
@@ -49,11 +49,13 @@ public class ReactiveIdentityHandler {
     public Mono<ServerResponse> handle(ServerRequest request, String id, String route) {
         long start = System.nanoTime();
         return Mono.defer(() -> {
-            Authorizer.path(request.uri().getRawPath());
             if (route.equals("/auth/login")) return login(request);
-            return identity.read(new ReactiveIdentityUseCase.ReadCommand(request.headers().firstHeader("Authorization"),
-                    request.headers().firstHeader("X-MelonHub-Application"), route,
-                    request.pathVariables().values().stream().findFirst().orElse("")));
+            return request.principal().ofType(Authentication.class)
+                    .map(Authentication::getPrincipal)
+                    .ofType(ReactiveIdentityUseCase.AuthenticatedIdentity.class)
+                    .switchIfEmpty(Mono.error(ApiException.unauthorized()))
+                    .map(principal -> identity.read(principal, route,
+                            request.pathVariables().values().stream().findFirst().orElse("")));
         }).flatMap(result -> response(HttpStatus.OK,id).bodyValue(result))
                 .onErrorResume(error -> problem(error, id))
                 .doOnNext(r -> log.info("HTTP requestId={} method={} route={} status={} durationMs={} thread={}",

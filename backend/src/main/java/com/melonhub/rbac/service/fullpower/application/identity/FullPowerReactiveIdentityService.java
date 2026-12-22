@@ -17,7 +17,11 @@ public class FullPowerReactiveIdentityService implements ReactiveIdentityUseCase
         return catalog.login(command);
     }
 
-    @Override public Mono<IdentityResult> read(ReadCommand command) {
-        return catalog.read(command);
+    @Override public Mono<AuthenticatedIdentity> authenticate(String authorization, String application) {
+        return catalog.authenticate(authorization, application);
+    }
+
+    @Override public IdentityResult read(AuthenticatedIdentity identity, String route, String code) {
+        return catalog.read(identity, route, code);
     }
 }
