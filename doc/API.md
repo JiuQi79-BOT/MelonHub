@@ -95,6 +95,8 @@
 
 管理端统一使用 Authorization 头。约束资源在 /api/admin/authorization/constraints 下，GET 列表、POST 创建、PUT /{id} 更新、PUT /{id}/enabled 切换和 DELETE /{id} 删除。GET /status 传 userId、roleId 或 applicationId，应用视图按已有关系组汇总违规数量。修改角色时可用 PUT /api/admin/authorization/users/{id}/roles 提交完整 roleIds 数组，在同一事务内判断有向共现。
 
+用户侧从有效授予展开父角色，角色侧汇总本角色和祖先显式配置的权限。按 ID 去重，自动推导的导航上级不参与静态约束计数。修改祖先会检查受影响的子角色及用户。若直接授权与继承授权互斥，返回 `409 CONSTRAINT_MUTUAL_EXCLUSION`，`violations` 给出规则编号，原关系保持不变。
+
 | 参数 | 语义 |
 |---|---|
 | scope | USER_ROLE 或 ROLE_PERMISSION |

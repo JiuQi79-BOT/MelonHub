@@ -20,6 +20,12 @@ MelonHub 控制台也作为应用 `melonhub-console` 参与全局授权。打开
 
 **接入变更** 管理端统一使用 `/api/admin/authorization`。业务端从 `/auth/login` 获取令牌，按应用读取身份及权限，取消按部门切换的授权流程。SDK 1.x 客户端需要接入 [SDK 2](sdk/java/README.md)。课程应用保留原身份、权限编码和接口目录。
 
+## 独立运行与验收
+
+使用 `structured`、`ddd` 或 `fullpower` Maven profile 可独立构建一个后端。每份单策略 JAR 都可在没有另外两个实现的环境启动，只有 FullPower 包含响应式高频入口。详见[独立打包与七大设计原则](doc/ARCHITECTURE.md#principles)。
+
+从[需求规格第 1 节](doc/requirements.md)查看外部应用、权限树、继承和互斥的验收场景。[真实页面演练](scripts/verify-rbac-ui.py)会向本机空白演练环境写入数据，使用方法与结果见[验证记录](doc/验证记录.md)。
+
 ## 文档
 
 - **[业务术语表](CONTEXT.md)**：MelonHub 领域与平台核心术语及边界定义。
