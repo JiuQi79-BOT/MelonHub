@@ -8,10 +8,12 @@ public interface ConstraintRepository {
     void delete(long id);
     void lock();
     Set<Long> roles(long user);
-    Set<Long> filter(ConstraintScope scope, Set<Long> values, long applicationId);
-    Set<Long> permissions(long role);
+    /** 角色静态关系快照，不包含由页面路径推导的导航节点。 */
+    record Links(Set<Long> parents, Set<Long> permissions) {}
+    Map<Long, Links> roleLinks();
+    Set<Long> applicationPermissions(long applicationId);
+    Map<Long, Set<Long>> holders(Set<Long> affectedRoles);
 
     /** 应用审查同时保留全局关系与应用内投影，避免对每个主体反复查询。 */
     record Sample(ConstraintScope scope, ConstraintContext complete, ConstraintContext inApplication) {}
-    List<Sample> samples(long applicationId);
 }

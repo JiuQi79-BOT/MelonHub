@@ -1,6 +1,7 @@
 package com.melonhub.rbac.service.ddd.application.constraint;
 
 import com.melonhub.rbac.service.port.constraint.*;
+import com.melonhub.rbac.service.ddd.domain.model.ConstraintGraph;
 import com.melonhub.rbac.service.port.audit.AuditWriter;
 import com.melonhub.rbac.service.port.error.ApiException;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,23 +62,54 @@ public class DddConstraintService implements ConstraintUseCase {
         }
         long user = userId == null ? 0 : userId;
         long role = roleId == null ? 0 : roleId;
+        ConstraintGraph graph = new ConstraintGraph(repository.roleLinks());
         ConstraintContext state = new ConstraintContext(user, role,
-                user == 0 ? Set.of() : repository.roles(user),
-                role == 0 ? Set.of() : repository.permissions(role), applicationId == null ? 0 : applicationId, "status");
-        return evaluate(user == 0 ? ConstraintScope.ROLE_PERMISSION : ConstraintScope.USER_ROLE, state);
+                user == 0 ? Set.of() : graph.ancestors(repository.roles(user)),
+                role == 0 ? Set.of() : graph.permissions(role), applicationId == null ? 0 : applicationId, "status");
+        return evaluate(user == 0 ? ConstraintScope.ROLE_PERMISSION : ConstraintScope.USER_ROLE, state, graph);
     }
 
     @Override
     public void validate(ConstraintScope scope, ConstraintContext context) {
-        List<ConstraintViolation> errors = evaluate(scope, context).violations();
+        ConstraintGraph graph = new ConstraintGraph(repository.roleLinks());
+        ConstraintContext state = scope == ConstraintScope.USER_ROLE
+                ? new ConstraintContext(context.userId(), context.roleId(), graph.ancestors(context.roleIds()),
+                        context.permissionIds(), context.applicationId(), context.operation()) : context;
+        List<ConstraintViolation> errors = evaluate(scope, state, graph).violations();
         if (!errors.isEmpty()) throw new ConstraintConflict(errors);
+    }
+
+    @Override
+    public void validateRoleChange(long roleId, Set<Long> parents, Set<Long> permissions) {
+        List<ConstraintDefinition> enabled = list().stream().filter(ConstraintDefinition::enabled).toList();
+        if (enabled.isEmpty()) return;
+        Map<Long, ConstraintRepository.Links> links = new HashMap<>(repository.roleLinks());
+        links.put(roleId, new ConstraintRepository.Links(parents, permissions));
+        ConstraintGraph graph = new ConstraintGraph(links);
+        Set<Long> changed = graph.descendants(Set.of(roleId));
+        Map<Long, ConstraintViolation> failures = new TreeMap<>();
+        if (enabled.stream().anyMatch(rule -> rule.scope() == ConstraintScope.ROLE_PERMISSION)) {
+            for (long id : changed) {
+                ConstraintContext next = new ConstraintContext(0, id, Set.of(), graph.permissions(id), 0, "role.permissions");
+                evaluate(ConstraintScope.ROLE_PERMISSION, next, graph).violations()
+                        .forEach(v -> failures.putIfAbsent(v.constraintId(), v));
+            }
+        }
+        if (roleId != 0 && enabled.stream().anyMatch(rule -> rule.scope() == ConstraintScope.USER_ROLE)) {
+            repository.holders(changed).forEach((user, ids) -> {
+                ConstraintContext next = new ConstraintContext(user, roleId, graph.ancestors(ids), Set.of(), 0, "role.parents");
+                evaluate(ConstraintScope.USER_ROLE, next, graph).violations()
+                        .forEach(v -> failures.putIfAbsent(v.constraintId(), v));
+            });
+        }
+        if (!failures.isEmpty()) throw new ConstraintConflict(List.copyOf(failures.values()));
     }
 
     private long app(ConstraintDefinition rule) {
         return ((Number) rule.params().getOrDefault("applicationId", 0)).longValue();
     }
 
-    private ConstraintResult evaluate(ConstraintScope scope, ConstraintContext state) {
+    private ConstraintResult evaluate(ConstraintScope scope, ConstraintContext state, ConstraintGraph graph) {
         String key = scope == ConstraintScope.USER_ROLE ? "userId" : "roleId";
         long subject = scope == ConstraintScope.USER_ROLE ? state.userId() : state.roleId();
         java.util.function.Predicate<ConstraintDefinition> applies = d -> d.enabled() && d.scope() == scope
@@ -86,9 +118,7 @@ public class DddConstraintService implements ConstraintUseCase {
                     || app(d) == 0 || app(d) == state.applicationId());
         Function<ConstraintDefinition, ConstraintContext> projected = d -> {
             if (app(d) == 0) return state;
-            return new ConstraintContext(state.userId(), state.roleId(),
-                    repository.filter(ConstraintScope.USER_ROLE, state.roleIds(), app(d)),
-                    repository.filter(ConstraintScope.ROLE_PERMISSION, state.permissionIds(), app(d)), app(d), state.operation());
+            return graph.project(scope, state, app(d), repository.applicationPermissions(app(d)));
         };
         List<ConstraintDefinition> rules = repository.all().stream().filter(applies).toList();
         return new ConstraintResult(rules, new com.melonhub.rbac.service.ddd.domain.collaboration.Rbac2DomainService()
@@ -100,7 +130,20 @@ public class DddConstraintService implements ConstraintUseCase {
         List<ConstraintDefinition> rules = list().stream().filter(ConstraintDefinition::enabled)
                 .filter(d -> app(d) == 0 || app(d) == applicationId).toList();
         if (rules.isEmpty()) return new ConstraintResult(rules, List.of());
-        List<ConstraintRepository.Sample> samples = repository.samples(applicationId);
+        ConstraintGraph graph = new ConstraintGraph(repository.roleLinks());
+        Set<Long> allowed = repository.applicationPermissions(applicationId);
+        Set<Long> affected = graph.rolesInApplication(allowed);
+        List<ConstraintRepository.Sample> samples = new ArrayList<>();
+        for (long id : affected) {
+            ConstraintContext all = new ConstraintContext(0, id, Set.of(), graph.permissions(id), applicationId, "status");
+            samples.add(new ConstraintRepository.Sample(ConstraintScope.ROLE_PERMISSION, all,
+                    graph.project(ConstraintScope.ROLE_PERMISSION, all, applicationId, allowed)));
+        }
+        repository.holders(affected).forEach((id, ids) -> {
+            ConstraintContext all = new ConstraintContext(id, 0, graph.ancestors(ids), Set.of(), applicationId, "status");
+            samples.add(new ConstraintRepository.Sample(ConstraintScope.USER_ROLE, all,
+                    graph.project(ConstraintScope.USER_ROLE, all, applicationId, allowed)));
+        });
         List<ConstraintViolation> errors = new ArrayList<>();
         for (ConstraintDefinition rule : rules) {
             ConstraintChecker checker = checkers.stream().filter(c -> c.supports(rule.type())).findFirst().orElse(null);

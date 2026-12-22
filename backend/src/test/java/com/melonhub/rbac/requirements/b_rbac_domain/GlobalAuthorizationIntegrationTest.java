@@ -1150,4 +1150,65 @@ class GlobalAuthorizationIntegrationTest extends SecurityIntegrationSupport {
         send(get(catalog), null).andExpect(jsonPath("$").isEmpty());
         send(get(permissionPath(a1)), null).andExpect(jsonPath("$[?(@.code == 'orders:read')]").isEmpty());
     }
+
+    @Test
+    void inheritedPermissionsCannotBypassExclusionAndParentEditsCheckDescendants() throws Exception {
+        long issuer = role(Set.of(buttonOne), Set.of());
+        long reader = role(Set.of(), Set.of(issuer));
+        long reviewer = role(Set.of(loginTwo), Set.of());
+        role(Set.of(buttonOne), Set.of(reviewer));
+        long rule = constraint("ROLE_PERMISSION", "MUTUAL_EXCLUSION",
+                Map.of("leftPermissionId", buttonOne, "rightPermissionId", loginTwo));
+        send(post(AUTHORIZATION + "/roles"), new RoleInput("bad-child", "冲突", "", true, Set.of(reader), Set.of(loginTwo)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONSTRAINT_MUTUAL_EXCLUSION"));
+        send(get(AUTHORIZATION + "/constraints/status").param("applicationId", Long.toString(a1)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.violations[0].constraintId").value(rule));
+        send(put(AUTHORIZATION + "/roles/" + issuer), new RoleInput("edited", "变更", "", true,
+                Set.of(), Set.of(buttonOne, loginTwo))).andExpect(status().isConflict());
+    }
+
+    @Test
+    void editingAncestorChecksEveryExistingChildBeforeWriting() throws Exception {
+        long parent = role(Set.of(pageOne), Set.of());
+        long middle = role(Set.of(), Set.of(parent));
+        long child = role(Set.of(buttonOne), Set.of(middle));
+        constraint("ROLE_PERMISSION", "MUTUAL_EXCLUSION",
+                Map.of("leftPermissionId", buttonOne, "rightPermissionId", loginTwo));
+        send(put(AUTHORIZATION + "/roles/" + parent), new RoleInput("parent", "查询", "", true, Set.of(), Set.of(loginTwo)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONSTRAINT_MUTUAL_EXCLUSION"));
+        send(get(AUTHORIZATION + "/constraints/status").param("roleId", Long.toString(child)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.violations").isEmpty());
+    }
+
+    @Test
+    void inheritedRolesCannotBypassMutualExclusionOrStatus() throws Exception {
+        long left = role(Set.of(loginOne), Set.of());
+        long right = role(Set.of(loginTwo), Set.of());
+        long child = role(Set.of(), Set.of(left));
+        long third = role(Set.of(), Set.of());
+        send(put(grantPath(child)), Map.of()).andExpect(status().isOk());
+        send(put(grantPath(third)), Map.of()).andExpect(status().isOk());
+        constraint("USER_ROLE", "MUTUAL_EXCLUSION", Map.of("leftRoleId", left, "rightRoleId", right));
+        send(put(grantPath(right)), Map.of()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONSTRAINT_MUTUAL_EXCLUSION"));
+        send(put(AUTHORIZATION + "/roles/" + third), new RoleInput("third", "新增继承", "", true, Set.of(right), Set.of()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONSTRAINT_MUTUAL_EXCLUSION"));
+        constraint("USER_ROLE", "CARDINALITY", Map.of("maximum", 2));
+        send(get(AUTHORIZATION + "/constraints/status").param("userId", Long.toString(user)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.violations[0].code").value("CONSTRAINT_CARDINALITY"));
+    }
+
+    @Test
+    void inheritedCompanionCountsOnceAcrossDiamondWithoutAutomaticMenuAncestors() throws Exception {
+        long parent = role(Set.of(pageOne), Set.of());
+        long left = role(Set.of(), Set.of(parent));
+        long right = role(Set.of(), Set.of(parent));
+        constraint("ROLE_PERMISSION", "CO_OCCURRENCE", Map.of("requiredPermissionId", buttonOne, "companionPermissionId", pageOne));
+        constraint("ROLE_PERMISSION", "CARDINALITY", Map.of("applicationId", a1, "maximum", 2));
+        long child = role(Set.of(buttonOne), Set.of(left, right));
+        send(get(AUTHORIZATION + "/constraints/status").param("roleId", Long.toString(child)), null)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.violations").isEmpty());
+        send(put(AUTHORIZATION + "/roles/" + parent), new RoleInput("parent", "父角色", "", true, Set.of(), Set.of()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONSTRAINT_CO_OCCURRENCE"));
+    }
 }
