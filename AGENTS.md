@@ -7,9 +7,9 @@
 
 2026-11-26 验收环境使用 Docker Swarm。PR #8 合并后的代码基线为 `8bd2fcd`；为补充 RBAC1 角色层级，MelonHub 后端当前镜像为 `melonhub-backend:rbac1-d1f4d36`，前端镜像为 `melonhub-frontend:rbac1-d1f4d36-role-select-fix-20261126`，采用默认 `structured` 策略；前端保留 `3c85d8a-origin-fix`。MySQL 使用 `lab_mysql` 的 `melonhub_rbac`，正式库已应用至 V17，Redis 关闭。服务器端口与更新步骤见 `deploy/README.md`，镜像、副本和实际验证范围见 `doc/验证记录.md`。本机开发是独立流程。
 
-2026-12-12 起，下一版改造目标为统一用户、跨应用全局角色、应用内权限树、组织与功能授权分离，以及 MelonHub 自身纳入统一授权。具体目标与已确认规则见 `doc/统一身份与授权模型改造基线.md`。管理员切换时先为指定的新统一用户赋予平台管理角色并核验，再清理旧独立管理员身份和会话。员工组织关系按“分公司 + 部门”建立。接口适配等老师原始接口清单和第二个接入应用调用契约齐备后启动。目标规则与本文件中的旧授权规则冲突时，改造工作按新基线执行。数据库、凭据、部署和共享环境的安全约束继续有效。
+2026-12-12 起，下一版改造目标为统一用户、跨应用全局角色、应用内权限树、组织与功能授权分离，以及 MelonHub 自身纳入统一授权。具体目标与已确认规则见 `doc/archive/统一身份与授权模型改造基线.md`。管理员切换时先为指定的新统一用户赋予平台管理角色并核验，再清理旧独立管理员身份和会话。员工组织关系按“分公司 + 部门”建立。接口适配等老师原始接口清单和第二个接入应用调用契约齐备后启动。目标规则与本文件中的旧授权规则冲突时，改造工作按新基线执行。数据库、凭据、部署和共享环境的安全约束继续有效。
 
-2026-12-14 正式 MelonHub 前后端镜像均为 `authorization-84dfec871abd`，正式库已应用至 V34。控制台使用统一身份 `admin`，一次性初始化已关闭，旧管理员身份与旧入口已停用。课程单体继续使用兼容授权，课程全局开关保持关闭。正式员工与组织来源文件尚未导入。部署证据和剩余差异见 `doc/验证记录.md` 与 `doc/答辩整改验收记录.md`。
+2026-12-14 正式 MelonHub 前后端镜像均为 `authorization-84dfec871abd`，正式库已应用至 V34。控制台使用统一身份 `admin`，一次性初始化已关闭，旧管理员身份与旧入口已停用。课程单体继续使用兼容授权，课程全局开关保持关闭。正式员工与组织来源文件尚未导入。部署证据和剩余差异见 `doc/验证记录.md` 与 `doc/archive/答辩整改验收记录.md`。
 
 ## 1. 用户要求与边界
 
@@ -20,7 +20,7 @@
 手机完整流程复验补修：仅改 4 个前端文件。手机日期/时间及双月份面板纵向排列、固定在屏幕内且可滚动；权限元数据列改“动作”、审计列改“事件”，避免被手机样式误当成“操作”按钮列；诊断的跨部门警告只在已有其他当前部门时显示。详情见 `doc/验证记录.md` 第 1.0.2 节。
 
 - 当前运行版本定位：公司内部统一权限平台，为 20+ 业务软件通过 API 提供 RBAC 授权；现行授权域为 部门 × 软件，切换部门使旧上下文失效。
-- 下一版本目标：统一用户身份、跨应用全局角色、应用内权限树、组织成员关系与功能授权分离、MelonHub 自身纳入统一授权。具体契约见 `doc/统一身份与授权模型改造基线.md`。继续使用企业级 RBAC，不做 OAuth/OIDC/IdP/SSO；前端使用 Ant Design Vue 4 高密度控制台，Redis 缓存失效要求按目标模型扩展。
+- 下一版本目标：统一用户身份、跨应用全局角色、应用内权限树、组织成员关系与功能授权分离、MelonHub 自身纳入统一授权。具体契约见 `doc/archive/统一身份与授权模型改造基线.md`。继续使用企业级 RBAC，不做 OAuth/OIDC/IdP/SSO；前端使用 Ant Design Vue 4 高密度控制台，Redis 缓存失效要求按目标模型扩展。
 - 说明文档统一中文，放在 `doc/`，README 链接；保留一键启动和一键停止脚本；IDEA 可维护运行，但图形界面启动未实测，不能描述为已验证。
 - 本机开发可复用已有 Docker MySQL `xmudemo-mysql`（8.3.0，卷 `xmudemo_db_data`），只使用 `melonhub_rbac` 和 `melonhub_rbac_test`。当前根目录 `.env` 的 `SPRING_PROFILES_ACTIVE=cloud`，配置的正式 schema 为 `melonhub_rbac`；只有显式切换为 `local` 才使用本机数据库配置。不得修改其他应用的数据库、数据或容器，不重建 Swarm、不删除持久化目录、不执行实验初始化 SQL。名为 backend 的 Compose 项目是 PostgreSQL，与本项目无关。
 - Redis 只用本项目专用容器 `melonhub-redis`（标签 `com.melonhub.role=cache`，`127.0.0.1:6380`）。Docker 中其他 Redis 不得使用或修改；脚本对没有该标签的同名容器拒绝操作。
@@ -42,7 +42,7 @@
 
 后端包 `com.melonhub.rbac`，根包只保留 `RbacApplication`（启用定时任务）。PR #8 后入口统一依赖 `service.port` 的 10 个 `*UseCase`；启动时以 `melonhub.backend-strategy=structured|ddd` 选择 `service.structured.Structured*Service` 或 `service.ddd.application.Ddd*Service`。DDD 领域模型与端口位于 `service.ddd.domain`，适配器位于 `service.ddd.infrastructure`。下文历史简称 `RbacService`、`AuthService` 等指对应职责，并非根 service 包仍有这些旧类；结构化树规则为 `StructuredAdminHierarchyProcedures`，DDD 为 `AdminHierarchy`。类图与源码对应见 `doc/后端UML与代码导读.md`。
 
-老师课程系统的实际运行包已只读核对，当前经 `/auth/me` 获取权限；未发现 `resetCourseToApplication`、`setClassTeachers`、`listUsers` 或 `/auth/api-permissions` 调用，不因 OpenAPI 中出现 operationId 就增加映射。版本证据和静态核对限制见 `doc/课程权限接入核对.md`。
+老师课程系统的实际运行包已只读核对，当前经 `/auth/me` 获取权限；未发现 `resetCourseToApplication`、`setClassTeachers`、`listUsers` 或 `/auth/api-permissions` 调用，不因 OpenAPI 中出现 operationId 就增加映射。版本证据和静态核对限制见 `doc/archive/课程权限接入核对.md`。
 
 职责速查：
 
@@ -69,7 +69,7 @@ Controller、Service 不直接使用 EntityManager 或仓库查询，持久化�
 
 ## 3. 现行版本核心权限模型（迁移前基线）
 
-本节记录当前代码行为与旧数据约束。统一身份改造按 `doc/统一身份与授权模型改造基线.md` 执行；迁移完成前不要把目标模型描述为现行能力。
+本节记录当前代码行为与旧数据约束。统一身份改造按 `doc/archive/统一身份与授权模型改造基线.md` 执行；迁移完成前不要把目标模型描述为现行能力。
 
 RBAC1，隔离域 `(department_id, application_id)`。用户与角色、角色与权限多对多，没有用户直接权限；角色可在同一隔离域内继承父角色权限，拒绝循环和跨域继承；不引入 ABAC、职责分离、通配权限或业务规则。权限编码区分大小写，resource/action 仅为元数据。角色分配可带 `expires_at`，所有查询只计入未到期分配；到期是分配的属性，不是新规则。
 

@@ -43,13 +43,11 @@ MelonHub 控制台也作为应用 `melonhub-console` 参与全局授权。打开
 - [Java SDK 说明](sdk/java/README.md)：业务后端接入客户端、Spring Boot 注解与 Webhook 验签。
 - [统一身份联调说明](doc/统一身份联调.md)：课程登录、组织目录、审计范围及安全初始化。
 - [需求与验收对照](doc/需求与验收对照.md)
-- [统一身份与授权模型改造基线](doc/统一身份与授权模型改造基线.md)
-- [答辩整改逐项验收记录](doc/答辩整改验收记录.md)
-- [MongoDB 员工数据导入](doc/MongoDB员工数据导入.md)
+- [三套后端 W01–W10 验收索引](doc/codex-worklist-three-impl.md)
 - [双系统操作手册](doc/双系统操作手册.md)
 - [领域模型总图](doc/uml/domain-model.svg)及[后端 UML 与代码导读](doc/后端UML与代码导读.md)
 - [结构化、DDD、满血模型和函数式设计比较](doc/四种后端设计比较.md)
-- [课程权限接入核对](doc/课程权限接入核对.md)：老师课程系统实际运行镜像、身份客户端及操作权限调用边界。
+- [历史文档归档](doc/archive/README.md)：旧版验收、迁移及联调记录。
 
 ## 本机开发
 
@@ -103,7 +101,7 @@ Invoke-RestMethod http://127.0.0.1:8080/api/health
 | `backend/.../cache` | Redis 权限缓存与失效协议 |
 | `backend/.../security` | 统一鉴权、全局与实例内限流、TOTP、管理员权限、凭据生成与哈希 |
 | `backend/.../dto`、`exception`、`config` | 请求校验、统一错误、数据库目标保护与 Redis 配置 |
-| `backend/src/main/resources/db/migration` | SQL 迁移与 Java V38、V40、V41 共同执行。正式环境版本见 [验证记录](doc/验证记录.md)，隔离升级与还原见 [答辩整改验收记录](doc/答辩整改验收记录.md) |
+| `backend/src/main/resources/db/migration` | SQL 迁移与 Java V38、V40、V41 共同执行。正式环境版本见 [验证记录](doc/验证记录.md)，隔离升级与还原见 [答辩整改验收记录](doc/archive/答辩整改验收记录.md) |
 | `frontend/src` | 控制台页面、共享组件、主题、状态与请求封装 |
 | `sdk/java` | Java 业务侧 SDK（独立 Maven 工程） |
 | `scripts` | 一键启停、Redis 容器管理、测试与云端检查 |

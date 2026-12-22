@@ -1,8 +1,10 @@
 # 员工数据导入与 MongoDB 日志说明
 
+> 历史档案。现行行为请查阅[架构说明](../ARCHITECTURE.md)、[接口说明](../API.md)和[验证记录](../验证记录.md)。
+
 ## V41 现行口径
 
-当前员工、组织和授权写入 MySQL。MongoDB 只承担运行日志。当前测试使用 `scripts/generate-test-import.py` 生成虚构夹具，以 R02a 和 SourceOrganizationImportHttpIntegrationTest 在专用 MySQL 验证。下方旧 MongoDB 导入流程已退役，不得用于现网。 详见[架构](ARCHITECTURE.md)及[验证记录](验证记录.md)。
+当前员工、组织和授权写入 MySQL。MongoDB 只承担运行日志。当前测试使用 `scripts/generate-test-import.py` 生成虚构夹具，以 R02a 和 SourceOrganizationImportHttpIntegrationTest 在专用 MySQL 验证。下方旧 MongoDB 导入流程已退役，不得用于现网。 详见[架构](../ARCHITECTURE.md)及[验证记录](../验证记录.md)。
 
 ## 以下为历史版本记录
 
