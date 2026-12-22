@@ -43,6 +43,10 @@ class StubServer implements AutoCloseable {
         return hits.getOrDefault(method + " " + path, new AtomicInteger()).get();
     }
 
+    int totalHits() {
+        return hits.values().stream().mapToInt(AtomicInteger::get).sum();
+    }
+
     private void dispatch(HttpExchange exchange) throws IOException {
         String key = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
         hits.computeIfAbsent(key, k -> new AtomicInteger()).incrementAndGet();

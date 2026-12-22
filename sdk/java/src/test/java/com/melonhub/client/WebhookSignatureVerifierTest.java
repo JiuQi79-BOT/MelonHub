@@ -1,53 +1,64 @@
 package com.melonhub.client;
 
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 对应需求：R27（见 doc/requirements.md）。 */
+/** 对应需求：R15、R27（见 doc/requirements.md）。 */
 class WebhookSignatureVerifierTest {
-
     private static final String SECRET = "whsec_test";
-    private static final String BODY = "{\"type\":\"user.disabled\",\"applicationId\":2,\"data\":{\"externalId\":\"u1\"}}";
+    private static final String WRONG_SECRET = "other";
+    private static final String BODY = "{\"type\":\"user.sessions.revoked\",\"applicationId\":2,\"data\":{\"externalId\":\"u1\"}}";
+    private static final String WRONG_BODY = BODY.replace("u1", "u2");
+    private static final long TOLERANCE = 300;
+    private static final long CUSTOM_TOLERANCE = 60;
+    private static final List<Long> OUTSIDE_TOLERANCE = List.of(-TOLERANCE - 1, TOLERANCE + 60);
+    private static final List<String> MALFORMED = Arrays.asList(null, "", " ", "v1=abc", "t=abc,v1=def",
+            "t=1760000000", "timestamp=1760000000,v1=abc", "t=1760000000,v1=abc,invalid");
+    private static final long FIXTURE_TIMESTAMP = 1_760_000_000L;
+    private static final String FIXTURE_SIGNATURE = "t=1760000000,v1=7e59220d52fc5a26523060227351303c3964605e13656212d91481ff6a05538d";
 
     @Test
-    @DisplayName("R27 SDK Webhook 签名生成与校验往返通过")
-    void roundTripSucceeds() {
+    void signingMatchesTheHmacInteroperabilityFixture() {
+        assertThat(WebhookSignatureVerifier.sign(SECRET, FIXTURE_TIMESTAMP, BODY)).isEqualTo(FIXTURE_SIGNATURE);
+    }
+
+    @Test
+    void acceptsValidSignedBodyAndBothConfiguredAndDefaultWindows() {
         long now = Instant.now().getEpochSecond();
-        String header = WebhookSignatureVerifier.sign(SECRET, now, BODY);
-        assertThat(WebhookSignatureVerifier.verify(SECRET, header, BODY, 300)).isTrue();
+        assertThat(WebhookSignatureVerifier.verify(SECRET, WebhookSignatureVerifier.sign(SECRET, now, BODY), BODY)).isTrue();
+        assertThat(WebhookSignatureVerifier.verify(SECRET,
+                WebhookSignatureVerifier.sign(SECRET, now + TOLERANCE, BODY), BODY, TOLERANCE)).isTrue();
+        assertThat(WebhookSignatureVerifier.verify(SECRET,
+                WebhookSignatureVerifier.sign(SECRET, now + CUSTOM_TOLERANCE, BODY), BODY, CUSTOM_TOLERANCE)).isTrue();
     }
 
     @Test
-    @DisplayName("R27 SDK Webhook 验签拒绝错误密钥")
-    void rejectsWrongSecret() {
-        String header = WebhookSignatureVerifier.sign("other", Instant.now().getEpochSecond(), BODY);
-        assertThat(WebhookSignatureVerifier.verify(SECRET, header, BODY, 300)).isFalse();
+    void rejectsPastAndFutureTimestampsOutsideTolerance() {
+        long now = Instant.now().getEpochSecond();
+        for (long offset : OUTSIDE_TOLERANCE) {
+            assertThat(WebhookSignatureVerifier.verify(SECRET,
+                    WebhookSignatureVerifier.sign(SECRET, now + offset, BODY), BODY)).isFalse();
+        }
     }
 
     @Test
-    @DisplayName("R27 SDK Webhook 验签拒绝超出时间容差的重放请求")
-    void rejectsTimestampOutsideTolerance() {
-        long old = Instant.now().getEpochSecond() - 600;
-        String header = WebhookSignatureVerifier.sign(SECRET, old, BODY);
-        assertThat(WebhookSignatureVerifier.verify(SECRET, header, BODY, 300)).isFalse();
+    void rejectsWrongSecretAndChangedRawBody() {
+        long now = Instant.now().getEpochSecond();
+        String correct = WebhookSignatureVerifier.sign(SECRET, now, BODY);
+        String wrongKey = WebhookSignatureVerifier.sign(WRONG_SECRET, now, BODY);
+        assertThat(WebhookSignatureVerifier.verify(SECRET, correct, WRONG_BODY)).isFalse();
+        assertThat(WebhookSignatureVerifier.verify(SECRET, wrongKey, BODY)).isFalse();
     }
 
     @Test
-    @DisplayName("R27 SDK Webhook 验签拒绝被篡改的请求体")
-    void rejectsTamperedBody() {
-        String header = WebhookSignatureVerifier.sign(SECRET, Instant.now().getEpochSecond(), BODY);
-        assertThat(WebhookSignatureVerifier.verify(SECRET, header, BODY.replace("u1", "u2"), 300)).isFalse();
-    }
-
-    @Test
-    @DisplayName("R27 SDK Webhook 验签拒绝格式非法的签名头")
-    void rejectsMalformedHeader() {
-        assertThat(WebhookSignatureVerifier.verify(SECRET, null, BODY, 300)).isFalse();
-        assertThat(WebhookSignatureVerifier.verify(SECRET, "v1=abc", BODY, 300)).isFalse();
-        assertThat(WebhookSignatureVerifier.verify(SECRET, "t=abc,v1=def", BODY, 300)).isFalse();
+    void rejectsEmptyMissingAndMalformedSignatureFields() {
+        for (String header : MALFORMED) {
+            assertThat(WebhookSignatureVerifier.verify(SECRET, header, BODY)).isFalse();
+        }
     }
 }
