@@ -53,7 +53,7 @@ I ..> D
 I ..> Shared
 package "service.port.identity.IdentityGateway" as Gateway {}
 package "security.integrity" as Protection {}
-package "config.ReactiveRoutes" as Netty {}
+package "config.ReactiveRoutes（仅 FullPower）" as Netty {}
 package "Spring Data R2DBC" as R2 {}
 Netty ..> Port
 FApp ..> Gateway
@@ -71,7 +71,7 @@ Model ..> Value
 note bottom of Port
 15 个同步用例接口，按业务子包组织。
 另有 FullPower 专用 ReactiveIdentityUseCase。
-实现关系在类图中展开；包之间画编译期依赖。
+每份单策略制品仅编译对应实现。
 end note
 note bottom of D
 领域规则与端口不依赖 Spring/JPA。

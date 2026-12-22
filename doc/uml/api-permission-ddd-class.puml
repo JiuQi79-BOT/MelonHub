@@ -2,36 +2,47 @@
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-skinparam classBackgroundColor #F1F6FC
-skinparam classBorderColor #407094
-skinparam ArrowColor #407094
-title 统一身份 API 权限查询 · ddd
-class IdentityController {
-  apiPermission()
-}
-interface IdentityProtocolUseCase {
-  checkApiPermission()
-}
-class DddIdentityProtocolService {
-  checkApiPermission()
-  target()
-}
-interface ApiCatalogUseCase {
-  decideAuthorityCode()
-}
+title DDD  /  应用 API 授权判定
+' cell C'
 class DddApiCatalogService {
-  decideAuthorityCode()
-  effectiveIds()
-  allows()
+  - dao: AuthorizationStore
+  - authorization: AuthorizationUseCase
+  --
+  + decideAuthorityCode(user, app, authorityCode)
+  - effectiveIds(user, app)
+  - {static} allows(operation, ids)
 }
+' cell N'
+interface ApiCatalogUseCase {
+  --
+  + decideAuthorityCode(user, app, authorityCode)
+}
+' cell E'
+interface AuthorizationStore {
+  --
+  + operations(app)
+}
+' cell W'
 interface AuthorizationUseCase {
-  effectivePermissions()
+  --
+  + effectivePermissions(userId, applicationId)
 }
-IdentityController --> IdentityProtocolUseCase
-IdentityProtocolUseCase <|.. DddIdentityProtocolService
-DddIdentityProtocolService --> IdentityTokenService
-DddIdentityProtocolService --> ApiCatalogUseCase
-ApiCatalogUseCase <|.. DddApiCatalogService
-DddApiCatalogService --> AuthorizationUseCase
-AuthorizationUseCase <|.. DddAuthorizationService
+' cell S'
+class ApplicationApi {
+  --
+  + permissionIds()
+  + enabled()
+  + authorityCode()
+}
+' cell NW'
+class DddIdentityProtocolService {
+  - catalog: ApiCatalogUseCase
+  --
+  + checkApiPermission(header, application, operationId)
+}
+DddApiCatalogService ..|> ApiCatalogUseCase
+DddApiCatalogService --> AuthorizationUseCase : authorization
+DddApiCatalogService --> AuthorizationStore : dao
+DddIdentityProtocolService --> ApiCatalogUseCase : catalog
+DddApiCatalogService ..> ApplicationApi
 @enduml

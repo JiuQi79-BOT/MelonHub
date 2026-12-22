@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2194" height="1231" viewBox="0 0 2194 1231" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<title>FullPower  /  修改父角色时检查继承的权限</title>
+<rect x="0" y="0" width="2194" height="1231" fill="white" stroke="none" stroke-width="1.5"></rect>
+<rect x="28" y="18" width="5" height="25" fill="#006e66" stroke="none" stroke-width="1.5"></rect>
+<text x="46" y="39" text-anchor="start" font-size="23" font-weight="700" fill="#15314e">FullPower  /  修改父角色时检查继承的权限</text>
+<line x1="167" y1="124" x2="167" y2="1209" stroke="#a3b5c5" stroke-width="1.7" stroke-dasharray="7 5"></line>
+<line x1="477" y1="124" x2="477" y2="1209" stroke="#a3b5c5" stroke-width="1.7" stroke-dasharray="7 5"></line>
+<line x1="787" y1="124" x2="787" y2="1209" stroke="#a3b5c5" stroke-width="1.7" stroke-dasharray="7 5"></line>
+<line x1="1097" y1="124" x2="1097" y2="1209" stroke="#a3b5c5" stroke-width="1.7" stroke-dasharray="7 5"></line>
+<line x1="1407" y1="124" x2="1407" y2="1209" stroke="#a3b5c5" stroke-width="1.7" stroke-dasharray="7 5"></line>
+<line x1="1717" y1="124" x2="1717" y2="1209" stroke="#a3b5c5" stroke-width="1.7" stroke-dasharray="7 5"></line>
+<line x1="2027" y1="124" x2="2027" y2="1209" stroke="#a3b5c5" stroke-width="1.7" stroke-dasharray="7 5"></line>
+<rect x="1316" y="592" width="447" height="102" fill="none" stroke="#8096a8" stroke-width="1.4"></rect>
+<rect x="1316" y="592" width="65" height="27" fill="#eef4fa" stroke="#8096a8" stroke-width="1.5"></rect>
+<text x="1348" y="611" text-anchor="middle" font-size="15" font-weight="700" fill="#15314e">loop</text>
+<text x="1426" y="612" text-anchor="start" font-size="16" font-weight="700" fill="#006e66">[逐个检查受影响的角色]</text>
+<rect x="76" y="716" width="1377" height="81" fill="none" stroke="#8096a8" stroke-width="1.4"></rect>
+<rect x="76" y="716" width="65" height="27" fill="#eef4fa" stroke="#8096a8" stroke-width="1.5"></rect>
+<text x="108" y="735" text-anchor="middle" font-size="15" font-weight="700" fill="#15314e">opt</text>
+<text x="186" y="736" text-anchor="start" font-size="15.61" font-weight="700" fill="#006e66">[任一角色的显式或继承权限违反约束]</text>
+<rect x="76" y="861" width="1997" height="294" fill="none" stroke="#8096a8" stroke-width="1.4"></rect>
+<rect x="76" y="861" width="65" height="27" fill="#eef4fa" stroke="#8096a8" stroke-width="1.5"></rect>
+<text x="108" y="880" text-anchor="middle" font-size="15" font-weight="700" fill="#15314e">opt</text>
+<text x="186" y="881" text-anchor="start" font-size="16" font-weight="700" fill="#006e66">[所有约束均通过]</text>
+<rect x="20" y="63" width="294" height="61" fill="#eef4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<text x="167" y="100" text-anchor="middle" font-size="16" font-weight="700" fill="#15314e">obj: 调用者</text>
+<rect x="330" y="63" width="294" height="61" fill="#def4ef" stroke="#415f7d" stroke-width="1.5"></rect>
+<text x="477" y="100" text-anchor="middle" font-size="14.79" font-weight="700" fill="#15314e">service: AuthorizationCatalogService</text>
+<rect x="640" y="63" width="294" height="61" fill="#eef4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<text x="787" y="100" text-anchor="middle" font-size="16" font-weight="700" fill="#15314e">dao: AuthorizationStore</text>
+<rect x="950" y="63" width="294" height="61" fill="#eef4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<text x="1097" y="100" text-anchor="middle" font-size="16" font-weight="700" fill="#15314e">rules: FullPowerConstraintService</text>
+<rect x="1260" y="63" width="294" height="61" fill="#eef4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<text x="1407" y="100" text-anchor="middle" font-size="16" font-weight="700" fill="#15314e">catalog: ConstraintCatalogService</text>
+<rect x="1570" y="63" width="294" height="61" fill="#eef4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<text x="1717" y="100" text-anchor="middle" font-size="16" font-weight="700" fill="#15314e">graph: ConstraintGraph</text>
+<rect x="1880" y="63" width="294" height="61" fill="#eef4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<text x="2027" y="100" text-anchor="middle" font-size="16" font-weight="700" fill="#15314e">role: GlobalRole</text>
+<rect x="780" y="236" width="14" height="21" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="780" y="307" width="14" height="21" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="780" y="378" width="14" height="21" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="1710" y="549" width="14" height="21" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="1710" y="651" width="14" height="21" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="1400" y="499" width="14" height="319" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="1090" y="449" width="14" height="390" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="2020" y="920" width="14" height="21" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="780" y="1041" width="14" height="21" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="2020" y="991" width="14" height="92" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="470" y="186" width="14" height="990" fill="#c4eee5" stroke="#006e66" stroke-width="1.5"></rect>
+<rect x="160" y="136" width="14" height="1061" fill="#dceaf8" stroke="#415f7d" stroke-width="1.5"></rect>
+<line x1="174" y1="186" x2="470" y2="186" stroke="#15314e" stroke-width="1.7"></line><polygon points="458.00,180.00 470.00,186.00 458.00,192.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="322.0" y="176" text-anchor="middle" font-size="16.61" font-weight="400" fill="#15314e">1. saveRole(id, input, actor, admin)</text>
+<line x1="484" y1="236" x2="780" y2="236" stroke="#15314e" stroke-width="1.7"></line><polygon points="768.00,230.00 780.00,236.00 768.00,242.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="632.0" y="226" text-anchor="middle" font-size="17" font-weight="400" fill="#15314e">2. lockConfiguration()</text>
+<line x1="484" y1="307" x2="780" y2="307" stroke="#15314e" stroke-width="1.7"></line><polygon points="768.00,301.00 780.00,307.00 768.00,313.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="632.0" y="297" text-anchor="middle" font-size="17" font-weight="400" fill="#15314e">3. records = roles()</text>
+<line x1="484" y1="378" x2="780" y2="378" stroke="#15314e" stroke-width="1.7"></line><polygon points="768.00,372.00 780.00,378.00 768.00,384.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="632.0" y="368" text-anchor="middle" font-size="17" font-weight="400" fill="#15314e">4. permissions = permissions(ids)</text>
+<line x1="484" y1="449" x2="1090" y2="449" stroke="#15314e" stroke-width="1.7"></line><polygon points="1078.00,443.00 1090.00,449.00 1078.00,455.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="787.0" y="439" text-anchor="middle" font-size="17" font-weight="400" fill="#15314e">5. validateRoleChange(id, parents, ids)</text>
+<line x1="1104" y1="499" x2="1400" y2="499" stroke="#15314e" stroke-width="1.7"></line><polygon points="1388.00,493.00 1400.00,499.00 1388.00,505.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="1252.0" y="489" text-anchor="middle" font-size="14.97" font-weight="400" fill="#15314e">6. validateRoleChange(id, parents, ids)</text>
+<line x1="1414" y1="549" x2="1710" y2="549" stroke="#15314e" stroke-width="1.7"></line><polygon points="1698.00,543.00 1710.00,549.00 1698.00,555.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="1562.0" y="539" text-anchor="middle" font-size="17" font-weight="400" fill="#15314e">7. changed = descendants(roots)</text>
+<line x1="1414" y1="651" x2="1710" y2="651" stroke="#15314e" stroke-width="1.7"></line><polygon points="1698.00,645.00 1710.00,651.00 1698.00,657.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="1562.0" y="641" text-anchor="middle" font-size="17" font-weight="400" fill="#15314e">8. ids = permissions(id)</text>
+<line x1="1400" y1="775" x2="174" y2="775" stroke="#a23c2d" stroke-width="1.7" stroke-dasharray="7 5"></line><polyline points="186.00,781.00 174.00,775.00 186.00,769.00" stroke="#a23c2d" stroke-width="1.8" fill="none"></polyline>
+<text x="787.0" y="765" text-anchor="middle" font-size="17" font-weight="400" fill="#a23c2d">ConstraintConflict</text>
+<line x1="484" y1="920" x2="2020" y2="920" stroke="#15314e" stroke-width="1.7"></line><polygon points="2008.00,914.00 2020.00,920.00 2008.00,926.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="1252.0" y="910" text-anchor="middle" font-size="17" font-weight="400" fill="#15314e">9. configure(…)</text>
+<line x1="484" y1="991" x2="2020" y2="991" stroke="#15314e" stroke-width="1.7"></line><polygon points="2008.00,985.00 2020.00,991.00 2008.00,997.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="1252.0" y="981" text-anchor="middle" font-size="17" font-weight="400" fill="#15314e">10. save()</text>
+<line x1="2020" y1="1041" x2="794" y2="1041" stroke="#15314e" stroke-width="1.7"></line><polygon points="806.00,1047.00 794.00,1041.00 806.00,1035.00" stroke="#15314e" stroke-width="1.8" fill="#15314e"></polygon>
+<text x="1407.0" y="1031" text-anchor="middle" font-size="17" font-weight="400" fill="#15314e">11. save(this, false)</text>
+<line x1="470" y1="1133" x2="174" y2="1133" stroke="#006e66" stroke-width="1.7" stroke-dasharray="7 5"></line><polyline points="186.00,1139.00 174.00,1133.00 186.00,1127.00" stroke="#006e66" stroke-width="1.8" fill="none"></polyline>
+<text x="322.0" y="1123" text-anchor="middle" font-size="17" font-weight="400" fill="#006e66">Role</text>
+</svg>

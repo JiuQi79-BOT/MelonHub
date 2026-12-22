@@ -4,7 +4,7 @@ skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
 skinparam classBackgroundColor #F5F8FC
 skinparam classBorderColor #59708C
-title MelonHub · 全局 RBAC2、应用权限和组织数据范围
+title MelonHub · 全局 RBAC2、应用权限和组织数据范围 · 持久化映射
 left to right direction
 
 package "Identity and organization" {
@@ -127,8 +127,8 @@ package "Global roles and authorization" {
   GlobalRole "1" -- "0..*" GlobalRoleGrant
   GlobalRole "*" -- "*" ApplicationPermission : permissions
   GlobalRole "*" -- "*" GlobalRole : inherits
-  RbacConstraint ..> GlobalRoleGrant : validates
-  RbacConstraint ..> GlobalRole : validates
+  RbacConstraint ..> GlobalRoleGrant
+  RbacConstraint ..> GlobalRole
   note right of GlobalRole
     MySQL tables
     global_roles, global_role_grants,
@@ -150,8 +150,8 @@ package "Global authorization governance" {
     +status
     +openSlot
   }
-  GlobalRoleGovernance ..> GlobalRoleGrant : grantId
-  GlobalRoleGovernance ..> Application : affected applications
+  GlobalRoleGovernance ..> GlobalRoleGrant
+  GlobalRoleGovernance ..> Application
   note right of GlobalRoleGovernance
     MySQL tables
     global_role_governance, global_role_governance_applications
@@ -229,108 +229,226 @@ end note
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-skinparam classBackgroundColor #F4F8FE
-skinparam classBorderColor #486786
-skinparam ArrowColor #486786
-title Structured · 同一组授权变更的校验职责
-left to right direction
-interface ConstraintUseCase
-interface ConstraintRepository
-interface ConstraintChecker
-class StructuredConstraintService <<Service>>
-class StructuredConstraintRepository <<Adapter>>
-ConstraintUseCase <|.. StructuredConstraintService
+title 结构化  /  RBAC2 约束与受影响的角色
+' cell C'
+class StructuredConstraintService {
+  - repository: ConstraintRepository
+  - checkers: List<ConstraintChecker>
+  --
+  + validateRoleChange(roleId, parents, permissions)
+  - evaluate(scope, state, graph)
+  - checkConstraints(rules, projected)
+}
+' cell N'
+interface ConstraintUseCase {
+  --
+  + validateRoleChange(roleId, parents, permissions)
+  + validate(scope, context)
+}
+StructuredConstraintService ..|> ConstraintUseCase
+' cell E'
+interface ConstraintRepository {
+  --
+  + roleLinks()
+  + holders(affectedRoles)
+  + applicationPermissions(app)
+}
+' cell NE'
+class StructuredConstraintRepository {
+  --
+  + roleLinks()
+  + holders(affectedRoles)
+}
 StructuredConstraintRepository ..|> ConstraintRepository
-StructuredConstraintService --> ConstraintRepository
-note bottom of StructuredConstraintRepository
-  用户与角色 · users、global_role_grants
-  角色与权限 · global_roles、global_role_permissions
-  封签和约束 · role_permission_seals、rbac_constraints
-end note
-class ConstraintContext <<record>>
-class ConstraintDefinition <<record>>
-StructuredConstraintService --> ConstraintChecker : supports
-StructuredConstraintService ..> ConstraintDefinition
+StructuredConstraintService --> ConstraintRepository : repository
+' cell S'
+class ConstraintGraph {
+  - roles: Map<Long, Links>
+  - children: Map<Long, Set<Long>>
+  --
+  + descendants(parents)
+  + permissions(id)
+  + ancestors(assigned)
+}
+StructuredConstraintService ..> ConstraintGraph
+' cell W'
+interface ConstraintChecker {
+  --
+  + supports(type)
+  + validate(definition, context)
+}
+StructuredConstraintService --> ConstraintChecker : checkers
+' cell SW'
+class ConstraintContext {
+  - userId: long
+  - roleId: long
+  - roleIds: Set<Long>
+  - permissionIds: Set<Long>
+  --
+}
 StructuredConstraintService ..> ConstraintContext
+note bottom of StructuredConstraintRepository
+  users, global_role_grants, global_roles, global_role_inheritances,
+  global_role_permissions, role_permission_seals, rbac_constraints
+end note
 @enduml
 
 @startuml
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-skinparam classBackgroundColor #F4F8FE
-skinparam classBorderColor #486786
-skinparam ArrowColor #486786
-title DDD · 同一组授权变更的校验职责
-left to right direction
-interface ConstraintUseCase
-interface ConstraintRepository
-interface ConstraintChecker
-class DddConstraintService <<Service>>
-class DddConstraintRepository <<Adapter>>
-ConstraintUseCase <|.. DddConstraintService
+title DDD  /  RBAC2 约束与受影响的角色
+' cell C'
+class DddConstraintService {
+  - repository: ConstraintRepository
+  - checkers: List<ConstraintChecker>
+  --
+  + validateRoleChange(roleId, parents, permissions)
+  - evaluate(scope, state, graph)
+}
+' cell N'
+interface ConstraintUseCase {
+  --
+  + validateRoleChange(roleId, parents, permissions)
+  + validate(scope, context)
+}
+DddConstraintService ..|> ConstraintUseCase
+' cell E'
+interface ConstraintRepository {
+  --
+  + roleLinks()
+  + holders(affectedRoles)
+  + applicationPermissions(app)
+}
+' cell NE'
+class DddConstraintRepository {
+  --
+  + roleLinks()
+  + holders(affectedRoles)
+}
 DddConstraintRepository ..|> ConstraintRepository
-DddConstraintService --> ConstraintRepository
-note bottom of DddConstraintRepository
-  用户与角色 · users、global_role_grants
-  角色与权限 · global_roles、global_role_permissions
-  封签和约束 · role_permission_seals、rbac_constraints
-end note
+DddConstraintService --> ConstraintRepository : repository
+' cell NW'
+class ConstraintGraph {
+  - roles: Map<Long, Links>
+  - children: Map<Long, Set<Long>>
+  --
+  + descendants(parents)
+  + permissions(id)
+  + ancestors(assigned)
+}
+DddConstraintService ..> ConstraintGraph
+' cell W'
+interface ConstraintChecker {
+  --
+  + supports(type)
+  + validate(definition, context)
+}
+DddConstraintService --> ConstraintChecker : checkers
+' cell S'
 class Rbac2DomainService {
-  +check()
-}
-class UserAggregate <<record>> {
-  +checkConstraints()
-}
-class RoleAggregate <<record>> {
-  +checkConstraints()
+  --
+  + check(scope, rules, projected, checkers)
 }
 DddConstraintService ..> Rbac2DomainService
-Rbac2DomainService ..> UserAggregate
+' cell SW'
+class RoleAggregate {
+  - rules: List<ConstraintDefinition>
+  --
+  + checkConstraints(checkers)
+}
+' cell SE'
+class UserAggregate {
+  - rules: List<ConstraintDefinition>
+  --
+  + checkConstraints(checkers)
+}
 Rbac2DomainService ..> RoleAggregate
-UserAggregate ..> ConstraintChecker
-RoleAggregate ..> ConstraintChecker
+Rbac2DomainService ..> UserAggregate
+note bottom of DddConstraintRepository
+  users, global_role_grants, global_roles, global_role_inheritances,
+  global_role_permissions, role_permission_seals, rbac_constraints
+end note
 @enduml
 
 @startuml
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-skinparam classBackgroundColor #F4F8FE
-skinparam classBorderColor #486786
-skinparam ArrowColor #486786
-title FullPower · 同一组授权变更的校验职责
-left to right direction
-interface ConstraintUseCase
-interface ConstraintRepository
-interface ConstraintChecker
-class FullPowerConstraintService <<Service>>
-class ConstraintCatalogService <<Service>>
-FullPowerConstraintService --> ConstraintCatalogService
-class FullPowerConstraintRepository <<Adapter>>
-ConstraintUseCase <|.. FullPowerConstraintService
+title FullPower  /  RBAC2 约束与受影响的角色
+' cell C'
+class ConstraintCatalogService {
+  - repository: ConstraintRepository
+  - checkers: List<ConstraintChecker>
+  - dependencies: ConstraintDependencies
+  --
+  + validateRoleChange(roleId, parents, permissions)
+  - evaluate(scope, state, graph)
+}
+' cell N'
+interface ConstraintUseCase {
+  --
+  + validateRoleChange(roleId, parents, permissions)
+  + validate(scope, context)
+}
+' cell NW'
+class FullPowerConstraintService {
+  - catalog: ConstraintCatalogService
+  --
+  + validateRoleChange(roleId, parents, permissions)
+}
+FullPowerConstraintService ..|> ConstraintUseCase
+FullPowerConstraintService --> ConstraintCatalogService : catalog
+' cell E'
+interface ConstraintRepository {
+  --
+  + roleLinks()
+  + holders(affectedRoles)
+  + applicationPermissions(app)
+}
+' cell NE'
+class FullPowerConstraintRepository {
+  --
+  + roleLinks()
+  + holders(affectedRoles)
+}
 FullPowerConstraintRepository ..|> ConstraintRepository
-ConstraintCatalogService --> ConstraintRepository
-note bottom of FullPowerConstraintRepository
-  用户与角色 · users、global_role_grants
-  角色与权限 · global_roles、global_role_permissions
-  封签和约束 · role_permission_seals、rbac_constraints
-end note
-class ConstraintDependencies <<record>> {
-  +repository
-  +checkers
+ConstraintCatalogService --> ConstraintRepository : repository
+' cell SE'
+class ConstraintGraph {
+  - roles: Map<Long, Links>
+  - children: Map<Long, Set<Long>>
+  --
+  + descendants(parents)
+  + permissions(id)
+  + ancestors(assigned)
 }
-class User {
-  +checkConstraints()
+ConstraintCatalogService ..> ConstraintGraph
+' cell W'
+interface ConstraintChecker {
+  --
+  + supports(type)
+  + validate(definition, context)
 }
+ConstraintCatalogService --> ConstraintChecker : checkers
+' cell SW'
+class ConstraintDependencies {
+  - repository: ConstraintRepository
+  - checkers: List<ConstraintChecker>
+  --
+}
+ConstraintCatalogService --> ConstraintDependencies : dependencies
+' cell S'
 class Role {
-  +checkConstraints()
+  - dependencies: ConstraintDependencies
+  --
+  + checkConstraints(applies, projected)
 }
-ConstraintCatalogService ..> User
 ConstraintCatalogService ..> Role
-ConstraintCatalogService --> ConstraintDependencies
-User --> ConstraintDependencies
-Role --> ConstraintDependencies
-ConstraintDependencies --> ConstraintRepository
-ConstraintDependencies --> ConstraintChecker
+Role --> ConstraintDependencies : dependencies
+ConstraintDependencies --> ConstraintChecker : checkers
+note bottom of FullPowerConstraintRepository
+  users, global_role_grants, global_roles, global_role_inheritances,
+  global_role_permissions, role_permission_seals, rbac_constraints
+end note
 @enduml

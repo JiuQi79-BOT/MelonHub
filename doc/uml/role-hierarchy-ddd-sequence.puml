@@ -2,34 +2,49 @@
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-skinparam classBackgroundColor #F1F6FC
-skinparam classBorderColor #407094
-skinparam ArrowColor #407094
-title 全局角色继承与 RBAC2 · ddd
-actor 管理员 as Admin
-participant AuthorizationController as C
-participant DddAuthorizationService as S
-participant JpaAuthorizationRepository as R
-participant DddConstraintService as K
-participant GlobalRole as G
-Admin -> C : PUT /api/admin/authorization/roles/{id}
-C -> C : requireGlobalScope()
-C -> S : saveRole()
-S -> R : lockConfiguration()
-S -> S : roleGraph() / reachableRoles()
-alt 检测到环
-  S --> C : 409
-else 角色继承合法
-  S -> R : permissions()
-  S -> S : requireConsoleDelegation()
-  S -> K : validate(ROLE_PERMISSION, ...)
-  alt 约束冲突
-    K --> C : 409，事务回滚
-  else 通过
-    S -> G : configure()
-    S -> R : save()
-    S -> S : notifyApplications()
-    S --> C : Role
-  end
+title DDD  /  修改父角色时检查继承的权限
+hide footbox
+participant "obj: 调用者" as obj
+participant "service: DddAuthorizationService" as service
+participant "dao: AuthorizationStore" as dao
+participant "rules: DddConstraintService" as rules
+participant "graph: ConstraintGraph" as graph
+participant "role: GlobalRole" as role
+activate obj
+obj -> service : 1. saveRole(id, input, actor, admin)
+activate service
+service -> dao : 2. lockConfiguration()
+activate dao
+deactivate dao
+service -> dao : 3. records = roles()
+activate dao
+deactivate dao
+service -> dao : 4. permissions = permissions(ids)
+activate dao
+deactivate dao
+service -> rules : 5. validateRoleChange(id, parents, ids)
+activate rules
+rules -> graph : 6. changed = descendants(roots)
+activate graph
+deactivate graph
+loop [逐个检查受影响的角色]
+rules -> graph : 7. ids = permissions(id)
+activate graph
+deactivate graph
 end
+opt [任一角色的显式或继承权限违反约束]
+rules -->> obj : ConstraintConflict
+end
+deactivate rules
+opt [所有约束均通过]
+service -> role : 8. configure(…)
+activate role
+deactivate role
+service -> dao : 9. save(role, false)
+activate dao
+deactivate dao
+service -->> obj : Role
+end
+deactivate service
+deactivate obj
 @enduml

@@ -1,0 +1,57 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam classAttributeIconSize 0
+title FullPower  /  修改父角色时检查继承的权限
+hide footbox
+participant "obj: 调用者" as obj
+participant "service: AuthorizationCatalogService" as service
+participant "dao: AuthorizationStore" as dao
+participant "rules: FullPowerConstraintService" as rules
+participant "catalog: ConstraintCatalogService" as catalog
+participant "graph: ConstraintGraph" as graph
+participant "role: GlobalRole" as role
+activate obj
+obj -> service : 1. saveRole(id, input, actor, admin)
+activate service
+service -> dao : 2. lockConfiguration()
+activate dao
+deactivate dao
+service -> dao : 3. records = roles()
+activate dao
+deactivate dao
+service -> dao : 4. permissions = permissions(ids)
+activate dao
+deactivate dao
+service -> rules : 5. validateRoleChange(id, parents, ids)
+activate rules
+rules -> catalog : 6. validateRoleChange(id, parents, ids)
+activate catalog
+catalog -> graph : 7. changed = descendants(roots)
+activate graph
+deactivate graph
+loop [逐个检查受影响的角色]
+catalog -> graph : 8. ids = permissions(id)
+activate graph
+deactivate graph
+end
+opt [任一角色的显式或继承权限违反约束]
+catalog -->> obj : ConstraintConflict
+end
+deactivate catalog
+deactivate rules
+opt [所有约束均通过]
+service -> role : 9. configure(…)
+activate role
+deactivate role
+service -> role : 10. save()
+activate role
+role -> dao : 11. save(this, false)
+activate dao
+deactivate dao
+deactivate role
+service -->> obj : Role
+end
+deactivate service
+deactivate obj
+@enduml
