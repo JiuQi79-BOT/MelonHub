@@ -41,7 +41,7 @@ public final class AuthorizationContracts {
     public record GrantInput(Instant expiresAt) {}
     public record GrantImportRow(@NotBlank @Size(max = 100) String externalId,
                                  @NotBlank @Pattern(regexp = CODE) String roleCode, Instant expiresAt) {}
-    public record GrantImportInput(@NotNull @Size(min = 1, max = 500) List<@Valid GrantImportRow> grants) {}
+    public record GrantImportInput(@NotNull @Size(min = 1, max = 500) List<@NotNull @Valid GrantImportRow> grants) {}
     public record Grant(long roleId, String grantId, String grantedBy, Instant expiresAt) {}
     public enum ConsoleScopeKind { PLATFORM, DEPARTMENT, APPLICATION }
     public record ConsoleScopeInput(@NotNull ConsoleScopeKind kind, @Positive Long targetId,

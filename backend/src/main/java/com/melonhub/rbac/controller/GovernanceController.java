@@ -89,7 +89,7 @@ public class GovernanceController {
     @RequiresFunction(APPLICATION_MANAGE)
     @PutMapping("/applications/{id}/rate-limit") Object rateLimit(@PathVariable long id, @Valid @RequestBody Requests.RateLimitUpdate body,
                                                                   HttpServletRequest req) {
-        rbac.applicationRateLimit(id, body.perSecond(), AdminAccess.of(req).actor());
+        rbac.applicationRateLimit(id, body.perSecond(), AdminAccess.application(req, id).actor());
         return ok();
     }
 

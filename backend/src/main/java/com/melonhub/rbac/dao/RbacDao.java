@@ -127,7 +127,8 @@ public class RbacDao implements AuthorizationSubjects {
     public long[] departmentUsage(long id) {
         return new long[] {
             count("select count(m) from Membership m where m.department.id = :id", "id", id),
-            count("select count(a) from AdminAccount a join a.departmentIds d where d = :id", "id", id) };
+            count("select count(a) from AdminAccount a join a.departmentIds d where d = :id", "id", id)
+                + count("select count(s) from ConsoleOperatorScope s where s.departmentId = :id or :id member of s.extraDepartments", "id", id) };
     }
     /** Roles and permissions, across all departments, that keep an application from being deleted. */
     public long[] applicationUsage(long id) {

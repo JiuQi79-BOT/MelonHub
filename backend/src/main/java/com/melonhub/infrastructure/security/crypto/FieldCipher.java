@@ -44,7 +44,7 @@ public final class FieldCipher {
     public String decrypt(String ciphertext) {
         try {
             byte[] packed = Base64.getDecoder().decode(ciphertext);
-            if (packed.length <= IV_LENGTH) throw new IllegalArgumentException("密文格式无效");
+            if (packed.length < IV_LENGTH + TAG_BITS / Byte.SIZE) throw new IllegalArgumentException("密文格式无效");
             byte[] iv = java.util.Arrays.copyOfRange(packed, 0, IV_LENGTH);
             byte[] encrypted = java.util.Arrays.copyOfRange(packed, IV_LENGTH, packed.length);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
