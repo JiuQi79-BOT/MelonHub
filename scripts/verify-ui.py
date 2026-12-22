@@ -43,6 +43,20 @@ RESPONSES = {
     ROOT + "/applications/2/permissions": [PERMISSION],
     ROOT + "/users/4/applications/2/permissions": dict(loginAllowed=True, direct=[PERMISSION], inherited=[]),
 }
+CONSOLE = dict(id=9, name="MelonHub 平台", enabled=True, code="melonhub-console", permissionCount=5)
+RESPONSES["/api/admin/applications"].append(CONSOLE)
+RESPONSES[ROOT + "/roles"].append(dict(ROLE, id=4, name="平台超级管理员", code="platform.superadmin"))
+RESPONSES[ROOT + "/applications/9/permissions"] = [
+    dict(PERMISSION, applicationId=9, id=90, name="平台登录", sortOrder=0),
+    dict(PERMISSION, applicationId=9, id=91, parentId=90, name="授权管理", kind="MENU", code="console.menu.access", sortOrder=1),
+    dict(PERMISSION, applicationId=9, id=92, parentId=91, name="查看授权", kind="MENU", code="authorization.view", sortOrder=1),
+    dict(PERMISSION, applicationId=9, id=93, parentId=91, name="配置授权", kind="BUTTON", code="authorization.configure", sortOrder=2),
+    dict(PERMISSION, applicationId=9, id=94, parentId=91, name="导入授权", kind="BUTTON", code="authorization.import", sortOrder=3),
+]
+RESPONSES[ROOT + "/applications/9/api-catalog"] = [
+    dict(id=11, method="POST", route="/api/admin/authorization/example", name="配置并导入", permissionIds=[93, 94], allRequired=True),
+    dict(id=12, method="GET", route="/api/admin/authorization/applications", name="查看授权", permissionIds=[92]),
+]
 errors = []
 
 
@@ -142,7 +156,47 @@ def check(page, base):
             size = page.evaluate("document.documentElement.scrollWidth")
             assert size <= width + 1, (path, width, size)
         print("verified", width)
+    page.set_viewport_size(dict(width=1440, height=960))
+    page.goto(base + "/#/authorization?tab=roles")
+    page.get_by_text("内置恢复角色", exact=True).wait_for()
+    page.get_by_text("新建全局角色", exact=True).click()
+    tree = page.locator(".ant-modal .role-permissions")
+    for title in ("配置授权 · 按钮", "查看授权 · 菜单"):
+        row = tree.locator(".ant-tree-treenode").filter(has_text=title)
+        checkbox = row.locator(".ant-tree-checkbox")
+        checkbox.click()
+        assert "checkbox-checked" in checkbox.get_attribute("class")
+    assert tree.locator(".ant-tree-checkbox-checked").count() == 2
+    page.locator(".ant-modal-close:visible").first.click()
+    page.goto(base + "/#/authorization?tab=permissions&applicationId=9")
+    page.get_by_text("平台内置权限", exact=True).wait_for()
+    assert not page.get_by_text("新建权限", exact=True).count()
+    page.get_by_role("tab", name="API 目录").click()
+    page.get_by_text("同时满足", exact=True).wait_for()
+    assert not page.get_by_text("登记 API", exact=True).count()
+    page.get_by_placeholder("搜索方法、路由、权限名称或编码").fill("authorization.view")
+    page.get_by_role("tabpanel", name="API 目录").get_by_text("authorization.view", exact=True).wait_for()
+    assert not page.get_by_text("同时满足", exact=True).count()
+
+    # A scoped authorization viewer never needs organization or credential endpoints.
+    profile = RESPONSES["/api/auth/console/me"]
+    profile.update(functions=["authorization.view"], allApplications=False, role="APP_ADMIN", applicationIds=[9])
+    RESPONSES[ROOT + "/applications"] = [CONSOLE]
+    del RESPONSES["/api/admin/applications"], RESPONSES["/api/admin/departments"]
+    page.goto(base + "/#/authorization?tab=permissions&applicationId=9")
+    page.reload()
+    page.get_by_text("平台内置权限", exact=True).wait_for()
+    page.get_by_text("配置授权 · 按钮", exact=True).wait_for()
+    assert not page.get_by_role("tab", name="用户角色").count()
+    assert not page.get_by_role("tab", name="全局角色").count()
+    profile.update(functions=["governance.view"], allApplications=True, role="ADMIN", applicationIds=[])
+    del RESPONSES[ROOT + "/applications"]
+    page.reload()
+    page.get_by_role("tab", name="全局申请与复核", selected=True).wait_for()
+    assert not page.get_by_role("tab", name="应用权限树").count()
+    page.wait_for_load_state("networkidle")
     assert not errors, errors
+    print("verified console menu, buttons, catalog and restricted profiles")
 
 
 if __name__ == "__main__":

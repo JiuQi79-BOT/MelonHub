@@ -1,4 +1,6 @@
 export const authorizationPath = '/admin/authorization'
+export const isConsoleApplication = (code?: string) => code === 'melonhub-console'
+export const recoveryRoleCode = 'platform.superadmin'
 export const permissionKinds = { LOGIN: '登录', MENU: '菜单', PAGE: '页面', BUTTON: '按钮' } as const
 export type PermissionKind = keyof typeof permissionKinds
 
@@ -95,17 +97,21 @@ export interface PermissionTreeNode {
   key: string | number
   title: string
   children: PermissionTreeNode[]
+  code?: string
   disableCheckbox?: boolean
 }
 
-export function permissionTree(permissions: ApplicationPermission[]): PermissionTreeNode[] {
-  const nodes = new Map(permissions.map(permission => [permission.id, {
+export function permissionTree(permissions: ApplicationPermission[], builtin = false): PermissionTreeNode[] {
+  const ordered = [...permissions].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+  const nodes = new Map(ordered.map(permission => [permission.id, {
+    code: builtin ? permission.code : undefined,
+    disableCheckbox: builtin && (!permission.enabled || permission.code.startsWith('console.menu.') || permission.kind === 'PAGE'),
     key: permission.id,
     title: permission.name + ' · ' + permissionKinds[permission.kind] + (permission.enabled ? '' : ' · 已停用'),
     children: [],
   } as PermissionTreeNode]))
   const roots: PermissionTreeNode[] = []
-  for (const permission of permissions) {
+  for (const permission of ordered) {
     const node = nodes.get(permission.id)!
     const parent = permission.parentId == null ? undefined : nodes.get(permission.parentId)
     if (parent) parent.children.push(node)

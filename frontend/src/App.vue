@@ -32,12 +32,12 @@ type MenuEntry = { key: string; icon: () => unknown; label: string; functions?: 
 const menu = computed(() => {
   const groups: { key: string; label: string; children: MenuEntry[] }[] = [
     { key: 'grant', label: '授权治理', children: [
-      { key: '/authorization', icon: icon(SafetyOutlined), label: '全局授权', functions: ['authorization.view'], allDepartments: true },
+      { key: '/authorization', icon: icon(SafetyOutlined), label: '全局授权', functions: ['authorization.view', 'governance.view'], allDepartments: true },
       { key: '/constraints', icon: icon(SafetyOutlined), label: '授权约束', functions: ['authorization.view'], allDepartments: true, allApplications: true },
     ] },
     { key: 'org', label: '组织与软件', children: [
-      { key: '/departments', icon: icon(ApartmentOutlined), label: '部门', functions: ['org.view'] },
-      { key: '/users', icon: icon(TeamOutlined), label: '用户', functions: ['org.view'] },
+      { key: '/departments', icon: icon(ApartmentOutlined), label: '部门', functions: ['org.view'], allApplications: true },
+      { key: '/users', icon: icon(TeamOutlined), label: '用户', functions: ['org.view'], allApplications: true },
       { key: '/applications', icon: icon(AppstoreOutlined), label: '软件接入', functions: ['org.view'] },
     ] },
     { key: 'security', label: '安全与审计', children: [
@@ -73,6 +73,7 @@ async function enter(principal: Principal) {
   try {
     const initialLoads = [hub.refreshHealth()]
     if (hub.can('org.view')) initialLoads.push(hub.loadLists())
+    else if (principal.allDepartments && hub.can('authorization.view')) initialLoads.push(hub.loadAuthorizationApplications())
     await Promise.allSettled(initialLoads)
     if ((route.meta.allApplications && !principal.allApplications) ||
         (route.meta.allDepartments && !principal.allDepartments) ||

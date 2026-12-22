@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isConsoleApplication } from '../authorization'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Modal, message, type FormInstance, type TableColumnsType } from 'ant-design-vue'
@@ -159,7 +160,7 @@ function exportRows() {
             <div class="cell-main">{{ record.name }}</div>
             <div v-if="record.description" class="cell-sub">{{ record.description }}</div>
           </template>
-          <template v-else-if="column.key === 'code'"><code>{{ record.code }}</code></template>
+          <template v-else-if="column.key === 'code'"><code>{{ record.code }}</code> <a-tag v-if="isConsoleApplication(record.code)" color="blue">平台内置</a-tag></template>
           <template v-else-if="column.key === 'owner'">{{ record.owner || '—' }}</template>
           <template v-else-if="column.key === 'enabled'"><a-badge :status="record.enabled ? 'success' : 'default'" :text="record.enabled ? '启用' : '停用'" /></template>
           <template v-else-if="column.key === 'keys'"><span :class="{ 'warn-text': !record.activeKeyCount }">{{ record.activeKeyCount }}</span></template>
@@ -183,9 +184,9 @@ function exportRows() {
                   <a-menu @click="(e: { key: string }) => more(record, e.key)">
                     <a-menu-item key="edit">编辑</a-menu-item>
                     <a-menu-item key="limit">限流</a-menu-item>
-                    <a-menu-item key="toggle">{{ record.enabled ? '停用' : '启用' }}</a-menu-item>
-                    <a-menu-divider />
-                    <a-menu-item key="delete" danger>删除</a-menu-item>
+                    <a-menu-item v-if="!isConsoleApplication(record.code)" key="toggle">{{ record.enabled ? '停用' : '启用' }}</a-menu-item>
+                    <a-menu-divider v-if="!isConsoleApplication(record.code)" />
+                    <a-menu-item v-if="!isConsoleApplication(record.code)" key="delete" danger>删除</a-menu-item>
                   </a-menu>
                 </template>
               </a-dropdown>
@@ -199,7 +200,7 @@ function exportRows() {
       <a-form ref="formRef" layout="vertical" :model="form" :rules="rules">
         <a-row :gutter="16">
           <a-col :xs="24" :sm="12"><a-form-item label="软件名称" name="name"><a-input v-model:value="form.name" :maxlength="100" /></a-form-item></a-col>
-          <a-col :xs="24" :sm="12"><a-form-item label="编码" name="code"><a-input v-model:value="form.code" :maxlength="64" placeholder="例如：oa" /></a-form-item></a-col>
+          <a-col :xs="24" :sm="12"><a-form-item label="编码" name="code"><a-input v-model:value="form.code" :disabled="isConsoleApplication(editing?.code)" :maxlength="64" placeholder="例如：oa" /></a-form-item></a-col>
         </a-row>
         <a-form-item label="负责人" name="owner"><a-input v-model:value="form.owner" :maxlength="100" placeholder="团队或联系人" /></a-form-item>
         <a-form-item label="描述" name="description"><a-textarea v-model:value="form.description" :maxlength="500" :rows="3" show-count /></a-form-item>
