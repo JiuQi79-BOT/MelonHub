@@ -1,4 +1,4 @@
-# MelonHub 接口说明 · V42
+# MelonHub 接口说明 · V44
 
 ## 1. 认证与调用顺序
 
@@ -18,6 +18,14 @@
 ```
 
 登录成功返回 `accessToken`、`tokenType`、`expiresIn`。先读取 `/auth/me` 的身份信息，界面根据菜单和按钮权限渲染，业务后端独立核对 API 权限和资源归属。`POST /auth/logout` 成功返回 204，原令牌再次读取身份返回 401。应用密钥不授予用户权限。用户角色与部门选择无关，接入时使用 [SDK 2](../sdk/java/README.md)。
+
+### 统一控制台登录与管理范围
+
+R16 经 `POST /api/auth/console/login` 登录，使用 `GET /api/auth/console/me` 查询本人，`POST /api/auth/console/logout` 结束当前会话。开启统一模式后旧管理员入口退役。`/auth/login` 仍服务于课程等业务应用。
+
+V44 将连续失败状态保存在统一凭据上，按账号跨实例生效。默认密码或动态口令连续失败 5 次时返回 403 和 `ACCOUNT_LOCKED`，锁定 15 分钟，沿用 `melonhub.admin-security.max-failures` 和 `melonhub.admin-security.lock-minutes`。锁定期间的请求不延长计时。需要二次验证而尚未提交动态口令时只返回 `MFA_REQUIRED`。登录成功或密码重设清零。锁定只阻止新的控制台登录，不阻断业务系统登录。已有会话仍须逐次校验状态及功能权限。请求频率另行限流。
+
+V43 允许部门管理范围使用 `targetId` 或 1 至 200 个 `departmentIds`，不能同时传入。提交新范围替换全部管理部门，当前会话下次读取即生效。被管理范围引用的部门不能删除。该列表不向部门成员自动授予角色。
 
 ### 1.1 课程身份、组织和审计接口
 
