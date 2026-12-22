@@ -4,7 +4,6 @@ import jakarta.persistence.Query;
 import jakarta.persistence.TupleElement;
 
 import com.melonhub.rbac.entity.AuditSeal;
-import com.melonhub.rbac.service.ddd.domain.value.AuditCanonicalizer;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.Tuple;
@@ -143,33 +142,46 @@ public class AuditDao {
      * epoch seconds to avoid format drift.
      */
     public static String canonicalV2(long seq, Map<String,Object> row) {
-        StringBuilder text = new StringBuilder("v2");
-        for (Object field : new Object[] { seq, row.get("id"), row.get("actor"), row.get("action"), row.get("target"), row.get("department_id"),
-                row.get("application_id"), row.get("detail"), row.get("source_ip"), row.get("ts") }) {
-            if (field == null) { text.append("|-"); continue; }
-            String value = field.toString();
-            text.append('|').append(value.length()).append(':').append(value);
+        return encode("v2", seq, row, false);
+    }
+
+    /** V3 在长度前缀字段后附加请求与统一身份信息。 */
+    public static String canonicalV3(long seq, Map<String, Object> row) {
+        return encode("v3", number(row, "seal_seq", seq), row, true);
+    }
+
+    private static String encode(String version, long seq, Map<String, Object> row, boolean identity) {
+        StringBuilder text = new StringBuilder(version);
+        append(text, seq);
+        for (String name : List.of("id", "actor", "action", "target", "department_id", "application_id",
+                "detail", "source_ip", "ts")) append(text, row.get(name));
+        if (identity) {
+            for (String name : List.of("request_id", "identity_type", "identity_object_type", "identity_object_id")) {
+                append(text, row.get(name));
+            }
         }
         return text.toString();
     }
-    /** Rows at or after v2FromSeq use the v2 form; earlier rows were sealed with v1. */
-    public static String canonicalV3(long seq, Map<String, Object> row) {
-        return AuditCanonicalizer.canonicalV3(number(row, "seal_seq", seq), number(row, "id", null),
-                (String) row.get("actor"), (String) row.get("action"), (String) row.get("target"),
-                number(row, "department_id", null), number(row, "application_id", null),
-                (String) row.get("detail"), (String) row.get("source_ip"), number(row, "ts", null),
-                (String) row.get("request_id"), (String) row.get("identity_type"),
-                (String) row.get("identity_object_type"), (String) row.get("identity_object_id"));
+
+    private static void append(StringBuilder text, Object field) {
+        if (field == null) {
+            text.append("|-");
+            return;
+        }
+        String value = field.toString();
+        text.append('|').append(value.length()).append(':').append(value);
     }
 
-    /** 选择兼容旧链格式或包含统一身份审计字段的新链格式。 */
+    /** 结构化实现按迁移序号选择历史链格式，不引用任何领域策略。 */
     public static String chainHash(String prevHash, long seq, Map<String,Object> row, long v2FromSeq, long identityAuditFromSeq) {
-        return AuditCanonicalizer.chainHash(prevHash, seq, v2FromSeq, identityAuditFromSeq,
-                number(row, "id", 0L), (String) row.get("actor"), (String) row.get("action"),
-                (String) row.get("target"), number(row, "department_id", null), number(row, "application_id", null),
-                (String) row.get("detail"), (String) row.get("source_ip"), number(row, "ts", null),
-                (String) row.get("request_id"), (String) row.get("identity_type"),
-                (String) row.get("identity_object_type"), (String) row.get("identity_object_id"));
+        String body = seq >= identityAuditFromSeq ? encode("v3", seq, row, true)
+                : seq >= v2FromSeq ? canonicalV2(seq, row) : canonicalV1(row);
+        try {
+            byte[] bytes = (prevHash + "|" + body).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     /** 兼容旧版调用点，按仅含 v1/v2 记录处理。 */

@@ -1,10 +1,7 @@
 package com.melonhub.rbac.exception;
 
 import com.melonhub.rbac.service.port.error.ApiException;
-
-import org.springframework.http.ResponseEntity.BodyBuilder;
-
-import com.melonhub.rbac.service.ddd.domain.value.DomainException;
+import com.melonhub.rbac.service.port.error.DomainFailure;
 import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -16,6 +13,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.ResponseEntity.BodyBuilder;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.transaction.TransactionTimedOutException;
@@ -52,24 +50,12 @@ public class ApiErrors {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Map<String,Object>> api(ApiException e) { return respond(e); }
 
-    @ExceptionHandler(DomainException.class)
-    ResponseEntity<Map<String,Object>> domain(DomainException e) {
+    @ExceptionHandler(DomainFailure.class)
+    ResponseEntity<Map<String,Object>> domain(DomainFailure e) {
         return respond(toApiException(e));
     }
 
-    public static ApiException toApiException(DomainException e) {
-        return switch (e.kind()) {
-            case BAD_REQUEST -> new ApiException(HttpStatus.BAD_REQUEST, e.code(), e.getMessage());
-            case UNAUTHORIZED -> new ApiException(HttpStatus.UNAUTHORIZED, e.code(), e.getMessage());
-            case FORBIDDEN -> new ApiException(HttpStatus.FORBIDDEN, e.code(), e.getMessage());
-            case NOT_FOUND -> new ApiException(HttpStatus.NOT_FOUND, e.code(), e.getMessage());
-            case CONFLICT -> new ApiException(HttpStatus.CONFLICT, e.code(), e.getMessage());
-            case BUSY -> ApiException.busy(e.code(), e.getMessage());
-        };
-    }
-
-    /** 将 FullPower 领域异常映射为统一 HTTP 错误。 */
-    public static ApiException toApiException(com.melonhub.rbac.service.fullpower.domain.value.DomainException e) {
+    public static ApiException toApiException(DomainFailure e) {
         return switch (e.kind()) {
             case BAD_REQUEST -> new ApiException(HttpStatus.BAD_REQUEST, e.code(), e.getMessage());
             case UNAUTHORIZED -> new ApiException(HttpStatus.UNAUTHORIZED, e.code(), e.getMessage());

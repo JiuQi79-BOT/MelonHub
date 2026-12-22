@@ -1,4 +1,4 @@
-package com.melonhub.rbac.service.common.cache;
+package com.melonhub.rbac.service.port.common;
 
 /** 统一缓存名称，供手写缓存协议和 Spring Cache 适配层共同使用。 */
 public final class MelonHubCacheNames {

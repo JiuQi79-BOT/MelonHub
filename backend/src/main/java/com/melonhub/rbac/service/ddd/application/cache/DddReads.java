@@ -1,6 +1,6 @@
 package com.melonhub.rbac.service.ddd.application.cache;
 
-import static com.melonhub.rbac.service.common.cache.MelonHubCacheNames.*;
+import static com.melonhub.rbac.service.port.common.MelonHubCacheNames.*;
 import com.melonhub.rbac.service.port.common.ReadModels.*;
 import com.melonhub.rbac.dto.AuthorizationContracts.Permission;
 import com.melonhub.rbac.dto.ApiCatalogContracts.Operation;
