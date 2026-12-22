@@ -1,4 +1,4 @@
-# MelonHub 接口说明 · V41
+# MelonHub 接口说明 · V42
 
 ## 1. 认证与调用顺序
 
@@ -27,9 +27,21 @@
 
 `POST /auth/audit-logs` 由课程后端在业务事务成功后调用，携带用户 `Authorization` 和课程应用 `X-API-Key`。明确传入的 `departmentId` 必须是写入者的成员部门。只有一个成员部门时可省略并自动归属。相同调用方、用户、`requestId` 和内容重试返回原记录。相同编号修改内容或明确的部门会返回 409。
 
-### 1.2 API 目录
+### 1.2 平台菜单、按钮与 API 目录
 
-平台管理员可在 `/api/admin/authorization/applications/{applicationId}/api-catalog` 单条维护受保护操作，或使用 `{"version":1,"operations":[...]}` 进行预览和增量导入。每项包含稳定 `code`、名称、HTTP 方法、路由模板、启用状态和可选 `authorityCode`。导入缺少的项目不会删除现有目录，重复导入返回 `UNCHANGED`，已有权限映射保留。
+| 接口 | 适用范围 |
+|---|---|
+| `GET /api/admin/authorization/applications` | `authorization.view` 加全部部门范围。按软件范围只返回 `id`、`code`、`name`、`enabled`，不要求 `org.view`。 |
+| `GET /api/admin/authorization/applications/{app}/permissions` | 控制台以登录、分组、查看菜单、操作页面及按钮组织权限。`account.manage` 仅为保留历史签名而存在，已停用。 |
+| `GET /api/admin/authorization/applications/{app}/api-catalog` | 选择控制台时按当前处理方法生成。`permissionIds` 标识实际菜单或按钮，`allRequired=true` 表示全部满足，`false` 表示任意一个。控制台条目的编号只用于展示。 |
+
+例如 `POST /api/admin/authorization/role-grants/import` 同时要求 `authorization.assign` 和 `authorization.import`。审批和复核共享的决定入口接受任一对应功能，之后按业务类型检查。应用与部门范围、委派能力、目标对象仍单独校验。
+
+控制台目录、内置权限、恢复角色不能通过常规增删改或导入来替换。停用、删除控制台、修改控制台编码及撤掉最后一个长期平台恢复管理员的有效资格会被拒绝。`api-decision` 不支持将控制台范围简化为单个操作编码，返回 400。请核对用户授权详情、控制台当前身份和具体目标。
+
+### 1.3 业务应用 API 目录
+
+对于课程等业务应用，平台管理员可在 `/api/admin/authorization/applications/{applicationId}/api-catalog` 单条维护受保护操作，或使用 `{"version":1,"operations":[...]}` 进行预览和增量导入。每项包含稳定 `code`、名称、HTTP 方法、路由模板、启用状态和可选 `authorityCode`。导入缺少的项目不会删除现有目录，重复导入返回 `UNCHANGED`，已有权限映射保留。
 
 `authorityCode` 用于业务后端按权限码查询。课程应用的目录由 [课程 API 目录清单](../deploy/course-project-mgt-api-catalog.json) 提供参考。保存已有课程操作时必须保留该字段，否则按稳定标识判断会改变业务后端的授权语义。
 
