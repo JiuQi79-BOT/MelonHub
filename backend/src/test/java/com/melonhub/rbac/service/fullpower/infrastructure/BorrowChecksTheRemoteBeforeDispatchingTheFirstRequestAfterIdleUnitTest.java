@@ -2,13 +2,13 @@ package com.melonhub.rbac.service.fullpower.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
+
 import io.r2dbc.pool.ConnectionPool;
 import io.r2dbc.spi.Connection;
 import io.r2dbc.spi.ValidationDepth;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
-/** 独立用例。 */
 class BorrowChecksTheRemoteBeforeDispatchingTheFirstRequestAfterIdleUnitTest extends FullPowerPoolRecoveryUnitFixture {
     @Test
     void borrowChecksTheRemoteBeforeDispatchingTheFirstRequestAfterIdle() {

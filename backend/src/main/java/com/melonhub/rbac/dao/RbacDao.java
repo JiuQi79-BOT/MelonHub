@@ -1,5 +1,8 @@
 package com.melonhub.rbac.dao;
 
+import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;
+import com.melonhub.rbac.service.port.error.ApiException;
+
 import com.melonhub.rbac.service.port.common.Visibility;
 
 import com.melonhub.rbac.dao.Jpql.Where;
@@ -124,7 +127,8 @@ public class RbacDao implements AuthorizationSubjects {
     public long[] departmentUsage(long id) {
         return new long[] {
             count("select count(m) from Membership m where m.department.id = :id", "id", id),
-            count("select count(a) from AdminAccount a join a.departmentIds d where d = :id", "id", id) };
+            count("select count(a) from AdminAccount a join a.departmentIds d where d = :id", "id", id)
+                + count("select count(s) from ConsoleOperatorScope s where s.departmentId = :id or :id member of s.extraDepartments", "id", id) };
     }
     /** Roles and permissions, across all departments, that keep an application from being deleted. */
     public long[] applicationUsage(long id) {
@@ -168,25 +172,26 @@ public class RbacDao implements AuthorizationSubjects {
     public long createApplication(String name, String code, String description, String owner) {
         return persisted(new Application().setName(name).setCode(code).setDescription(description).setOwner(owner).setEnabled(true)).getId();
     }
-    /** 恢复入口依赖内置控制台一直可用。 */
     private void protectConsole(long id) {
-        if (label("applications", id).filter(row -> "melonhub-console".equals(row[1])).isPresent()) {
-            throw com.melonhub.rbac.service.port.error.ApiException.conflict("内置控制台不可改码、停用或删除");
+        if (label("applications", id).filter(row -> ConsoleIdentityUseCase.APPLICATION_CODE.equals(row[1])).isPresent()) {
+            throw ApiException.conflict("内置控制台不可改码、停用或删除");
         }
     }
 
     public int updateApplication(long id, String name, String code, String description, String owner) {
-        if (!"melonhub-console".equals(code)) protectConsole(id);
+        if (!ConsoleIdentityUseCase.APPLICATION_CODE.equals(code)) protectConsole(id);
         return update("update Application a set a.name = :name, a.code = :code, a.description = :description, a.owner = :owner where a.id = :id",
                 "name", name, "code", code, "description", description, "owner", owner, "id", id);
     }
     public int applicationStatus(long id, boolean enabled) {
         if (!enabled) protectConsole(id);
-        return update("update Application a set a.enabled = :enabled where a.id = :id", "enabled", enabled, "id", id); }
+        return update("update Application a set a.enabled = :enabled where a.id = :id", "enabled", enabled, "id", id);
+    }
     /** Keys, webhooks, administrator grants and their rows go with it (ON DELETE CASCADE). */
     public int deleteApplication(long id) {
         protectConsole(id);
-        return update("delete from Application a where a.id = :id", "id", id); }
+        return update("delete from Application a where a.id = :id", "id", id);
+    }
 
     public List<Map<String,Object>> keys(long app) {
         return rows("""

@@ -1,6 +1,7 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
 import com.melonhub.rbac.service.ddd.application.rbac.DddRbacService;
 import com.melonhub.rbac.service.fullpower.application.admin.FullPowerAdminRoleService;
 import com.melonhub.rbac.service.fullpower.application.audit.FullPowerAuditSealService;
@@ -25,7 +26,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Bean;
 
-/** 独立用例。 */
 class FullPowerStrategyWiresAllUseCasesExclusivelyUnitTest extends BackendStrategyWiringUnitFixture {
     @Test
     @DisplayName("ARCH-08 fullpower 策略仅装配全部 FullPower*Service，且零 Structured/DDD Bean")

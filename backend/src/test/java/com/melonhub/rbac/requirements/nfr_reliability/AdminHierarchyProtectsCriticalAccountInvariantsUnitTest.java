@@ -1,7 +1,9 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import com.melonhub.rbac.service.ddd.domain.model.AdminHierarchy.AdminNode;
+
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.melonhub.rbac.service.ddd.domain.model.AdminHierarchy;
 import com.melonhub.rbac.service.ddd.domain.value.AdminScope;
 import com.melonhub.rbac.service.ddd.domain.value.DomainException;
@@ -11,7 +13,6 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 独立用例。 */
 class AdminHierarchyProtectsCriticalAccountInvariantsUnitTest extends DddDomainAndDualStrategyParityUnitFixture {
     @Test
     @DisplayName("DDD-04 管理员层级聚合根拒绝自改角色、删除最后超管与软件管理员错误作用域轴")

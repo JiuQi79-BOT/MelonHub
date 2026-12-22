@@ -1,17 +1,17 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
-import org.springframework.mock.web.MockHttpServletResponse;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import com.melonhub.rbac.security.AdminPrincipal;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 
-/** 独立用例。 */
 class VerifiedUnifiedAdministratorReplacesLegacySessionsIntegrationTest extends UnifiedConsoleBootstrapIntegrationFixture {
     @Test
     void verifiedUnifiedAdministratorReplacesLegacySessions() throws Exception {

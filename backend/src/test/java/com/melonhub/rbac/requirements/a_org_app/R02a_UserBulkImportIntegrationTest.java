@@ -1,33 +1,44 @@
 package com.melonhub.rbac.requirements.a_org_app;
 
-import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.requirements.support.GovernanceIntegrationSupport;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 对应需求：R2a（见 doc/requirements.md）。 */
-class R02a_UserBulkImportIntegrationTest extends GovernanceIntegrationSupport {
+class R02a_UserBulkImportIntegrationTest extends R02a_UserBulkImportIntegrationFixture {
+    @DisplayName("R2a 混合新建、更新与失败行，重放保留用户主键、组织关系及授权")
+    @Test void bulkImportCreatesUpdatesAndReportsRowErrors() throws Exception {
+        String existing = external + RECORD;
+        String added = external + NEW_RECORD;
+        String invalid = external + BAD_RECORD;
+        long other = create(DEPTS, new Requests.Department(DEPT_NAME, DEPT_SECOND + suffix), OK);
+        user = create(USERS, new Requests.UserCreate(NAME, existing, EMAIL, List.of(d1), null), OK);
+        long role = role(ROLE, NONE, NONE);
+        call(put(grant(role)), Map.of(), OK);
+        var rows = new Requests.UserImport(List.of(
+                new Requests.UserImportRow(NEW_NAME, added, EMAIL, List.of(DEPT_FIRST + suffix, DEPT_SECOND + suffix)),
+                new Requests.UserImportRow(UPDATED, existing, UPDATED_EMAIL, List.of(DEPT_SECOND + suffix)),
+                new Requests.UserImportRow(BAD_NAME, invalid, "", List.of(UNKNOWN_DEPT))));
+        JsonNode first = call(post(PROFILE_IMPORT), rows, OK);
+        assertResult(first, 1, 1, invalid);
+        JsonNode profile = findUser(added);
+        assertThat(profile.path("name").asText()).isEqualTo(NEW_NAME);
+        assertThat(departments(profile)).containsExactlyInAnyOrder(d1, other);
 
-    @DisplayName("R2a 用户批量导入幂等创建更新并逐行报错")
-    @Test void bulkImportCreatesUpdatesAndReportsRowErrors() {
-        Map<String, Object> result = g.importUsers(new Requests.UserImport(List.of(
-                new Requests.UserImportRow("新员工", external + "-new", "new@example.com", List.of(code1, code2)),
-                new Requests.UserImportRow("改名", external, "", List.of(code1)),
-                new Requests.UserImportRow("坏行", external + "-bad", "", List.of("no-such-dept")))), "admin");
-        assertThat(((Number) result.get("created")).intValue()).isEqualTo(1);
-        assertThat(((Number) result.get("updated")).intValue()).isEqualTo(1);
-        assertThat(((List<?>) result.get("failed")).size()).isEqualTo(1);
-        Map<String, Object> imported = db.queryForMap("SELECT name FROM users WHERE external_id=?", external + "-new");
-        assertThat(cipher.decrypt((String) imported.get("name"))).isEqualTo("新员工");
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM memberships m JOIN users u ON u.id=m.user_id WHERE u.external_id=?", Long.class, external + "-new"))
-                .isEqualTo(2);
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id=?", Long.class, u1)).isEqualTo(2);
+        JsonNode replay = call(post(PROFILE_IMPORT), rows, OK);
+        assertResult(replay, 0, 2, invalid);
+        assertThat(findUser(added).path("id")).isEqualTo(profile.path("id"));
+        JsonNode changed = findUser(existing);
+        assertThat(changed.path("id").asLong()).isEqualTo(user);
+        assertThat(changed.path("name").asText()).isEqualTo(UPDATED);
+        assertThat(changed.path("email").asText()).isEqualTo(UPDATED_EMAIL);
+        assertThat(departments(changed)).containsExactlyInAnyOrder(d1, other);
+        assertThat(call(get(USERS).param("keyword", invalid), null, OK).path("items")).isEmpty();
+        assertGrants(role);
     }
-
-    @org.springframework.beans.factory.annotation.Autowired private com.melonhub.rbac.security.integrity.RecordProtection cipher;
 }

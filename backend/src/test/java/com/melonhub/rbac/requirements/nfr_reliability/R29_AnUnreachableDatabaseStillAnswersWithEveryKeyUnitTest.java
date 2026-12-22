@@ -2,6 +2,7 @@ package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
+
 import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.service.port.common.Visibility;
@@ -12,7 +13,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 
-/** R29 独立用例。 */
 class R29_AnUnreachableDatabaseStillAnswersWithEveryKeyUnitTest extends R29_ConsoleStatusDegradeUnitFixture {
     @ParameterizedTest(name = "[{0}]")
     @ValueSource(strings = { "structured", "ddd" })

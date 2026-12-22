@@ -1,13 +1,13 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 独立用例。 */
 class OuterLayersDependOnlyOnServicePortsUnitTest extends ArchitectureBoundaryUnitFixture {
     @Test
     @DisplayName("ARCH-01 控制器、安全过滤器与 DemoData 仅依赖 service.port，不直接耦合 structured 或 ddd 实现")

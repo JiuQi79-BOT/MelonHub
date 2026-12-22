@@ -2,40 +2,52 @@
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-skinparam classBackgroundColor #F1F6FC
-skinparam classBorderColor #407094
-skinparam ArrowColor #407094
-title 全局角色继承与 RBAC2 · structured
-class AuthorizationController {
-  updateRole()
-}
-interface AuthorizationUseCase {
-  saveRole()
-}
+title 结构化  /  全局角色继承与权限变更
+' cell C'
 class StructuredAuthorizationService {
-  saveRole()
-  reachableRoles()
-  validateConstraints()
+  - dao: AuthorizationStore
+  - rules: ConstraintUseCase
+  --
+  + saveRole(id, input, actor, admin)
+  - roleGraph()
+  - {static} reachableRoles(roots, roles, onlyEnabled)
 }
-interface AuthorizationStore {
-  lockConfiguration()
-  permissions()
-  save()
+' cell N'
+interface AuthorizationUseCase {
+  --
+  + saveRole(id, input, actor, admin)
 }
+StructuredAuthorizationService ..|> AuthorizationUseCase
+' cell W'
 interface ConstraintUseCase {
-  validate()
+  --
+  + validateRoleChange(roleId, parents, permissions)
+  + validate(scope, context)
 }
+' cell E'
+interface AuthorizationStore {
+  --
+  + lockConfiguration()
+  + roles()
+  + save(entity, created)
+}
+' cell S'
 class GlobalRole {
-  code
-  parentIds
-  permissionIds
-  configure()
+  - parentIds: Set<Long>
+  - permissionIds: Set<Long>
+  --
+  + configure(…)
+  + permissionIds()
+  + parentIds()
 }
-AuthorizationController --> AuthorizationUseCase
-AuthorizationUseCase <|.. StructuredAuthorizationService
-StructuredAuthorizationService --> AuthorizationStore
-StructuredAuthorizationService --> ConstraintUseCase
-StructuredAuthorizationService --> GlobalRole
-GlobalRole "*" --> "*" GlobalRole : parentIds
-AuthorizationStore <|.. AuthorizationDao
+StructuredAuthorizationService --> ConstraintUseCase : rules
+StructuredAuthorizationService --> AuthorizationStore : dao
+StructuredAuthorizationService ..> GlobalRole
+' cell SW'
+class StructuredConstraintService {
+  - repository: ConstraintRepository
+  --
+  + validateRoleChange(roleId, parents, permissions)
+}
+StructuredConstraintService ..|> ConstraintUseCase
 @enduml

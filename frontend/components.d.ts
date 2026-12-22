@@ -70,6 +70,7 @@ declare module 'vue' {
     MfaModal: typeof import('./src/components/MfaModal.vue')['default']
     PageHead: typeof import('./src/components/PageHead.vue')['default']
     PasswordModal: typeof import('./src/components/PasswordModal.vue')['default']
+    RoleEditor: typeof import('./src/components/RoleEditor.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     RuntimeFilterStatus: typeof import('./src/components/RuntimeFilterStatus.vue')['default']

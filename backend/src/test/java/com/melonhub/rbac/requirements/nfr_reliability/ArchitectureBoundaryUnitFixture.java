@@ -8,8 +8,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 
 /**
  * 架构边界自动化守护测试：
@@ -20,15 +18,15 @@ import org.junit.jupiter.api.Test;
  */
 abstract class ArchitectureBoundaryUnitFixture {
 
-    static final Path MAIN_ROOT = resolveMainJavaRoot();
+    protected static final Path MAIN_ROOT = resolveMainJavaRoot();
 
-    static Path resolveMainJavaRoot() {
+    protected static Path resolveMainJavaRoot() {
         Path direct = Path.of("src/main/java/com/melonhub/rbac");
         if (Files.isDirectory(direct)) return direct;
         return Path.of("backend/src/main/java/com/melonhub/rbac");
     }
 
-    static List<String> importsOf(Path file) throws IOException {
+    protected static List<String> importsOf(Path file) throws IOException {
         ArrayList<String> imports = new ArrayList<String>();
         for (String line : Files.readAllLines(file)) {
             String trimmed = line.strip();
@@ -40,7 +38,7 @@ abstract class ArchitectureBoundaryUnitFixture {
         return imports;
     }
 
-    static List<Path> javaFilesUnder(String relative) throws IOException {
+    protected static List<Path> javaFilesUnder(String relative) throws IOException {
         Path dir = MAIN_ROOT.resolve(relative);
         assertThat(Files.isDirectory(dir)).as("目录存在: " + dir).isTrue();
         try (Stream<Path> walk = Files.walk(dir)) {

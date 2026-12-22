@@ -1,6 +1,7 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -9,7 +10,6 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 独立用例。 */
 class RbacBusinessPackageDoesNotAccessMongoUnitTest extends ArchitectureBoundaryUnitFixture {
     @Test
     @DisplayName("ARCH-08 RBAC 业务包不得直接依赖 MongoDB")

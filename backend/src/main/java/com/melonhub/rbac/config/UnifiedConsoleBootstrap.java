@@ -17,7 +17,6 @@ import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
 import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;
 import com.melonhub.rbac.service.port.rbac.RbacUseCase;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -35,7 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("!test")
 @ConditionalOnProperty(prefix = "melonhub.identity", name = {"bootstrap-console-admin", "unified-console-enabled"}, havingValue = "true")
 public class UnifiedConsoleBootstrap implements ApplicationRunner {
-    private static final String ROLE_CODE = "platform.superadmin";
+    private static final String ROLE_CODE = ConsoleIdentityUseCase.RECOVERY_ROLE;
 
     private final String username;
     private final String password;
@@ -107,7 +106,7 @@ public class UnifiedConsoleBootstrap implements ApplicationRunner {
         String bearer = "Bearer " + session.accessToken();
         AdminPrincipal operator = consoleIdentity.operator(bearer);
         if (!operator.allDepartments() || !operator.allApplications()
-                || !Arrays.stream(AdminFunction.values()).filter(AdminFunction::unified).allMatch(operator::canUse)) {
+                || !java.util.Arrays.stream(AdminFunction.values()).filter(AdminFunction::unified).allMatch(operator::canUse)) {
             throw new IllegalStateException("Unified console administrator permissions or scope verification failed");
         }
         consoleIdentity.logout(bearer);

@@ -2,7 +2,9 @@ package com.melonhub.rbac.requirements.nfr_reliability;
 
 import com.melonhub.rbac.service.ddd.domain.model.AuditHashChainAggregate.AuditEventData;
 import com.melonhub.rbac.service.ddd.domain.model.AuditHashChainAggregate.SealMetadata;
+
 import static org.assertj.core.api.Assertions.assertThat;
+
 import com.melonhub.rbac.dao.AuditDao;
 import com.melonhub.rbac.service.ddd.domain.model.AuditHashChainAggregate;
 import com.melonhub.rbac.service.ddd.domain.value.AuditCanonicalizer;
@@ -12,7 +14,6 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 独立用例。 */
 class AuditHashChainCanonicalizerMatchesLegacyAndDetectsAllAnomaliesUnitTest extends DddDomainAndDualStrategyParityUnitFixture {
     @Test
     @DisplayName("DDD-01 审计链哈希规范化（v1/v2）与既有 AuditDao.chainHash 逐字节一致，且可检测断链、篡改与尾缺")

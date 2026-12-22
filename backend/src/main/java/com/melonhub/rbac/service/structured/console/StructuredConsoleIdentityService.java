@@ -13,6 +13,9 @@ import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.entity.ConsoleOperatorScope.Kind;
 import com.melonhub.rbac.service.port.error.ApiException;
+import com.melonhub.rbac.service.port.error.ConsoleLoginFailure;
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore.ConsoleAttempt;
+import org.springframework.beans.factory.annotation.Value;
 import com.melonhub.rbac.identity.IdentityTokenService;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.security.Totp;
@@ -41,9 +44,15 @@ public class StructuredConsoleIdentityService implements ConsoleIdentityUseCase 
     private final IdentityTokenService tokens;
     private final PasswordEncoder passwords;
     private final AuditWriter rbac;
+    private final int maxFailures;
+    private final int lockMinutes;
 
     public StructuredConsoleIdentityService(IdentitySessionStore identity, AuthorizationStore dao, AuthorizationUseCase authorization,
-                                  IdentityTokenService tokens, PasswordEncoder passwords, AuditWriter rbac) {
+                                  IdentityTokenService tokens, PasswordEncoder passwords, AuditWriter rbac,
+                                  @Value("${melonhub.admin-security.max-failures:5}") int maxFailures,
+                                  @Value("${melonhub.admin-security.lock-minutes:15}") int lockMinutes) {
+        this.maxFailures = maxFailures;
+        this.lockMinutes = lockMinutes;
         this.identity = identity;
         this.dao = dao;
         this.authorization = authorization;
@@ -53,11 +62,15 @@ public class StructuredConsoleIdentityService implements ConsoleIdentityUseCase 
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = ConsoleLoginFailure.class)
     public Session login(String username, String password, String mfaCode) {
-        CredentialRow credential = identity.credential(username).orElseThrow(ApiException::unauthorized);
+        ConsoleAttempt attempt = identity.lockConsoleAttempt(username).orElseThrow(ApiException::unauthorized);
+        if (attempt.lockedUntil() != null && attempt.lockedUntil().isAfter(Instant.now())) {
+            throw ConsoleLoginFailure.locked();
+        }
+        CredentialRow credential = attempt.credential();
         if (password.getBytes(StandardCharsets.UTF_8).length > 72 || !passwords.matches(password, credential.passwordHash())) {
-            throw ApiException.unauthorized();
+            throw failedLogin(attempt, ApiException.unauthorized());
         }
         if (credential.mfaSecret() != null) {
             if (mfaCode == null || mfaCode.isBlank()) {
@@ -66,7 +79,8 @@ public class StructuredConsoleIdentityService implements ConsoleIdentityUseCase 
             Long step = Totp.verify(credential.mfaSecret(), mfaCode.strip());
             if (step == null || step <= credential.mfaLastStep()
                     || !identity.consumeIdentityMfaStep(credential.userId(), credential.passwordHash(), credential.mfaSecret(), step)) {
-                throw new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED, "MFA_INVALID", "动态口令不正确或已使用");
+                throw failedLogin(attempt, new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED,
+                        "MFA_INVALID", "动态口令不正确或已使用"));
             }
         }
         EffectivePermissions permissions = requireLogin(credential.userId());
@@ -75,8 +89,22 @@ public class StructuredConsoleIdentityService implements ConsoleIdentityUseCase 
         if (!identity.createSession(Credentials.hash(token), credential, APPLICATION_CODE, claims.expiresAt())) {
             throw ApiException.unauthorized();
         }
+        if (attempt.failures() != 0 || attempt.lockedUntil() != null) {
+            identity.saveConsoleAttempt(credential.userId(), 0, null);
+        }
         rbac.audit(username, "UNIFIED_CONSOLE_LOGIN", "MelonHub", null, permissions.applicationId());
         return new Session(token, claims.expiresAt(), credential.userId());
+    }
+
+    private ConsoleLoginFailure failedLogin(ConsoleAttempt attempt, ApiException reason) {
+        // 先前的锁定期已结束时，从新的一组连续失败开始。
+        int failures = attempt.lockedUntil() == null ? attempt.failures() + 1 : 1;
+        boolean lock = failures >= maxFailures;
+        Instant until = lock ? Instant.now().plusSeconds(lockMinutes * 60L) : null;
+        identity.saveConsoleAttempt(attempt.credential().userId(), failures, until);
+        rbac.audit(attempt.credential().username(), lock ? "UNIFIED_CONSOLE_LOCKED" : "UNIFIED_CONSOLE_LOGIN_FAILED",
+                "MelonHub", null, null);
+        return lock ? ConsoleLoginFailure.locked() : new ConsoleLoginFailure(reason);
     }
 
     @Override
@@ -114,8 +142,7 @@ public class StructuredConsoleIdentityService implements ConsoleIdentityUseCase 
 
     private AdminPrincipal operator(Principal principal, com.melonhub.rbac.entity.ConsoleOperatorScope scope) {
         Set<AdminFunction> functions = java.util.Arrays.stream(AdminFunction.values())
-                .filter(AdminFunction::unified)
-                .filter(function -> principal.permissions().allows(function.code())).collect(Collectors.toUnmodifiableSet());
+                .filter(AdminFunction::unified).filter(function -> principal.permissions().allows(function.code())).collect(Collectors.toUnmodifiableSet());
         boolean platform = scope.kind() == Kind.PLATFORM;
         boolean department = scope.kind() == Kind.DEPARTMENT;
         boolean application = scope.kind() == Kind.APPLICATION;

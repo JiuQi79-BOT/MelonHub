@@ -3,6 +3,7 @@ package com.melonhub.rbac.service.ddd.application.console;
 import com.melonhub.rbac.identity.IdentityTokenService.Claims;
 import com.melonhub.rbac.service.ddd.domain.model.ConsoleOperatorScope;
 import com.melonhub.rbac.service.port.identity.IdentitySessionStore.CredentialRow;
+import com.melonhub.rbac.service.port.identity.IdentitySessionStore.ConsoleAttempt;
 import com.melonhub.rbac.service.port.identity.IdentitySessionStore.UserRow;
 
 import com.melonhub.rbac.service.ddd.domain.repository.AuthorizationStore;
@@ -13,6 +14,7 @@ import com.melonhub.rbac.security.AdminFunction;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.service.ddd.domain.model.ConsoleOperatorScope.Kind;
 import com.melonhub.rbac.service.port.error.ApiException;
+import com.melonhub.rbac.service.port.error.ConsoleLoginFailure;
 import com.melonhub.rbac.identity.IdentityTokenService;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.security.Totp;
@@ -31,9 +33,9 @@ import java.util.Set;
 import java.util.LinkedHashMap;
 import java.net.URLEncoder;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "melonhub.backend-strategy", havingValue = "ddd")
@@ -44,21 +46,31 @@ public class DddConsoleIdentityCatalog {
     private final IdentityTokenService tokens;
     private final PasswordEncoder passwords;
     private final AuditWriter rbac;
+    private final int maxFailures;
+    private final int lockMinutes;
 
     public DddConsoleIdentityCatalog(IdentitySessionStore identity, AuthorizationStore dao, AuthorizationUseCase authorization,
-                                  IdentityTokenService tokens, PasswordEncoder passwords, AuditWriter rbac) {
+                                     IdentityTokenService tokens, PasswordEncoder passwords, AuditWriter rbac,
+                                     @Value("${melonhub.admin-security.max-failures:5}") int maxFailures,
+                                     @Value("${melonhub.admin-security.lock-minutes:15}") int lockMinutes) {
         this.identity = identity;
         this.dao = dao;
         this.authorization = authorization;
         this.tokens = tokens;
         this.passwords = passwords;
         this.rbac = rbac;
+        this.maxFailures = maxFailures;
+        this.lockMinutes = lockMinutes;
     }
 
     public Session login(String username, String password, String mfaCode) {
-        CredentialRow credential = identity.credential(username).orElseThrow(ApiException::unauthorized);
+        ConsoleAttempt attempt = identity.lockConsoleAttempt(username).orElseThrow(ApiException::unauthorized);
+        if (attempt.lockedUntil() != null && attempt.lockedUntil().isAfter(Instant.now())) {
+            throw ConsoleLoginFailure.locked();
+        }
+        CredentialRow credential = attempt.credential();
         if (password.getBytes(StandardCharsets.UTF_8).length > 72 || !passwords.matches(password, credential.passwordHash())) {
-            throw ApiException.unauthorized();
+            throw failedLogin(attempt, ApiException.unauthorized());
         }
         if (credential.mfaSecret() != null) {
             if (mfaCode == null || mfaCode.isBlank()) {
@@ -67,7 +79,8 @@ public class DddConsoleIdentityCatalog {
             Long step = Totp.verify(credential.mfaSecret(), mfaCode.strip());
             if (step == null || step <= credential.mfaLastStep()
                     || !identity.consumeIdentityMfaStep(credential.userId(), credential.passwordHash(), credential.mfaSecret(), step)) {
-                throw new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED, "MFA_INVALID", "动态口令不正确或已使用");
+                throw failedLogin(attempt, new ApiException(org.springframework.http.HttpStatus.UNAUTHORIZED,
+                        "MFA_INVALID", "动态口令不正确或已使用"));
             }
         }
         EffectivePermissions permissions = requireLogin(credential.userId());
@@ -76,8 +89,22 @@ public class DddConsoleIdentityCatalog {
         if (!identity.createSession(Credentials.hash(token), credential, APPLICATION_CODE, claims.expiresAt())) {
             throw ApiException.unauthorized();
         }
+        if (attempt.failures() != 0 || attempt.lockedUntil() != null) {
+            identity.saveConsoleAttempt(credential.userId(), 0, null);
+        }
         rbac.audit(username, "UNIFIED_CONSOLE_LOGIN", "MelonHub", null, permissions.applicationId());
         return new Session(token, claims.expiresAt(), credential.userId());
+    }
+
+    private ConsoleLoginFailure failedLogin(ConsoleAttempt attempt, ApiException reason) {
+        // 先前的锁定期已结束时，从新的一组连续失败开始。
+        int failures = attempt.lockedUntil() == null ? attempt.failures() + 1 : 1;
+        boolean lock = failures >= maxFailures;
+        Instant until = lock ? Instant.now().plusSeconds(lockMinutes * 60L) : null;
+        identity.saveConsoleAttempt(attempt.credential().userId(), failures, until);
+        rbac.audit(attempt.credential().username(), lock ? "UNIFIED_CONSOLE_LOCKED" : "UNIFIED_CONSOLE_LOGIN_FAILED",
+                "MelonHub", null, null);
+        return lock ? ConsoleLoginFailure.locked() : new ConsoleLoginFailure(reason);
     }
 
     public Principal principal(String header) {

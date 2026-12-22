@@ -32,21 +32,25 @@ import org.springframework.test.context.ContextConfiguration;
 @ContextConfiguration(initializers = CloudTestDatabaseGuard.class)
 class R15_WebhookConcurrencyIntegrationTest {
     private static final String ACTOR = "race-test";
+    private static final String LOOPBACK = "127.0.0.1", PATH = "/slow";
+    private static final int DELIVERIES = 3, HTTP_NO_CONTENT = 204, RECEIVE_TIMEOUT_SECONDS = 10;
+    private static final long RECEIVER_DELAY_MILLIS = 1500, SCHEDULER_LIMIT_MILLIS = 1000;
+    private static final long PERSIST_TIMEOUT_MILLIS = 5000, POLL_MILLIS = 100;
+    private static final String APP_NAME = "Race App", APP_CODE = "race-", HOOK_NAME = "慢接收方";
     @Autowired RbacUseCase r;
     @Autowired WebhookUseCase webhooks;
     @Autowired JdbcTemplate db;
 
     @DisplayName("R15 慢 Webhook 接收端既不阻塞调度线程也不互相阻塞")
     @Test void slowWebhookReceiversNeitherHoldTheSchedulerNorEachOther() throws Exception {
-        int deliveries = 3;
-        CountDownLatch received = new CountDownLatch(deliveries);
-        ExecutorService receivers = Executors.newFixedThreadPool(deliveries);
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        CountDownLatch received = new CountDownLatch(DELIVERIES);
+        ExecutorService receivers = Executors.newFixedThreadPool(DELIVERIES);
+        HttpServer server = HttpServer.create(new InetSocketAddress(LOOPBACK, 0), 0);
         server.setExecutor(receivers);
-        server.createContext("/slow", exchange -> {
-            try { Thread.sleep(1500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        server.createContext(PATH, exchange -> {
+            try { Thread.sleep(RECEIVER_DELAY_MILLIS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             exchange.getRequestBody().readAllBytes();
-            exchange.sendResponseHeaders(204, -1);
+            exchange.sendResponseHeaders(HTTP_NO_CONTENT, -1);
             exchange.close();
             received.countDown();
         });
@@ -54,25 +58,25 @@ class R15_WebhookConcurrencyIntegrationTest {
         long app = -1;
         try {
             String suffix = Credentials.token().substring(0, 12);
-            app = ((Number) r.application(new Requests.Application("Race App", "race-" + suffix, ""), ACTOR).get("id")).longValue();
-            long hook = ((Number) webhooks.create(app, new Requests.Webhook("慢接收方", "http://127.0.0.1:" + server.getAddress().getPort() + "/slow",
+            app = ((Number) r.application(new Requests.Application(APP_NAME, APP_CODE + suffix, ""), ACTOR).get("id")).longValue();
+            long hook = ((Number) webhooks.create(app, new Requests.Webhook(HOOK_NAME, "http://" + LOOPBACK + ":" + server.getAddress().getPort() + PATH,
                     null, List.of("*"), true), ACTOR).get("id")).longValue();
-            for (int i = 0; i < deliveries; i++) webhooks.test(hook, ACTOR);
+            for (int i = 0; i < DELIVERIES; i++) webhooks.test(hook, ACTOR);
             long started = System.nanoTime();
             webhooks.scheduledDeliveries();
             long dispatchMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-            assertThat(dispatchMillis).as("the scheduler thread only claims and hands over").isLessThan(1000);
-            assertThat(received.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(dispatchMillis).as("the scheduler thread only claims and hands over").isLessThan(SCHEDULER_LIMIT_MILLIS);
+            assertThat(received.await(RECEIVE_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
             long allMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-            assertThat(allMillis).as("deliveries run side by side, not one after another").isLessThan(deliveries * 1500L);
-            long deadline = System.currentTimeMillis() + 5000;
+            assertThat(allMillis).as("deliveries run side by side, not one after another").isLessThan(DELIVERIES * RECEIVER_DELAY_MILLIS);
+            long deadline = System.currentTimeMillis() + PERSIST_TIMEOUT_MILLIS;
             long delivered = 0;
             while (System.currentTimeMillis() < deadline) {
                 delivered = db.queryForObject("SELECT COUNT(*) FROM webhook_deliveries WHERE webhook_id=? AND status='DELIVERED'", Long.class, hook);
-                if (delivered == deliveries) break;
-                Thread.sleep(100);
+                if (delivered == DELIVERIES) break;
+                Thread.sleep(POLL_MILLIS);
             }
-            assertThat(delivered).isEqualTo(deliveries);
+            assertThat(delivered).isEqualTo(DELIVERIES);
         } finally {
             server.stop(0);
             receivers.shutdownNow();

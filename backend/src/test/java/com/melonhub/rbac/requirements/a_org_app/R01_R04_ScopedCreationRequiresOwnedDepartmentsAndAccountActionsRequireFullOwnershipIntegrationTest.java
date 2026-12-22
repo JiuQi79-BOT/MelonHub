@@ -1,30 +1,56 @@
 package com.melonhub.rbac.requirements.a_org_app;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.service.port.error.ApiException;
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** R01、R04 独立用例。 */
-class R01_R04_ScopedCreationRequiresOwnedDepartmentsAndAccountActionsRequireFullOwnershipIntegrationTest extends R01_R04_OrgUserAndAppIntegrationFixture {
-    @Test
-    void scopedCreationRequiresOwnedDepartmentsAndAccountActionsRequireFullOwnership() {
-        List<Long> scope = List.of(d1);
-        for (List<Long> departments : List.of(List.<Long>of(), List.of(d2), List.of(d1, d2))) {
-            assertThatThrownBy(() -> r.user(new Requests.User("New", external + "-new", "", departments), null, "test", scope))
-                    .isInstanceOf(ApiException.class);
+class R01_R04_ScopedCreationRequiresOwnedDepartmentsAndAccountActionsRequireFullOwnershipIntegrationTest extends R02_UserLifecycleHttpFixture {
+    @DisplayName("R2 未覆盖全部部门时仅可调整本部门成员关系")
+    @Test void scopedCreationRequiresOwnedDepartmentsAndAccountActionsRequireFullOwnership() throws Exception {
+        long other = secondDepartment();
+        String scoped = scopedOperator();
+        for (List<Long> rejected : List.of(List.<Long>of(), List.of(other), List.of(d1, other))) {
+            exchange(post(USERS).header("Authorization", scoped),
+                    new Requests.UserCreate(FULL_NAME, external + SECOND_PERSON, MAIL, rejected, null), FORBIDDEN);
         }
-        long id = r.user(new Requests.User("New", external + "-new", "", List.of(d1)), null, "test", scope);
-        assertThat(r.revokeUserSessions(id, "test", scope)).isZero();
-        r.userStatus(id, false, "test", scope);
-        assertThat(r.users(external + "-new", null, false, scope, 1, 10).get("total")).isEqualTo(1L);
-        r.userStatus(id, true, "test", scope);
-        r.user(new Requests.User("Renamed", external + "-new", "", List.of()), id, "test", scope);
-        assertThatThrownBy(() -> r.lockOwnedUser(id, scope)).isInstanceOf(ApiException.class);
-        r.deleteUser(id, "test", null);
-        assertThat(r.users(external + "-new", null, null, null, 1, 10).get("total")).isEqualTo(0L);
+        String ownedExternal = external + SECOND_PERSON;
+        long owned = exchange(post(USERS).header("Authorization", scoped),
+                new Requests.UserCreate(FULL_NAME, ownedExternal, MAIL, List.of(d1), SHORTEST_PASSWORD), OK).path("id").asLong();
+        assertThat(owned).isPositive();
+        String ownedPath = USERS + "/" + owned;
+        exchange(put(ownedPath + CREDENTIAL).header("Authorization", scoped), new Requests.IdentityPassword(UTF8_LIMIT), OK);
+        exchange(delete(ownedPath + SESSIONS).header("Authorization", scoped), null, OK);
+        exchange(patch(ownedPath + STATUS).header("Authorization", scoped), DISABLED, OK);
+        assertThat(profile(ownedExternal).path("enabled").asBoolean()).isFalse();
+        exchange(patch(ownedPath + STATUS).header("Authorization", scoped), ENABLED, OK);
+
+        String path = userPath();
+        call(put(path), new Requests.User(FULL_NAME, external, MAIL, List.of(d1, other)), OK);
+        var valid = new Requests.User(FULL_NAME, external, MAIL, List.of(d1, other));
+        for (Requests.User forbidden : List.of(
+                new Requests.User(FULL_NAME, external, MAIL, List.of(d1)),
+                new Requests.User(PROFILE_UPDATE, external, MAIL, valid.departmentIds()),
+                new Requests.User(FULL_NAME, external + RENAMED, MAIL, valid.departmentIds()),
+                new Requests.User(FULL_NAME, external, "", valid.departmentIds()))) {
+            exchange(put(path).header("Authorization", scoped), forbidden, FORBIDDEN);
+        }
+        exchange(patch(path + STATUS).header("Authorization", scoped), DISABLED, FORBIDDEN);
+        exchange(put(path + CREDENTIAL).header("Authorization", scoped), new Requests.IdentityPassword(UTF8_LIMIT), FORBIDDEN);
+        exchange(delete(path + SESSIONS).header("Authorization", scoped), null, FORBIDDEN);
+        exchange(delete(path).header("Authorization", scoped), null, FORBIDDEN);
+        exchange(get(USERS).param("departmentId", String.valueOf(other)).header("Authorization", scoped), null, FORBIDDEN);
+
+        var localRemoval = new Requests.User(FULL_NAME, external, MAIL, List.of(other));
+        exchange(put(path).header("Authorization", scoped), localRemoval, OK);
+        assertThat(ids(profile(external).path("departmentIds"))).containsExactly(other);
+        exchange(put(path).header("Authorization", scoped), valid, FORBIDDEN);
+        exchange(delete(ownedPath).header("Authorization", scoped), null, OK);
+
+        call(put(path), new Requests.User(FULL_NAME, external, MAIL, List.of()), OK);
+        exchange(delete(path + SESSIONS).header("Authorization", scoped), null, FORBIDDEN);
     }
 }

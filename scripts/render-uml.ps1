@@ -4,15 +4,25 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if (-not $PlantUmlJar -or -not (Test-Path -LiteralPath $PlantUmlJar -PathType Leaf)) {
-    throw '请通过 -PlantUmlJar 或 PLANTUML_JAR 指定已有的 PlantUML JAR。'
+    throw 'Provide a PlantUML JAR via -PlantUmlJar or PLANTUML_JAR.'
 }
 
 $umlDirectory = Join-Path $PSScriptRoot '..\doc\uml'
 $sources = @(Get-ChildItem -LiteralPath $umlDirectory -Filter '*.puml' | Sort-Object Name)
-foreach ($format in @('svg', 'png')) {
-    & java '-Djava.awt.headless=true' -jar $PlantUmlJar -charset UTF-8 "-t$format" @($sources.FullName)
-    if ($LASTEXITCODE -ne 0) {
-        throw "PlantUML $format 导出失败。"
+& java '-Djava.awt.headless=true' -jar $PlantUmlJar -charset UTF-8 -checkonly @($sources.FullName)
+if ($LASTEXITCODE -ne 0) { throw 'PlantUML syntax check failed.' }
+
+$temporary = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
+try {
+    $overview = @($sources | Where-Object { $_.BaseName -in @('packages', 'domain-model') })
+    foreach ($format in @('svg', 'png')) {
+        & java '-Djava.awt.headless=true' -jar $PlantUmlJar -charset UTF-8 "-t$format" -o $temporary.FullName @($overview.FullName)
+        if ($LASTEXITCODE -ne 0) { throw "PlantUML $format failed" }
     }
+    & python -X utf8 (Join-Path $PSScriptRoot 'render-uml.py') $temporary.FullName
+    if ($LASTEXITCODE -ne 0) { throw 'UML layout failed' }
+} finally {
+    Get-ChildItem -LiteralPath $temporary.FullName -File | Remove-Item
+    Remove-Item -LiteralPath $temporary.FullName
 }
-Write-Output "已导出 $($sources.Count) 份图源的 SVG 与 PNG；请打开 PNG 检查布局。"
+Write-Output "Rendered $($sources.Count) sources. Check the PNG files before committing."

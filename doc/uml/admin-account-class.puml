@@ -1,59 +1,47 @@
 @startuml
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
-skinparam defaultFontSize 13
 skinparam classAttributeIconSize 0
-skinparam backgroundColor white
-skinparam ArrowColor #41546B
-skinparam classBackgroundColor #F5F8FC
-skinparam classBorderColor #59708C
-skinparam sequenceParticipantBackgroundColor #EEF3F9
-skinparam sequenceParticipantBorderColor #59708C
-skinparam sequenceGroupBackgroundColor transparent
-skinparam sequenceMessageAlign left
-title 创建管理员 · structured 类图（相关成员）
-left to right direction
-interface "AuthUseCase" as U <<interface>> {
- + createAccount(input, actor): long
+title 结构化  /  分级管理员账号的创建
+' cell C'
+class StructuredAuthService {
+  - dao: AuthDao
+  - roles: AdminRoleDao
+  - rbac: RbacUseCase
+  --
+  + createAccount(input, actor)
 }
-class "StructuredAuthService" as S {
- - dao: AuthDao
- - roles: AdminRoleDao
- - rbac: RbacUseCase
- --
- + createAccount(input, actor): long
- - {static} requireConsistent(nodes, roleFunctions): void
- - {static} with(nodes, changed): List
+' cell N'
+interface AuthUseCase {
+  --
+  + createAccount(input, actor)
 }
-class "AuthDao" as Dao {
- --
- + lockAccounts(): void
- + nodes(): List<AccountNode>
- + createAccount(...): long
- + replaceAccountApplications(id, applications): void
- + replaceAccountDepartments(id, departments): void
+' cell E'
+class AuthDao {
+  --
+  + lockAccounts()
+  + nodes()
+  + createAccount(…)
 }
-class "AdminRoleDao" as Roles {
- --
- + functionsByRole(): Map
+' cell W'
+class AdminRoleDao {
+  --
+  + functionsByRole()
 }
-class "StructuredAdminHierarchyProcedures" as Rules <<utility>> {
- --
- + {static} findNode(accounts, id): AccountNode
- + {static} manages(accounts, actor, target): boolean
- + {static} replaceNode(accounts, changed): List
- + {static} findViolations(accounts, roleFunctions): List
+' cell S'
+class StructuredAdminHierarchyProcedures {
+  --
+  + {static} replaceNode(accounts, changed)
+  + {static} findViolations(accounts, roleFunctions)
 }
-interface "RbacUseCase" as Audit <<interface>> {
- + audit(actor, action, target, dept, app, detail): void
+' cell SW'
+interface RbacUseCase {
+  --
+  + audit(actor, action, target, dept, app, detail)
 }
-S .up.|> U
-S -right-> Dao : dao
-S -left-> Roles : roles
-S .down.> Rules
-S -down-> Audit : rbac
-note bottom of Rules
-规则接收记录集合；过程本身不持有领域状态。
-Controller 通过 AuthUseCase 调用 createAccount。
-end note
+StructuredAuthService ..|> AuthUseCase
+StructuredAuthService --> AdminRoleDao : roles
+StructuredAuthService --> AuthDao : dao
+StructuredAuthService ..> StructuredAdminHierarchyProcedures
+StructuredAuthService --> RbacUseCase : rbac
 @enduml

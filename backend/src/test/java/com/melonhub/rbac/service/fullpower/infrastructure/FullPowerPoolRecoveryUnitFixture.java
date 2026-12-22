@@ -1,7 +1,5 @@
 package com.melonhub.rbac.service.fullpower.infrastructure;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 import io.r2dbc.pool.ConnectionPool;
@@ -10,14 +8,13 @@ import io.r2dbc.spi.ConnectionFactory;
 import io.r2dbc.spi.ValidationDepth;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
 /** R39 模拟网络丢弃了本地仍显示打开的数据库连接。 */
 abstract class FullPowerPoolRecoveryUnitFixture {
-    static final Duration LIMIT = Duration.ofSeconds(5);
+    protected static final Duration LIMIT = Duration.ofSeconds(5);
 
-    Connection connection() {
+    protected Connection connection() {
         Connection delegate = mock(Connection.class);
         when(delegate.isAutoCommit()).thenReturn(true);
         when(delegate.close()).thenReturn(Mono.empty());
@@ -25,7 +22,7 @@ abstract class FullPowerPoolRecoveryUnitFixture {
         return delegate;
     }
 
-    ConnectionPool pool(Connection first, Connection next) {
+    protected ConnectionPool pool(Connection first, Connection next) {
         ConnectionFactory factory = mock(ConnectionFactory.class);
         AtomicInteger attempts = new AtomicInteger();
         when(factory.getMetadata()).thenReturn(() -> "MySQL");

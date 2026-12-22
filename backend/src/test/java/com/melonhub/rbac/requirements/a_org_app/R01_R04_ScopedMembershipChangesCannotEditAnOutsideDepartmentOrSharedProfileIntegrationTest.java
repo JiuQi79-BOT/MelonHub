@@ -9,7 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** R01、R04 独立用例。 */
-class R01_R04_ScopedMembershipChangesCannotEditAnOutsideDepartmentOrSharedProfileIntegrationTest extends R01_R04_OrgUserAndAppIntegrationFixture {
+class R01_R04_ScopedMembershipChangesCannotEditAnOutsideDepartmentOrSharedProfileIntegrationTest extends com.melonhub.rbac.requirements.support.RbacIntegrationSupport {
     @Test
     void scopedMembershipChangesCannotEditAnOutsideDepartmentOrSharedProfile() {
         List<Long> scope = List.of(d1);

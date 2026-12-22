@@ -1,7 +1,5 @@
 package com.melonhub.rbac.requirements.a_org_app;
 
-import java.util.ArrayList;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -15,23 +13,25 @@ import org.junit.jupiter.api.Test;
 
 /** 对应需求：R2、R21（见 doc/requirements.md）。 */
 class R02_UserAndAuditExportIntegrationTest extends SecurityIntegrationSupport {
+    private static final int ROW_COUNT = 205;
+    private static final String PREFIX = "export-", NAME = "Export", ACTOR = "test";
+    private static final String EVENT = "EXPORT_TEST", VISIBLE = "visible", HIDDEN = "hidden";
+    private static final String USERS_EXPORT = "/api/admin/users/export", AUDIT_EXPORT = "/api/admin/audit/export";
 
     @DisplayName("R2/R21 用户与审计导出仅返回可见范围内的全部筛选行")
-    @Test
-    void exportsIncludeAllFilteredUsersAndOnlyVisibleAuditRows() throws Exception {
-        String superAdmin = login(account(AdminPrincipal.SUPER_ADMIN, null));
+    @Test void exportsIncludeAllFilteredUsersAndOnlyVisibleAuditRows() throws Exception {
         String manager = account(AdminPrincipal.APP_ADMIN, List.of(a1));
         String bearer = "Bearer " + auth.login(new Requests.Login(manager, PASSWORD)).get("token");
-        ArrayList<Object[]> rows = new java.util.ArrayList<Object[]>();
-        for (int i = 0; i < 205; i++) rows.add(new Object[]{"Export", "export-" + suffix + "-" + i, ""});
-        rows.forEach(row -> r.user(new Requests.User((String) row[0], (String) row[1], "", List.of()), null, "test"));
-        mvc.perform(get("/api/admin/users/export").header("Authorization", superAdmin).param("keyword", "export-" + suffix))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(205)).andExpect(jsonPath("$.items.length()").value(205));
-        mvc.perform(get("/api/admin/users/export").header("Authorization", bearer).param("keyword", "export-" + suffix))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
-        r.audit("export-" + suffix, "EXPORT_TEST", "visible", d1, a1, "");
-        r.audit("export-" + suffix, "EXPORT_TEST", "hidden", d1, a2, "");
-        mvc.perform(get("/api/admin/audit/export").header("Authorization", bearer).param("actor", "export-" + suffix))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].target").value("visible"));
+        String keyword = PREFIX + suffix;
+        for (int i = 0; i < ROW_COUNT; i++) r.user(new Requests.User(NAME, keyword + "-" + i, "", List.of()), null, ACTOR);
+        mvc.perform(get(USERS_EXPORT).header("Authorization", bearer).param("keyword", keyword))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.items").isEmpty());
+        String platform = login(account(AdminPrincipal.SUPER_ADMIN, null));
+        mvc.perform(get(USERS_EXPORT).header("Authorization", platform).param("keyword", keyword))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(ROW_COUNT)).andExpect(jsonPath("$.items.length()").value(ROW_COUNT));
+        r.audit(keyword, EVENT, VISIBLE, d1, a1, "");
+        r.audit(keyword, EVENT, HIDDEN, d1, a2, "");
+        mvc.perform(get(AUDIT_EXPORT).header("Authorization", bearer).param("actor", keyword))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].target").value(VISIBLE));
     }
 }

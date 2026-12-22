@@ -1,10 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rule } from './management-components-fixture.mjs'
+import { CARDINALITY, VALID_RULES, INVALID_RULES, ALERT, rule } from './management-components-fixture.mjs'
 
-test('约束表单拒绝空值、非整数、负数、反向范围和越界值', async () => {
-  for (const params of [{}, { minimum: -1 }, { minimum: 1.5 }, { minimum: 3, maximum: 2 }, { maximum: 2147483648 }])
-    assert.match(await rule(params), /role="alert"/)
-  assert.match(await rule({minimum: 0, maximum: 2147483647}), /最多 2147483647 个/)
-  assert.match(await rule({minimum: 1, maximum: 1}), /至少 1 个/)
+const valid = VALID_RULES.filter(([, type]) => type === CARDINALITY)
+const invalid = INVALID_RULES.filter(([, type]) => type === CARDINALITY)
+
+test('R35 约束表单显示两类主体的基数并拒绝超出边界的输入', async () => {
+  for (const [scope, type, params, expected] of valid) {
+    const html = await rule(scope, type, params)
+    assert.match(html, expected)
+    assert.doesNotMatch(html, ALERT)
+  }
+  for (const [scope, type, params, expected] of invalid) {
+    const html = await rule(scope, type, params)
+    assert.match(html, ALERT)
+    assert.match(html, expected)
+  }
 })

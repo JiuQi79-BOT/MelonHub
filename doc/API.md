@@ -1,4 +1,4 @@
-# MelonHub 接口说明 · V41
+# MelonHub 接口说明 · V44
 
 ## 1. 认证与调用顺序
 
@@ -19,6 +19,14 @@
 
 登录成功返回 `accessToken`、`tokenType`、`expiresIn`。先读取 `/auth/me` 的身份信息，界面根据菜单和按钮权限渲染，业务后端独立核对 API 权限和资源归属。`POST /auth/logout` 成功返回 204，原令牌再次读取身份返回 401。应用密钥不授予用户权限。用户角色与部门选择无关，接入时使用 [SDK 2](../sdk/java/README.md)。
 
+### 统一控制台登录与管理范围
+
+R16 经 `POST /api/auth/console/login` 登录，使用 `GET /api/auth/console/me` 查询本人，`POST /api/auth/console/logout` 结束当前会话。开启统一模式后旧管理员入口退役。`/auth/login` 仍服务于课程等业务应用。
+
+V44 将连续失败状态保存在统一凭据上，按账号跨实例生效。默认密码或动态口令连续失败 5 次时返回 403 和 `ACCOUNT_LOCKED`，锁定 15 分钟，沿用 `melonhub.admin-security.max-failures` 和 `melonhub.admin-security.lock-minutes`。锁定期间的请求不延长计时。需要二次验证而尚未提交动态口令时只返回 `MFA_REQUIRED`。登录成功或密码重设清零。锁定只阻止新的控制台登录，不阻断业务系统登录。已有会话仍须逐次校验状态及功能权限。请求频率另行限流。
+
+V43 允许部门管理范围使用 `targetId` 或 1 至 200 个 `departmentIds`，不能同时传入。提交新范围替换全部管理部门，当前会话下次读取即生效。被管理范围引用的部门不能删除。该列表不向部门成员自动授予角色。
+
 ### 1.1 课程身份、组织和审计接口
 
 课程接口的请求与响应见 [统一身份 OpenAPI](identity-openapi.yaml)。组织列表及部门成员使用目标应用的 `ORG_VIEW`。选择部门只筛选目录数据，用户的全局角色权限按应用独立计算。
@@ -27,9 +35,21 @@
 
 `POST /auth/audit-logs` 由课程后端在业务事务成功后调用，携带用户 `Authorization` 和课程应用 `X-API-Key`。明确传入的 `departmentId` 必须是写入者的成员部门。只有一个成员部门时可省略并自动归属。相同调用方、用户、`requestId` 和内容重试返回原记录。相同编号修改内容或明确的部门会返回 409。
 
-### 1.2 API 目录
+### 1.2 平台菜单、按钮与 API 目录
 
-平台管理员可在 `/api/admin/authorization/applications/{applicationId}/api-catalog` 单条维护受保护操作，或使用 `{"version":1,"operations":[...]}` 进行预览和增量导入。每项包含稳定 `code`、名称、HTTP 方法、路由模板、启用状态和可选 `authorityCode`。导入缺少的项目不会删除现有目录，重复导入返回 `UNCHANGED`，已有权限映射保留。
+| 接口 | 适用范围 |
+|---|---|
+| `GET /api/admin/authorization/applications` | `authorization.view` 加全部部门范围。按软件范围只返回 `id`、`code`、`name`、`enabled`，不要求 `org.view`。 |
+| `GET /api/admin/authorization/applications/{app}/permissions` | 控制台以登录、分组、查看菜单、操作页面及按钮组织权限。`account.manage` 仅为保留历史签名而存在，已停用。 |
+| `GET /api/admin/authorization/applications/{app}/api-catalog` | 选择控制台时按当前处理方法生成。`permissionIds` 标识实际菜单或按钮，`allRequired=true` 表示全部满足，`false` 表示任意一个。控制台条目的编号只用于展示。 |
+
+例如 `POST /api/admin/authorization/role-grants/import` 同时要求 `authorization.assign` 和 `authorization.import`。审批和复核共享的决定入口接受任一对应功能，之后按业务类型检查。应用与部门范围、委派能力、目标对象仍单独校验。
+
+控制台目录、内置权限、恢复角色不能通过常规增删改或导入来替换。停用、删除控制台、修改控制台编码及撤掉最后一个长期平台恢复管理员的有效资格会被拒绝。`api-decision` 不支持将控制台范围简化为单个操作编码，返回 400。请核对用户授权详情、控制台当前身份和具体目标。
+
+### 1.3 业务应用 API 目录
+
+对于课程等业务应用，平台管理员可在 `/api/admin/authorization/applications/{applicationId}/api-catalog` 单条维护受保护操作，或使用 `{"version":1,"operations":[...]}` 进行预览和增量导入。每项包含稳定 `code`、名称、HTTP 方法、路由模板、启用状态和可选 `authorityCode`。导入缺少的项目不会删除现有目录，重复导入返回 `UNCHANGED`，已有权限映射保留。
 
 `authorityCode` 用于业务后端按权限码查询。课程应用的目录由 [课程 API 目录清单](../deploy/course-project-mgt-api-catalog.json) 提供参考。保存已有课程操作时必须保留该字段，否则按稳定标识判断会改变业务后端的授权语义。
 
@@ -82,6 +102,8 @@
 ## RBAC2 和单用户联系方式
 
 管理端统一使用 Authorization 头。约束资源在 /api/admin/authorization/constraints 下，GET 列表、POST 创建、PUT /{id} 更新、PUT /{id}/enabled 切换和 DELETE /{id} 删除。GET /status 传 userId、roleId 或 applicationId，应用视图按已有关系组汇总违规数量。修改角色时可用 PUT /api/admin/authorization/users/{id}/roles 提交完整 roleIds 数组，在同一事务内判断有向共现。
+
+用户侧从有效授予展开父角色，角色侧汇总本角色和祖先显式配置的权限。按 ID 去重，自动推导的导航上级不参与静态约束计数。修改祖先会检查受影响的子角色及用户。若直接授权与继承授权互斥，返回 `409 CONSTRAINT_MUTUAL_EXCLUSION`，`violations` 给出规则编号，原关系保持不变。
 
 | 参数 | 语义 |
 |---|---|
@@ -263,6 +285,8 @@ GET /api/admin/users/{id}/contact 需要 user.manage 且授权覆盖用户全部
 | POST | `/users/import` | `Requests.IdentityUserImport` |
 
 ### [AuthController](../backend/src/main/java/com/melonhub/rbac/controller/AuthController.java) · `/`
+
+下表的 `/api/auth/*` 为旧独立管理员兼容接口。开启统一控制台后，旧管理员登录返回 410。R16 和前端均使用上文的 `/api/auth/console/*`。健康检查保持可用。
 
 | 方法 | 路径 | 请求体类型 |
 |---|---|---|

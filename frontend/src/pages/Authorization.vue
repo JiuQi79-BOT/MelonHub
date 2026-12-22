@@ -3,11 +3,12 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Modal } from 'ant-design-vue'
 import { errorText, get, send } from '../api'
-import { authorizationPath, derivedRolePermissions, governanceStatuses, permissionKinds, permissionTree, type ApplicationPermission,
+import { isConsoleApplication, recoveryRoleCode, authorizationPath, governanceStatuses, permissionKinds, permissionTree, type ApplicationPermission,
   type GlobalGovernanceCase, type GlobalRole, type GlobalRoleGrant, type GovernanceDecision, type GovernanceStatus,
   type PermissionKind } from '../authorization'
 import { useHub } from '../store'
 import Catalog from '../components/AuthorizationCatalog.vue'
+import RoleEditor from '../components/RoleEditor.vue'
 import GuardedButton from '../components/GuardedButton.vue'
 import PageHead from '../components/PageHead.vue'
 import UserPicker from '../components/UserPicker.vue'
@@ -15,20 +16,25 @@ import UserPicker from '../components/UserPicker.vue'
 const hub = useHub()
 const route = useRoute()
 const initialUser = hub.takeGrantTarget(Number(route.query.userId))
-const app = ref<number>(), tab = ref(hub.me?.allApplications ? 'roles' : 'permissions')
+const canViewAuthorization = hub.can('authorization.view')
+const app = ref<number>()
+const tab = ref(!canViewAuthorization ? 'governance' : hub.me?.allApplications ? 'roles' : 'permissions')
+const builtin = computed(() => isConsoleApplication(hub.authorizationApplications.find(item => item.id === app.value)?.code))
 const permissions = ref<ApplicationPermission[]>([]), roles = ref<GlobalRole[]>([]), grants = ref<GlobalRoleGrant[]>([])
-const allPermissions = ref<ApplicationPermission[]>([])
+const editor = ref<{ role?: GlobalRole; permissions: ApplicationPermission[] }>()
 const userId = ref<number | number[]>(), grantRole = ref<number>(), expiresAt = ref<string>()
 const error = ref(''), busy = ref(false)
-const editPermission = ref(false), editRole = ref(false)
-const permissionId = ref<number>(), roleId = ref<number>()
-const permissionDraft = ref(newPermission()), roleDraft = ref(newRole())
-const roleSearch = ref('')
-type OperatorScope = { kind: 'PLATFORM' | 'DEPARTMENT' | 'APPLICATION'; targetId?: number }
-const operatorScope = ref<OperatorScope>({ kind: 'DEPARTMENT' })
+const editPermission = ref(false)
+const permissionId = ref<number>()
+const permissionDraft = ref(newPermission())
+type OperatorScope = { kind: 'PLATFORM' | 'DEPARTMENT' | 'APPLICATION'; targetId?: number; departmentIds?: number[] }
+const operatorScope = ref<OperatorScope>({ kind: 'DEPARTMENT', departmentIds: [] })
 const operatorScopeReady = ref(false)
-const validScope = computed(() => operatorScope.value.kind === 'PLATFORM' ||
-  !!operatorScope.value.targetId)
+const validScope = computed(() => {
+  const { kind, targetId, departmentIds } = operatorScope.value
+  if (kind === 'DEPARTMENT') return !!departmentIds?.length && departmentIds.length <= 200
+  return kind === 'PLATFORM' || !!targetId
+})
 const scopeKindOptions = [
   { value: 'PLATFORM', label: '平台范围' },
   { value: 'DEPARTMENT', label: '部门范围' },
@@ -44,9 +50,10 @@ const filteredRoles = computed(() => {
 watch([roles, () => route.query.roleId], ([values, id]) => {
   if (id) roleFilter.value = values.find(row => row.id === Number(id))?.code ?? ''
 }, { immediate: true })
-const globalScope = computed(() => !!hub.me?.allApplications && !!hub.me?.allDepartments)
+const globalScope = computed(() => canViewAuthorization && !!hub.me?.allApplications && !!hub.me?.allDepartments)
+const canViewGrants = computed(() => globalScope.value && hub.can('org.view'))
 const scopedUser = computed(() => typeof userId.value === 'number' ? userId.value : undefined)
-const courseApp = computed(() => hub.applications.find(application => application.code === 'course-project-management'))
+const courseApp = computed(() => hub.authorizationApplications.find(application => application.code === 'course-project-management'))
 const auditDepartments = ref<number[]>([])
 const auditScopeLoaded = ref(false), auditScopeSaving = ref(false)
 const auditScopePath = computed(() => scopedUser.value && courseApp.value
@@ -64,18 +71,11 @@ const governanceFilter = Object.entries(governanceStatuses).map(([value, label])
 const decisionLabels = { APPROVE: '批准', REJECT: '驳回', KEEP: '保留', REVOKE: '回收' }
 const canViewGovernance = computed(() => !!hub.me?.allDepartments && hub.can('governance.view'))
 const kindOptions = Object.entries(permissionKinds).map(([value, label]) => ({ value, label }))
-const tree = computed(() => permissionTree(permissions.value))
+const tree = computed(() => permissionTree(permissions.value, builtin.value))
 const configuredRoleOptions = computed(() => roles.value.map(role => ({ label: role.name, value: role.id })))
 const eligibleRoles = computed(() => configuredRoleOptions.value.filter(option => roles.value.some(role => role.id === option.value && role.enabled)))
-const appTrees = computed(() => hub.applications.map(application => ({
-  key: 'app-' + application.id, title: application.name, disableCheckbox: true,
-  children: permissionTree(allPermissions.value.filter(permission => permission.applicationId === application.id)),
-})))
 const parentOptions = computed(() => permissions.value.filter(permission => permission.id !== permissionId.value && permission.kind !== 'BUTTON')
   .map(permission => ({ value: permission.id, label: permission.name + ' · ' + permissionKinds[permission.kind] })))
-const roleOptions = computed(() => configuredRoleOptions.value.filter(option => option.value !== roleId.value))
-const enabledApplications = computed(() => new Set(hub.applications.filter(application => application.enabled).map(application => application.id)))
-const derivedPermissions = computed(() => derivedRolePermissions(roleDraft.value, roles.value, allPermissions.value, enabledApplications.value))
 const permissionColumns = [
   { title: '权限', dataIndex: 'name' }, { title: '编码', dataIndex: 'code' }, { title: '类型', key: 'kind' },
   { title: '状态', key: 'status' }, { title: '操作', key: 'actions' },
@@ -91,14 +91,10 @@ function newPermission(): Omit<ApplicationPermission, 'id' | 'applicationId'> {
   return { parentId: null, code: '', name: '', kind: 'LOGIN', route: null, sortOrder: 0, enabled: true }
 }
 
-function newRole(): Omit<GlobalRole, 'id'> {
-  return { code: '', name: '', description: '', enabled: true, parentIds: [], permissionIds: [] }
-}
-
 async function loadPermissions() {
   const request = ++permissionSequence
   permissions.value = []
-  if (!app.value) return
+  if (!canViewAuthorization || !app.value) return
   try {
     const result = await get<ApplicationPermission[]>(permissionPath.value)
     if (request === permissionSequence) permissions.value = result
@@ -116,7 +112,7 @@ async function loadGrants() {
   const request = ++userSequence
   grants.value = []
   const id = scopedUser.value
-  if (!id || !globalScope.value) return
+  if (!id || !canViewGrants.value) return
   try {
     const result = await get<GlobalRoleGrant[]>(authorizationPath + '/users/' + id + '/roles')
     if (request === userSequence) { grants.value = result; grantsReady.value = true }
@@ -125,16 +121,23 @@ async function loadGrants() {
   }
 }
 
+function changeOperatorScopeKind(kind: OperatorScope['kind']) {
+  operatorScope.value = { kind, departmentIds: [] }
+}
+
 async function loadOperatorScope() {
   const id = scopedUser.value
   operatorScopeReady.value = false
-  operatorScope.value = { kind: 'DEPARTMENT' }
-  if (!id || !hub.can('role.manage')) return
+  changeOperatorScopeKind('DEPARTMENT')
+  if (!canViewGrants.value || !id || !hub.can('role.manage')) return
   try {
     const current = await get<OperatorScope | null>(authorizationPath + '/console-operators/' + id + '/scope')
     if (scopedUser.value !== id) return
     if (current) {
-      operatorScope.value = { kind: current.kind, targetId: current.targetId ?? undefined }
+      const { kind, targetId, departmentIds } = current
+      operatorScope.value = kind === 'DEPARTMENT'
+        ? { kind, departmentIds: departmentIds ?? (targetId ? [targetId] : []) }
+        : { kind, targetId: targetId ?? undefined }
     }
     operatorScopeReady.value = true
   } catch (exception) {
@@ -148,8 +151,8 @@ watch([() => hub.applicationOptions, () => route.query.applicationId], ([options
   else if (!options.some(option => option.value === app.value)) app.value = options[0]?.value
 }, { immediate: true })
 watch(() => route.query.tab, value => {
-  if (typeof value === 'string' && (['permissions', 'catalog'].includes(value) ||
-      (globalScope.value && ['roles', 'grants'].includes(value)) ||
+  if (typeof value === 'string' && ((canViewAuthorization && ['permissions', 'catalog'].includes(value)) ||
+      (globalScope.value && value === 'roles') || (canViewGrants.value && value === 'grants') ||
       (value === 'governance' && canViewGovernance.value))) tab.value = value
 }, { immediate: true })
 watch(() => route.query.userId, value => {
@@ -188,30 +191,19 @@ const savePermission = () => run(async () => {
   await loadPermissions()
 })
 
-function openRole(item?: GlobalRole) {
+function openRole(role?: GlobalRole) {
+  if (busy.value || editor.value) return
   void run(async () => {
-    const trees = await Promise.all(hub.applications.map(application => get<ApplicationPermission[]>(
+    const trees = await Promise.all(hub.authorizationApplications.map(application => get<ApplicationPermission[]>(
       authorizationPath + '/applications/' + application.id + '/permissions')))
-    allPermissions.value = trees.flat()
-    roleId.value = item?.id
-    roleDraft.value = item
-      ? { code: item.code, name: item.name, description: item.description, enabled: item.enabled,
-          parentIds: [...item.parentIds], permissionIds: [...item.permissionIds] }
-      : newRole()
-    roleSearch.value = ''
-    editRole.value = true
+    editor.value = { role, permissions: trees.flat() }
   })
 }
 
-function selectPermissions(keys: unknown) {
-  const checked = Array.isArray(keys) ? keys : (keys as { checked: unknown[] }).checked
-  roleDraft.value.permissionIds = checked.filter((id): id is number => typeof id === 'number')
-}
-
-const saveRole = () => run(async () => {
-  const id = roleId.value
-  await send(id ? 'PUT' : 'POST', id ? rolePath + '/' + id : rolePath, roleDraft.value)
-  editRole.value = false
+const saveRole = (draft: Omit<GlobalRole, 'id'>) => run(async () => {
+  const id = editor.value?.role?.id
+  await send(id ? 'PUT' : 'POST', id ? rolePath + '/' + id : rolePath, draft)
+  editor.value = undefined
   await loadRoles()
 })
 
@@ -258,8 +250,8 @@ const assign = () => run(async () => {
 
 const saveOperatorScope = () => run(async () => {
   if (!scopedUser.value || !operatorScopeReady.value || !validScope.value) return
-  const { kind, targetId } = operatorScope.value
-    const body = { kind, targetId: kind === 'PLATFORM' ? null : targetId }
+  const { kind, targetId, departmentIds } = operatorScope.value
+  const body = kind === 'DEPARTMENT' ? { kind, departmentIds } : { kind, targetId: kind === 'PLATFORM' ? null : targetId }
   await send('PUT', authorizationPath + '/console-operators/' + scopedUser.value + '/scope', body)
 })
 
@@ -268,7 +260,7 @@ async function loadAuditScope() {
   const path = auditScopePath.value
   auditScopeLoaded.value = false
   auditDepartments.value = []
-  if (!path || !hub.can('role.manage')) return
+  if (!canViewGrants.value || !path || !hub.can('role.manage')) return
   try {
     const response = await get<{ departmentIds: number[] }>(path)
     if (request === auditScopeSequence) {
@@ -334,14 +326,15 @@ const submitDecision = () => run(async () => {
   <a-tabs v-model:activeKey="tab">
     <a-tab-pane v-if="globalScope" key="roles" tab="全局角色">
       <a-input-search v-model:value="roleFilter" placeholder="查找角色名称或编码" allow-clear class="authorization-select authorization-space" />
-        <GuardedButton fn="authorization.configure" type="primary" class="authorization-space" @click="openRole()">新建全局角色</GuardedButton>
-      <a-table :data-source="filteredRoles" :columns="roleColumns" size="small" row-key="id">
+      <GuardedButton fn="authorization.configure" type="primary" class="authorization-space" :disabled="busy" @click="openRole()">新建全局角色</GuardedButton>
+      <a-table :data-source="filteredRoles" :columns="roleColumns" :loading="busy && !editor" size="small" row-key="id">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'direct'">{{ record.permissionIds.length }} 项</template>
           <template v-if="column.key === 'status'">{{ record.enabled ? '启用' : '停用' }}</template>
           <template v-if="column.key === 'actions'">
-            <a-space wrap>
-              <GuardedButton fn="authorization.configure" size="small" @click="openRole(record as GlobalRole)">编辑</GuardedButton>
+            <a-tag v-if="record.code === recoveryRoleCode" color="blue">内置恢复角色</a-tag>
+            <a-space v-else wrap>
+              <GuardedButton fn="authorization.configure" size="small" :disabled="busy" @click="openRole(record as GlobalRole)">编辑</GuardedButton>
               <GuardedButton fn="authorization.configure" danger size="small"
                              @click="remove('删除全局角色', record.name, rolePath + '/' + record.id, loadRoles)">删除</GuardedButton>
             </a-space>
@@ -349,7 +342,7 @@ const submitDecision = () => run(async () => {
         </template>
       </a-table>
     </a-tab-pane>
-    <a-tab-pane v-if="globalScope" key="grants" tab="用户角色">
+    <a-tab-pane v-if="canViewGrants" key="grants" tab="用户角色">
       <a-space wrap class="authorization-space">
         <UserPicker v-model:value="userId" :initial-user="initialUser" class="authorization-select authorization-user" />
         <a-select v-model:value="grantRole" :options="eligibleRoles" class="authorization-select" placeholder="选择全局角色" />
@@ -373,10 +366,11 @@ const submitDecision = () => run(async () => {
         </template>
       </a-table>
       <a-card v-if="hub.can('role.manage')" title="平台管理范围" size="small" class="authorization-space">
+        <p class="muted">授予平台角色后还需设置管理范围。应用范围只管理指定应用，不能管理组织用户或部门。</p>
         <a-space wrap>
           <a-select v-model:value="operatorScope.kind" :options="scopeKindOptions" class="authorization-select"
-                    @change="operatorScope.targetId = undefined" />
-          <a-select v-if="operatorScope.kind === 'DEPARTMENT'" v-model:value="operatorScope.targetId"
+                    @change="changeOperatorScopeKind" />
+          <a-select v-if="operatorScope.kind === 'DEPARTMENT'" v-model:value="operatorScope.departmentIds" mode="multiple"
                     :options="hub.departmentOptions" class="authorization-select" placeholder="选择部门" />
           <a-select v-if="operatorScope.kind === 'APPLICATION'" v-model:value="operatorScope.targetId"
                     :options="hub.applicationOptions" class="authorization-select" placeholder="选择软件" />
@@ -394,13 +388,17 @@ const submitDecision = () => run(async () => {
         </a-space>
       </a-card>
     </a-tab-pane>
-    <a-tab-pane key="permissions" tab="应用权限树">
+    <a-tab-pane v-if="canViewAuthorization" key="permissions" tab="应用权限树">
       <a-space wrap class="authorization-space">
         <a-select v-model:value="app" :options="hub.applicationOptions" class="authorization-select" placeholder="选择应用" />
-        <GuardedButton fn="authorization.configure" :app="app" :dept="null" :disabled="!app" type="primary" @click="openPermission()">新建权限</GuardedButton>
+        <GuardedButton v-if="!builtin" fn="authorization.configure" :app="app" :dept="null" :disabled="!app" type="primary" @click="openPermission()">新建权限</GuardedButton>
       </a-space>
-      <a-tree v-if="tree.length" :tree-data="tree" default-expand-all :key="app" class="authorization-space" />
-      <a-table :data-source="permissions" :columns="permissionColumns" size="small" row-key="id" :pagination="false">
+      <a-alert v-if="builtin" type="info" show-icon class="authorization-space" message="平台内置权限"
+               description="在全局角色中勾选菜单和按钮，再把角色分配给用户。菜单控制可见页面，按钮控制操作，API 目录可查看相应的后端校验。" />
+      <a-tree v-if="tree.length" :tree-data="tree" default-expand-all :show-line="true" :selectable="false" :key="app" class="authorization-space">
+        <template #title="{ title, code }"><span>{{ title }}</span> <code v-if="code" class="permission-code">{{ code }}</code></template>
+      </a-tree>
+      <a-table v-if="!builtin" :data-source="permissions" :columns="permissionColumns" size="small" row-key="id" :pagination="false">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'kind'">{{ permissionKinds[(record as ApplicationPermission).kind] }}</template>
           <template v-if="column.key === 'status'">{{ record.enabled ? '启用' : '停用' }}</template>
@@ -414,9 +412,9 @@ const submitDecision = () => run(async () => {
         </template>
       </a-table>
     </a-tab-pane>
-    <a-tab-pane key="catalog" tab="API 目录">
+    <a-tab-pane v-if="canViewAuthorization" key="catalog" tab="API 目录">
       <a-select v-model:value="app" :options="hub.applicationOptions" class="authorization-select authorization-space" placeholder="选择应用" />
-      <Catalog v-if="app" :application-id="app" :permissions="permissions" />
+      <Catalog v-if="app" :builtin="builtin" :application-id="app" :permissions="permissions" />
     </a-tab-pane>
     <a-tab-pane v-if="canViewGovernance" key="governance" tab="全局申请与复核">
       <a-select v-model:value="governanceStatus" allow-clear placeholder="全部状态" :options="governanceFilter"
@@ -488,28 +486,12 @@ const submitDecision = () => run(async () => {
       <a-form-item label="启用"><a-switch v-model:checked="permissionDraft.enabled" /></a-form-item>
     </a-form>
   </a-modal>
-  <a-modal v-model:open="editRole" :title="roleId ? '编辑全局角色' : '新建全局角色'" :confirm-loading="busy"
-           :ok-button-props="{ disabled: !roleDraft.code || !roleDraft.name }" @ok="saveRole">
-    <a-alert v-if="error" :message="error" type="error" show-icon />
-    <a-form layout="vertical">
-      <a-form-item label="角色编码" required><a-input v-model:value="roleDraft.code" :maxlength="100" /></a-form-item>
-      <a-form-item label="名称" required><a-input v-model:value="roleDraft.name" :maxlength="100" /></a-form-item>
-      <a-form-item label="说明"><a-input v-model:value="roleDraft.description" :maxlength="500" /></a-form-item>
-      <a-form-item label="继承角色"><a-select v-model:value="roleDraft.parentIds" mode="multiple" :options="roleOptions" /></a-form-item>
-      <a-form-item label="直接勾选权限">
-        <a-input v-model:value="roleSearch" allow-clear placeholder="搜索权限名称" />
-        <a-tree :tree-data="appTrees" checkable check-strictly :checked-keys="{ checked: roleDraft.permissionIds, halfChecked: [] }"
-                :filter-tree-node="(node: { title?: unknown }) => !!roleSearch && String(node.title).includes(roleSearch)" @check="selectPermissions" />
-      </a-form-item>
-      <a-form-item v-if="derivedPermissions.length" label="推导权限">
-        <a-space wrap><a-tag v-for="permission in derivedPermissions" :key="permission.id">{{ hub.applicationName(permission.applicationId) }} · {{ permission.name }}</a-tag></a-space>
-      </a-form-item>
-      <a-form-item label="启用"><a-switch v-model:checked="roleDraft.enabled" /></a-form-item>
-    </a-form>
-  </a-modal>
+  <RoleEditor v-if="editor" :role="editor.role" :roles="roles" :applications="hub.authorizationApplications"
+              :permissions="editor.permissions" :error="error" :saving="busy" @cancel="editor = undefined" @save="saveRole" />
 </template>
 
 <style scoped>
+.permission-code { font-size: 12px; opacity: .76; overflow-wrap: anywhere; }
 .authorization-space { margin-bottom: 12px; }
 .authorization-space :deep(.ant-space-item) { max-width: 100%; min-width: 0; }
 .authorization-select { width: 240px; max-width: 100%; }

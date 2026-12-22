@@ -44,4 +44,9 @@ public class FullPowerConstraintService implements ConstraintUseCase {
         catalog.validate(scope, context);
     }
 
+
+    @Override
+    public void validateRoleChange(long roleId, java.util.Set<Long> parents, java.util.Set<Long> permissions) {
+        catalog.validateRoleChange(roleId, parents, permissions);
+    }
 }

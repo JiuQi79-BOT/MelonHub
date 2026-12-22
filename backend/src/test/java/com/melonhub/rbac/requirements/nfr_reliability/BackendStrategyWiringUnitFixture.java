@@ -1,6 +1,5 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,50 +11,11 @@ import com.melonhub.rbac.dao.IdentityDao;
 import com.melonhub.rbac.dao.RbacDao;
 import com.melonhub.rbac.dao.WebhookDao;
 import com.melonhub.rbac.identity.IdentityTokenService;
-import com.melonhub.rbac.service.ddd.application.admin.DddAdminRoleService;
-import com.melonhub.rbac.service.ddd.application.audit.DddAuditSealService;
-import com.melonhub.rbac.service.ddd.application.console.DddAuthService;
-import com.melonhub.rbac.service.ddd.application.console.DddConsoleService;
-import com.melonhub.rbac.service.ddd.application.governance.DddGovernanceService;
-import com.melonhub.rbac.service.ddd.application.identity.DddIdentityService;
-import com.melonhub.rbac.service.ddd.application.maintenance.DddMaintenanceService;
-import com.melonhub.rbac.service.ddd.application.rbac.DddRbacService;
-import com.melonhub.rbac.service.ddd.application.webhook.DddWebhookService;
-import com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdapter;
-import com.melonhub.rbac.service.fullpower.application.admin.FullPowerAdminRoleService;
-import com.melonhub.rbac.service.fullpower.application.audit.FullPowerAuditSealService;
-import com.melonhub.rbac.service.fullpower.application.console.FullPowerAuthService;
-import com.melonhub.rbac.service.fullpower.application.console.FullPowerConsoleService;
-import com.melonhub.rbac.service.fullpower.application.governance.FullPowerGovernanceService;
-import com.melonhub.rbac.service.fullpower.application.identity.FullPowerIdentityService;
-import com.melonhub.rbac.service.fullpower.application.maintenance.FullPowerMaintenanceService;
-import com.melonhub.rbac.service.fullpower.application.rbac.FullPowerRbacService;
-import com.melonhub.rbac.service.fullpower.application.webhook.FullPowerWebhookService;
-import com.melonhub.rbac.service.port.admin.AdminRoleUseCase;
-import com.melonhub.rbac.service.port.audit.AuditSealUseCase;
-import com.melonhub.rbac.service.port.console.AuthUseCase;
-import com.melonhub.rbac.service.port.console.ConsoleUseCase;
-import com.melonhub.rbac.service.port.governance.GovernanceUseCase;
-import com.melonhub.rbac.service.port.identity.IdentityUseCase;
-import com.melonhub.rbac.service.port.maintenance.MaintenanceUseCase;
-import com.melonhub.rbac.service.port.rbac.RbacUseCase;
-import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
-import com.melonhub.rbac.service.structured.admin.StructuredAdminRoleService;
-import com.melonhub.rbac.service.structured.audit.StructuredAuditSealService;
-import com.melonhub.rbac.service.structured.console.StructuredAuthService;
-import com.melonhub.rbac.service.structured.console.StructuredConsoleService;
-import com.melonhub.rbac.service.structured.governance.StructuredGovernanceService;
-import com.melonhub.rbac.service.structured.identity.StructuredIdentityService;
-import com.melonhub.rbac.service.structured.maintenance.StructuredMaintenanceService;
-import com.melonhub.rbac.service.structured.rbac.StructuredRbacService;
-import com.melonhub.rbac.service.structured.webhook.StructuredWebhookService;
 import jakarta.validation.Validator;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -66,7 +26,7 @@ import org.springframework.transaction.PlatformTransactionManager;
  */
 abstract class BackendStrategyWiringUnitFixture {
 
-    @org.springframework.boot.test.context.TestConfiguration
+    @TestConfiguration
     @ComponentScan(basePackages = {
             "com.melonhub.rbac.service.structured",
             "com.melonhub.rbac.service.ddd.application",
@@ -104,7 +64,7 @@ abstract class BackendStrategyWiringUnitFixture {
         }
     }
 
-    final ApplicationContextRunner runner = new ApplicationContextRunner()
+    protected final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(StubInfrastructureConfig.class)
             .withPropertyValues(
                     "melonhub.admin-username=admin",

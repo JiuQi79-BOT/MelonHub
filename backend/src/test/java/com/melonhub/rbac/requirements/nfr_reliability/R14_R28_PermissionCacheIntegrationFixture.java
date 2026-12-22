@@ -11,11 +11,10 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import com.melonhub.rbac.CloudTestDatabaseGuard;
 import com.melonhub.rbac.cache.PermissionCache;
 import com.melonhub.rbac.dto.AuthorizationContracts.PermissionInput;
-import com.melonhub.rbac.dto.AuthorizationContracts.GrantInput;
 import com.melonhub.rbac.dto.AuthorizationContracts.PermissionKind;
-import com.melonhub.rbac.dto.AuthorizationContracts.RoleInput;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.service.port.error.ApiException;
+import com.melonhub.rbac.security.AdminFunction;
+import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.security.Credentials;
 import com.melonhub.rbac.service.port.console.AuthUseCase;
 import com.melonhub.rbac.service.port.authorization.AuthorizationUseCase;
@@ -24,13 +23,10 @@ import com.melonhub.rbac.service.port.webhook.WebhookUseCase;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,14 +34,10 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
-import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
-import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.melonhub.rbac.dao.AuthorizationDao;
 import com.melonhub.rbac.dao.IdentityDao;
 import com.melonhub.rbac.dao.RbacDao;
-import com.melonhub.rbac.service.structured.authorization.StructuredAuthorizationService;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.beans.factory.annotation.Value;
 
@@ -58,7 +50,26 @@ import org.springframework.beans.factory.annotation.Value;
 @ActiveProfiles("test")
 @ContextConfiguration(initializers = CloudTestDatabaseGuard.class)
 abstract class R14_R28_PermissionCacheIntegrationFixture {
-    static final String ACTOR = "cache-test";
+    protected static final String ACTOR = "cache-test";
+    protected static final String USER_PREFIX = "cache-", USER_NAME = "Cache User";
+    protected static final String FIRST_DEPARTMENT_PREFIX = "c1-", SECOND_DEPARTMENT_PREFIX = "c2-";
+    protected static final String FIRST_DEPARTMENT_NAME = "Cache One", SECOND_DEPARTMENT_NAME = "Cache Two";
+    protected static final String PRIMARY_APP_PREFIX = "ca-", PRIMARY_APP_NAME = "Cache App";
+    protected static final String CROSS_INSTANCE_APP_PREFIX = "another-", CROSS_INSTANCE_APP_NAME = "跨实例缓存";
+    protected static final String SECOND_APP_PREFIX = "second-", SECOND_APP_NAME = "Second Cache App";
+    protected static final String CROSS_APPLICATION_ROLE_PREFIX = "role-", CROSS_APPLICATION_ROLE_NAME = "跨应用缓存角色";
+    protected static final String KEY_GENERATION_ROLE_PREFIX = "global-", KEY_GENERATION_ROLE_NAME = "跨应用岗位";
+    protected static final String CACHE_LOOKUPS = "melonhub.cache.lookups", APPLICATION_KEY = "apikey", GLOBAL_PERMISSION = "global";
+    protected static final String CACHE_HIT = "hit", CACHE_MISS = "miss", CACHE_BYPASS = "bypass";
+    protected static final String CACHE_DISABLED = "DISABLED", CACHE_UP = "UP";
+    protected static final PermissionInput LOGIN_PERMISSION = new PermissionInput(null, "login", "登录", PermissionKind.LOGIN, null, 0, true);
+    protected static final RedisStandaloneConfiguration UNREACHABLE_REDIS = new RedisStandaloneConfiguration("127.0.0.1", 1);
+    protected static final Duration COMMAND_TIMEOUT = Duration.ofMillis(200), GRANT_LIFETIME = Duration.ofSeconds(3);
+    protected static final Duration EXPIRATION_WAIT = Duration.ofSeconds(6);
+    protected static final int APP_COUNT = 2, KEY_WARMUP_READS = 3;
+    protected static final AdminPrincipal PLATFORM_OPERATOR = new AdminPrincipal(1L, ACTOR, ACTOR,
+            AdminPrincipal.SUPER_ADMIN, AdminPrincipal.SUPER_ADMIN, Set.of(AdminFunction.AUTHORIZATION_ASSIGN), true,
+            AdminPrincipal.MANAGER, true, Set.of(), true, Set.of());
     @Autowired RbacUseCase r;
     @Autowired AuthUseCase auth;
     @Autowired AuthorizationUseCase authorization;
@@ -77,16 +88,16 @@ abstract class R14_R28_PermissionCacheIntegrationFixture {
     String external, key;
 
     @BeforeEach void fixture() {
-        assumeFalse("DISABLED".equals(cache.health()), "Redis cache is disabled by configuration");
-        assertThat(cache.health()).as("Redis must be running for cache tests").isEqualTo("UP");
+        assumeFalse(CACHE_DISABLED.equals(cache.health()), "Redis cache is disabled by configuration");
+        assertThat(cache.health()).as("Redis must be running for cache tests").isEqualTo(CACHE_UP);
         String suffix = Credentials.token().substring(0, 12);
-        external = "cache-" + suffix;
-        d1 = r.department(new Requests.Department("Cache One", "c1-" + suffix), null, ACTOR);
-        d2 = r.department(new Requests.Department("Cache Two", "c2-" + suffix), null, ACTOR);
-        Map<String, Object> app = r.application(new Requests.Application("Cache App", "ca-" + suffix, ""), ACTOR);
+        external = USER_PREFIX + suffix;
+        d1 = r.department(new Requests.Department(FIRST_DEPARTMENT_NAME, FIRST_DEPARTMENT_PREFIX + suffix), null, ACTOR);
+        d2 = r.department(new Requests.Department(SECOND_DEPARTMENT_NAME, SECOND_DEPARTMENT_PREFIX + suffix), null, ACTOR);
+        Map<String, Object> app = r.application(new Requests.Application(PRIMARY_APP_NAME, PRIMARY_APP_PREFIX + suffix, ""), ACTOR);
         a1 = ((Number) app.get("id")).longValue();
         key = (String) app.get("apiKey");
-        u1 = r.user(new Requests.User("Cache User", external, "", List.of(d1, d2)), null, ACTOR);
+        u1 = r.user(new Requests.User(USER_NAME, external, "", List.of(d1, d2)), null, ACTOR);
     }
 
     @AfterEach void cleanup() {
@@ -96,13 +107,17 @@ abstract class R14_R28_PermissionCacheIntegrationFixture {
         db.update("DELETE FROM audit_events WHERE actor=? OR application_id=?", ACTOR, a1);
     }
 
-    double count(String kind, String result) {
-        Counter counter = metrics.find("melonhub.cache.lookups").tags("kind", kind, "result", result).counter();
+    protected double count(String kind, String result) {
+        return count(metrics, kind, result);
+    }
+
+    protected double count(MeterRegistry registry, String kind, String result) {
+        Counter counter = registry.find(CACHE_LOOKUPS).tags("kind", kind, "result", result).counter();
         return counter == null ? 0 : counter.count();
     }
 
     /** 将第二个 Redis 客户端绑定到独立的 Spring Cache 代理，模拟另一实例。 */
-    StructuredReads reads(PermissionCache backend) {
+    protected StructuredReads reads(PermissionCache backend) {
         org.springframework.cache.interceptor.CacheInterceptor advice = new org.springframework.cache.interceptor.CacheInterceptor();
         advice.setCacheManager(new EpochCacheManager(backend, mapper));
         advice.setCacheOperationSource(new org.springframework.cache.annotation.AnnotationCacheOperationSource());

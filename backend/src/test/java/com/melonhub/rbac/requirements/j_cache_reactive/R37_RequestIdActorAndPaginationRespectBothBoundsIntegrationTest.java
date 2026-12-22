@@ -4,21 +4,23 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.melonhub.rbac.security.AdminPrincipal;
 import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
 
-/** R37 独立用例。 */
 class R37_RequestIdActorAndPaginationRespectBothBoundsIntegrationTest extends R37_LogHttpIntegrationFixture {
-    @Test
-    void requestIdActorAndPaginationRespectBothBounds() throws Exception {
+    @Test void requestIdActorAndPaginationRespectBothBounds() throws Exception {
         String token = login(account(AdminPrincipal.SUPER_ADMIN, null));
         mvc.perform(get(PATH)).andExpect(status().isUnauthorized());
-        mvc.perform(get(PATH).header("Authorization",token).param("requestId","r".repeat(128))
-                .param("actorId","1").param("page","20").param("size","500"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isArray());
-        for (String[] pair : new String[][]{{"requestId","r".repeat(129)},{"requestId","a b"},{"actorId","0"},
-                {"page","0"},{"size","0"},{"size","501"}}) {
-            mvc.perform(get(PATH).header("Authorization",token).param(pair[0],pair[1])).andExpect(status().isBadRequest());
+        for (Input row : FILTERS) {
+            var request = get(PATH).header("Authorization", token);
+            if (row.requestId() != null) request.param("requestId", row.requestId());
+            if (row.actor() != null) request.param("actorId", row.actor());
+            if (row.page() != null) request.param("page", row.page());
+            if (row.size() != null) request.param("size", row.size());
+            var response = mvc.perform(request).andReturn().getResponse();
+            assertThat(response.getStatus()).as(row.toString()).isEqualTo(row.status());
+            if (row.status() == ACCEPT) {
+                assertThat(mapper.readTree(response.getContentAsByteArray()).path("items").isArray()).isTrue();
+            }
         }
-        mvc.perform(get(PATH).header("Authorization",token).param("page","21").param("size","500"))
-                .andExpect(status().isBadRequest());
     }
 }

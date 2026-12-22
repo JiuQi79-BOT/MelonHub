@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1580" height="884" viewBox="0 0 1580 884" font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<title>FullPower  /  全局角色继承与权限变更</title>
+<rect x="0" y="0" width="1580" height="884" fill="white" stroke="none" stroke-width="1.5"></rect>
+<rect x="28" y="18" width="5" height="25" fill="#006e66" stroke="none" stroke-width="1.5"></rect>
+<text x="46" y="39" text-anchor="start" font-size="23" font-weight="700" fill="#15314e">FullPower  /  全局角色继承与权限变更</text>
+<rect x="595" y="350" width="390" height="184" fill="white" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="595" y="350" width="390" height="54" fill="#def4ef" stroke="#006e66" stroke-width="1.5"></rect>
+<rect x="595" y="350" width="390" height="184" fill="none" stroke="#006e66" stroke-width="2.6"></rect>
+<text x="790" y="384" text-anchor="middle" font-size="19" font-weight="700" fill="#006e66">AuthorizationCatalogService</text>
+<line x1="595" y1="458" x2="985" y2="458" stroke="#006e66" stroke-width="1.7"></line>
+<text x="609" y="426.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">- dao: AuthorizationStore</text>
+<text x="609" y="448.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">- rules: ConstraintUseCase</text>
+<text x="609" y="480.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ saveRole(id, input, actor, admin)</text>
+<text x="609" y="502.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">- roleGraph()</text>
+<text x="609" y="524.0" text-anchor="start" font-size="15.65" font-weight="400" fill="#15314e">- static reachableRoles(roots, roles, onlyEnabled)</text>
+<rect x="595" y="70" width="390" height="184" fill="white" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="595" y="70" width="390" height="54" fill="#edf4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="595" y="70" width="390" height="184" fill="none" stroke="#415f7d" stroke-width="1.6"></rect>
+<text x="790" y="89" text-anchor="middle" font-size="14" font-weight="400" fill="#415f7d">«interface»</text>
+<text x="790" y="112" text-anchor="middle" font-size="19" font-weight="700" fill="#415f7d">AuthorizationUseCase</text>
+<line x1="595" y1="146" x2="985" y2="146" stroke="#415f7d" stroke-width="1.7"></line>
+<text x="609" y="206.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ saveRole(id, input, actor, admin)</text>
+<rect x="35" y="70" width="390" height="184" fill="white" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="35" y="70" width="390" height="54" fill="#edf4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="35" y="70" width="390" height="184" fill="none" stroke="#415f7d" stroke-width="1.6"></rect>
+<text x="230" y="104" text-anchor="middle" font-size="19" font-weight="700" fill="#415f7d">FullPowerAuthorizationService</text>
+<line x1="35" y1="156" x2="425" y2="156" stroke="#415f7d" stroke-width="1.7"></line>
+<text x="49" y="146.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">- catalog: AuthorizationCatalogService</text>
+<text x="49" y="211.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ saveRole(id, input, actor, admin)</text>
+<rect x="35" y="350" width="390" height="184" fill="white" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="35" y="350" width="390" height="54" fill="#edf4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="35" y="350" width="390" height="184" fill="none" stroke="#415f7d" stroke-width="1.6"></rect>
+<text x="230" y="369" text-anchor="middle" font-size="14" font-weight="400" fill="#415f7d">«interface»</text>
+<text x="230" y="392" text-anchor="middle" font-size="19" font-weight="700" fill="#415f7d">ConstraintUseCase</text>
+<line x1="35" y1="426" x2="425" y2="426" stroke="#415f7d" stroke-width="1.7"></line>
+<text x="49" y="475.0" text-anchor="start" font-size="14.91" font-weight="400" fill="#15314e">+ validateRoleChange(roleId, parents, permissions)</text>
+<text x="49" y="497.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ validate(scope, context)</text>
+<rect x="1155" y="350" width="390" height="184" fill="white" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="1155" y="350" width="390" height="54" fill="#edf4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="1155" y="350" width="390" height="184" fill="none" stroke="#415f7d" stroke-width="1.6"></rect>
+<text x="1350" y="369" text-anchor="middle" font-size="14" font-weight="400" fill="#415f7d">«interface»</text>
+<text x="1350" y="392" text-anchor="middle" font-size="19" font-weight="700" fill="#415f7d">AuthorizationStore</text>
+<line x1="1155" y1="426" x2="1545" y2="426" stroke="#415f7d" stroke-width="1.7"></line>
+<text x="1169" y="464.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ lockConfiguration()</text>
+<text x="1169" y="486.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ roles()</text>
+<text x="1169" y="508.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ save(entity, created)</text>
+<rect x="595" y="630" width="390" height="184" fill="white" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="595" y="630" width="390" height="54" fill="#edf4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="595" y="630" width="390" height="184" fill="none" stroke="#415f7d" stroke-width="1.6"></rect>
+<text x="790" y="664" text-anchor="middle" font-size="19" font-weight="700" fill="#415f7d">GlobalRole</text>
+<line x1="595" y1="716" x2="985" y2="716" stroke="#415f7d" stroke-width="1.7"></line>
+<text x="609" y="706.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">- repository: AuthorizationStore</text>
+<text x="609" y="738.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ configure(…)</text>
+<text x="609" y="760.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ permissionIds()</text>
+<text x="609" y="782.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ parentIds()</text>
+<text x="609" y="804.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">+ save()</text>
+<rect x="35" y="630" width="390" height="184" fill="white" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="35" y="630" width="390" height="54" fill="#edf4fa" stroke="#415f7d" stroke-width="1.5"></rect>
+<rect x="35" y="630" width="390" height="184" fill="none" stroke="#415f7d" stroke-width="1.6"></rect>
+<text x="230" y="664" text-anchor="middle" font-size="19" font-weight="700" fill="#415f7d">FullPowerConstraintService</text>
+<line x1="35" y1="716" x2="425" y2="716" stroke="#415f7d" stroke-width="1.7"></line>
+<text x="49" y="706.0" text-anchor="start" font-size="16" font-weight="400" fill="#15314e">- catalog: ConstraintCatalogService</text>
+<text x="49" y="771.0" text-anchor="start" font-size="14.91" font-weight="400" fill="#15314e">+ validateRoleChange(roleId, parents, permissions)</text>
+<line x1="425.0" y1="162.0" x2="595.0" y2="162.0" stroke="#415f7d" stroke-width="1.7" stroke-dasharray="7 5"></line><polygon points="577.00,153.00 595.00,162.00 577.00,171.00" stroke="#415f7d" stroke-width="1.8" fill="white"></polygon>
+<line x1="414.0" y1="254.0" x2="606.0" y2="350.0" stroke="#415f7d" stroke-width="1.7"></line><polyline points="597.95,339.27 606.00,350.00 592.58,350.00" stroke="#415f7d" stroke-width="1.8" fill="none"></polyline>
+<text x="434.0" y="296.0" text-anchor="end" font-size="16" font-weight="700" fill="#006e66">catalog</text>
+<line x1="595.0" y1="442.0" x2="425.0" y2="442.0" stroke="#415f7d" stroke-width="1.7"></line><polyline points="437.00,448.00 425.00,442.00 437.00,436.00" stroke="#415f7d" stroke-width="1.8" fill="none"></polyline>
+<text x="510.0" y="430.0" text-anchor="middle" font-size="17" font-weight="700" fill="#006e66">rules</text>
+<line x1="985.0" y1="442.0" x2="1155.0" y2="442.0" stroke="#415f7d" stroke-width="1.7"></line><polyline points="1143.00,436.00 1155.00,442.00 1143.00,448.00" stroke="#415f7d" stroke-width="1.8" fill="none"></polyline>
+<text x="1070.0" y="430.0" text-anchor="middle" font-size="17" font-weight="700" fill="#006e66">dao</text>
+<line x1="790.0" y1="534.0" x2="790.0" y2="630.0" stroke="#415f7d" stroke-width="1.7" stroke-dasharray="7 5"></line><polyline points="796.00,618.00 790.00,630.00 784.00,618.00" stroke="#415f7d" stroke-width="1.8" fill="none"></polyline>
+<line x1="974.0" y1="630.0" x2="1166.0" y2="534.0" stroke="#415f7d" stroke-width="1.7"></line><polyline points="1152.58,534.00 1166.00,534.00 1157.95,544.73" stroke="#415f7d" stroke-width="1.8" fill="none"></polyline>
+<text x="1051.0" y="576.0" text-anchor="end" font-size="16" font-weight="700" fill="#006e66">repository</text>
+<line x1="230.0" y1="630.0" x2="230.0" y2="534.0" stroke="#415f7d" stroke-width="1.7" stroke-dasharray="7 5"></line><polygon points="221.00,552.00 230.00,534.00 239.00,552.00" stroke="#415f7d" stroke-width="1.8" fill="white"></polygon>
+</svg>

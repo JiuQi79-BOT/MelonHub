@@ -2,16 +2,15 @@ package com.melonhub.rbac.requirements.i_security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.melonhub.rbac.service.port.error.ApiException;
 import com.melonhub.rbac.security.integrity.V40__ProtectDomainRelations;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** R36 独立用例。 */
 class R36_DomainMigrationRotatesCompositeKeysAndRejectsMissingOrChangedSignaturesIntegrationTest extends R36_MigrationIntegrationFixture {
     @Test
     void domainMigrationRotatesCompositeKeysAndRejectsMissingOrChangedSignatures() throws Exception {
@@ -29,27 +28,27 @@ class R36_DomainMigrationRotatesCompositeKeysAndRejectsMissingOrChangedSignature
                     role_id BIGINT, permission_id BIGINT, department_id BIGINT, application_id BIGINT,
                     signature VARCHAR(128), PRIMARY KEY(role_id,permission_id))
                     """);
-            for (long id = 1; id <= 251; id++) {
-                sql.addBatch("INSERT INTO user_roles VALUES(1," + id + ",3,4,NULL,'fixture',CURRENT_TIMESTAMP,'batch',NULL)");
-                sql.addBatch("INSERT INTO role_permissions VALUES(2," + id + ",3,4,NULL)");
+            for (long id = FIRST_ROW_ID; id <= FIRST_ROW_ON_SECOND_PAGE; id++) {
+                sql.addBatch(INSERT_DOMAIN_GRANT.formatted(id));
+                sql.addBatch(INSERT_DOMAIN_PERMISSION.formatted(id));
             }
             sql.executeBatch();
-            sql.execute("UPDATE user_roles SET expires_at=CURRENT_TIMESTAMP WHERE role_id=251");
-            V40__ProtectDomainRelations initial = new V40__ProtectDomainRelations(keys(1, 0));
+            sql.execute(SET_DOMAIN_GRANT_EXPIRY);
+            V40__ProtectDomainRelations initial = new V40__ProtectDomainRelations(keys(ORIGINAL_VERSION, NO_PREVIOUS_VERSION));
             initial.run(db, true);
             initial.run(db, true);
-            new V40__ProtectDomainRelations(keys(2, 1)).run(db, false);
-            V40__ProtectDomainRelations current = new V40__ProtectDomainRelations(keys(2, 0));
+            new V40__ProtectDomainRelations(keys(ROTATED_VERSION, ORIGINAL_VERSION)).run(db, false);
+            V40__ProtectDomainRelations current = new V40__ProtectDomainRelations(keys(ROTATED_VERSION, NO_PREVIOUS_VERSION));
             current.run(db, false);
-            for (String table : List.of("user_roles", "role_permissions")) {
-                try (ResultSet totals = sql.executeQuery("SELECT COUNT(*) FROM " + table + " WHERE signature LIKE '2:%'")) {
+            for (String table : DOMAIN_RELATION_TABLES) {
+                try (ResultSet totals = sql.executeQuery("SELECT COUNT(*) FROM " + table + ROTATED_SIGNATURE_FILTER)) {
                     assertThat(totals.next()).isTrue();
-                    assertThat(totals.getInt(1)).isEqualTo(251);
+                    assertThat(totals.getInt(1)).isEqualTo(FIRST_ROW_ON_SECOND_PAGE);
                 }
             }
-            sql.execute("UPDATE role_permissions SET signature=NULL WHERE permission_id=251");
+            sql.execute(REMOVE_DOMAIN_PERMISSION_SIGNATURE);
             assertThatThrownBy(() -> current.run(db, false)).isInstanceOf(ApiException.class);
-            sql.execute("UPDATE user_roles SET expires_at=NULL WHERE role_id=251");
+            sql.execute(CLEAR_DOMAIN_GRANT_EXPIRY);
             assertThatThrownBy(() -> current.run(db, true)).isInstanceOf(ApiException.class);
             db.rollback();
         }

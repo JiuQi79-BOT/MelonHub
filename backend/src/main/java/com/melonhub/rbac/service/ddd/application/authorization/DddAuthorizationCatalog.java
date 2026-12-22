@@ -174,9 +174,7 @@ public class DddAuthorizationCatalog {
                 throw ApiException.conflict("旧管理员账号权限已退役，请选择用户管理或平台委派权限");
             }
         }
-        validateConstraints(ConstraintScope.ROLE_PERMISSION,
-                new ConstraintContext(0L, id == null ? 0L : id, Set.of(), input.permissionIds(),
-                        permissions.stream().map(ApplicationPermission::applicationId).findFirst().orElse(0L), "role.permissions"));
+        rules.validateRoleChange(id == null ? 0L : id, input.parentIds(), input.permissionIds());
         Set<Long> affected = id == null ? new HashSet<>() : applicationIds(Set.of(id), graph);
         affected.addAll(permissions.stream().map(ApplicationPermission::applicationId).toList());
         affected.addAll(applicationIds(parents, graph));

@@ -99,7 +99,7 @@ public final class Requests {
     /**
      * 统一身份用户批量导入请求。
      */
-    public record IdentityUserImport(@NotNull @Size(min=1,max=500) List<@Valid IdentityUserRow> users) {}
+    public record IdentityUserImport(@NotNull @Size(min=1,max=500) List<@NotNull @Valid IdentityUserRow> users) {}
 
     /**
      * 统一身份登录请求。
@@ -120,6 +120,6 @@ public final class Requests {
                                       @NotBlank @Pattern(regexp=CODE) String code,
                                       @Size(max=100) String managerName,
                                       @Size(max=64) String parentCode) {}
-    public record DepartmentImport(@NotNull @Size(min=1,max=500) List<@Valid DepartmentImportRow> departments) {}
+    public record DepartmentImport(@NotNull @Size(min=1,max=500) List<@NotNull @Valid DepartmentImportRow> departments) {}
 
 }

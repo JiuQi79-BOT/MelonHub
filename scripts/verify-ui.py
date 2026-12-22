@@ -43,12 +43,51 @@ RESPONSES = {
     ROOT + "/applications/2/permissions": [PERMISSION],
     ROOT + "/users/4/applications/2/permissions": dict(loginAllowed=True, direct=[PERMISSION], inherited=[]),
 }
+CONSOLE = dict(id=9, name="MelonHub 平台", enabled=True, code="melonhub-console", permissionCount=5)
+RESPONSES["/api/admin/applications"].append(CONSOLE)
+RESPONSES[ROOT + "/applications/2/permissions"].extend([
+    dict(PERMISSION, id=80, parentId=8, name="课程列表", kind="MENU", code="course.list", sortOrder=1),
+    dict(PERMISSION, id=81, parentId=80, name="编辑课程", kind="BUTTON", code="course.edit", sortOrder=2),
+])
+
+RESPONSES[ROOT + "/roles"].append(dict(ROLE, id=4, name="平台超级管理员", code="platform.superadmin"))
+RESPONSES[ROOT + "/applications/9/permissions"] = [
+    dict(PERMISSION, applicationId=9, id=90, name="平台登录", sortOrder=0),
+    dict(PERMISSION, applicationId=9, id=91, parentId=90, name="授权管理", kind="MENU", code="console.menu.access", sortOrder=1),
+    dict(PERMISSION, applicationId=9, id=92, parentId=91, name="查看授权", kind="MENU", code="authorization.view", sortOrder=1),
+    dict(PERMISSION, applicationId=9, id=93, parentId=91, name="配置授权", kind="BUTTON", code="authorization.configure", sortOrder=2),
+    dict(PERMISSION, applicationId=9, id=94, parentId=91, name="导入授权", kind="BUTTON", code="authorization.import", sortOrder=3),
+]
+RESPONSES[ROOT + "/applications/9/api-catalog"] = [
+    dict(id=11, method="POST", route="/api/admin/authorization/example", name="配置并导入", permissionIds=[93, 94], allRequired=True),
+    dict(id=12, method="GET", route="/api/admin/authorization/applications", name="查看授权", permissionIds=[92]),
+]
 errors = []
 
 
 class Server(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+    def save_role(self, role_id):
+        expected = ROOT + "/roles" + ("" if self.command == "POST" else "/" + str(role_id))
+        if self.path != expected:
+            errors.append(self.path)
+            return self.send_error(404)
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        roles = RESPONSES[ROOT + "/roles"]
+        roles[:] = [item for item in roles if item["id"] != role_id]
+        roles.append(dict(body, id=role_id))
+        self.send_response(201 if self.command == "POST" else 200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(roles[-1]).encode())
+
+    def do_POST(self):
+        self.save_role(42)
+
+    def do_PUT(self):
+        self.save_role(42)
 
     def do_GET(self):
         path = urlsplit(self.path).path
@@ -142,7 +181,110 @@ def check(page, base):
             size = page.evaluate("document.documentElement.scrollWidth")
             assert size <= width + 1, (path, width, size)
         print("verified", width)
+    page.set_viewport_size(dict(width=1440, height=960))
+    page.goto(base + "/#/authorization?tab=roles")
+    page.get_by_text("内置恢复角色", exact=True).wait_for()
+    page.get_by_text("新建全局角色", exact=True).click()
+    dialog = page.locator(".ant-modal:visible")
+    tree = dialog.locator(".role-permissions")
+    search = dialog.get_by_placeholder("搜索权限名称或编码")
+
+    def toggle(code):
+        item = tree.locator(".ant-tree-treenode").filter(has=page.get_by_text(code, exact=True))
+        item.locator(".ant-tree-checkbox").click()
+
+    def switch(name):
+        button = dialog.locator(".app-item").filter(has_text=name)
+        button.click()
+        assert button.get_attribute("aria-pressed") == "true"
+
+    dialog.get_by_placeholder("例如 course.manager").fill("cross-app")
+    dialog.get_by_placeholder("例如 教学管理员").fill("跨应用验收")
+    toggle("authorization.configure")
+    toggle("authorization.view")
+    assert tree.locator(".ant-tree-checkbox-checked").count() == 2
+    search.fill("authorization.configure")
+    assert tree.locator(".ant-tree-checkbox-checked").count() == 1
+    toggle("authorization.configure")
+    search.clear()
+    assert tree.locator(".ant-tree-checkbox-checked").count() == 1
+    switch("课程管理")
+    toggle("course.edit")
+    assert tree.locator(".implied").count() == 2
+    dialog.get_by_text("仅看已选", exact=True).click()
+    assert not tree.get_by_text("course.edit", exact=True).is_hidden()
+    assert "2 个应用，共 2 项权限" in dialog.locator(".total").inner_text()
+    assert dialog.locator(".app-count").all_inner_texts() == ["1", "1"]
+    dialog.locator(".role-fields .ant-select").click()
+    page.locator(".ant-select-item-option:visible").filter(has_text="课程教师").first.click()
+    dialog.get_by_placeholder("选填").click()
+    tree.locator(".inherited").wait_for()
+    switch("MelonHub")
+    dialog.get_by_text("仅看已选", exact=True).click()
+    assert not tree.get_by_text("authorization.configure", exact=True).count()
+    assert tree.get_by_text("authorization.view", exact=True).count() == 1
+    dialog.get_by_text("权限预览", exact=True).click()
+    preview = dialog.locator(".preview")
+    assert preview.locator(".preview-group").count() == 2
+    assert preview.locator(".direct").count() == 2 and preview.locator(".implied").count() == 3
+    assert "角色继承 · 课程教师" in preview.inner_text()
+    preview.get_by_text("调整权限", exact=True).last.click()
+    tree.get_by_text("course.edit", exact=True).wait_for()
+    for width, height in [(375, 700), (1440, 900)]:
+        page.set_viewport_size(dict(width=width, height=height))
+        page.wait_for_timeout(250)
+        box = dialog.locator(".ant-modal-footer").bounding_box()
+        assert box and box["y"] + box["height"] <= height, box
+        assert tree.evaluate("node => getComputedStyle(node).maxHeight !== 'none'")
+        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        if width == 375:
+            dialog.locator(".mobile-app").click()
+            page.locator(".ant-select-item-option:visible").filter(has_text="MelonHub").first.click()
+            tree.get_by_text("authorization.view", exact=True).wait_for()
+    dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+    row = page.locator('tr[data-row-key="42"]:visible')
+    row.wait_for()
+    saved = RESPONSES[ROOT + "/roles"][-1]
+    assert sorted(saved["permissionIds"]) == [81, 92] and saved["parentIds"] == [3], saved
+    row.locator("button").first.click()
+    tree.get_by_text("authorization.view", exact=True).wait_for()
+    switch("课程管理")
+    toggle("course.edit")
+    assert tree.locator(".inherited").count() == 1
+    dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+    dialog.wait_for(state="hidden")
+    saved = RESPONSES[ROOT + "/roles"][-1]
+    assert saved["permissionIds"] == [92] and saved["parentIds"] == [3], saved
+    print("verified cross-application role creation, preview, filtered edits and persistence")
+    page.goto(base + "/#/authorization?tab=permissions&applicationId=9")
+    page.get_by_text("平台内置权限", exact=True).wait_for()
+    assert not page.get_by_text("新建权限", exact=True).count()
+    page.get_by_role("tab", name="API 目录").click()
+    page.get_by_text("同时满足", exact=True).wait_for()
+    assert not page.get_by_text("登记 API", exact=True).count()
+    page.get_by_placeholder("搜索方法、路由、权限名称或编码").fill("authorization.view")
+    page.get_by_role("tabpanel", name="API 目录").get_by_text("authorization.view", exact=True).wait_for()
+    assert not page.get_by_text("同时满足", exact=True).count()
+
+    # A scoped authorization viewer never needs organization or credential endpoints.
+    profile = RESPONSES["/api/auth/console/me"]
+    profile.update(functions=["authorization.view"], allApplications=False, role="APP_ADMIN", applicationIds=[9])
+    RESPONSES[ROOT + "/applications"] = [CONSOLE]
+    del RESPONSES["/api/admin/applications"], RESPONSES["/api/admin/departments"]
+    page.goto(base + "/#/authorization?tab=permissions&applicationId=9")
+    page.reload()
+    page.get_by_text("平台内置权限", exact=True).wait_for()
+    page.get_by_text("配置授权 · 按钮", exact=True).wait_for()
+    assert not page.get_by_role("tab", name="用户角色").count()
+    assert not page.get_by_role("tab", name="全局角色").count()
+    profile.update(functions=["governance.view"], allApplications=True, role="ADMIN", applicationIds=[])
+    del RESPONSES[ROOT + "/applications"]
+    page.reload()
+    page.get_by_role("tab", name="全局申请与复核", selected=True).wait_for()
+    assert not page.get_by_role("tab", name="应用权限树").count()
+    page.wait_for_load_state("networkidle")
     assert not errors, errors
+    print("verified console menu, buttons, catalog and restricted profiles")
 
 
 if __name__ == "__main__":

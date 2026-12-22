@@ -4,7 +4,9 @@ MelonHub 以 **全局 RBAC2** 管理用户能执行的功能。用户在平台�
 
 ![全局授权模型](doc/uml/domain-model.svg)
 
-## 当前版本 V41
+## 当前分支 V44
+
+MelonHub 控制台也作为应用 `melonhub-console` 参与全局授权。打开「全局授权 → 应用权限树」查看内置菜单和按钮，在「全局角色」中按应用勾选，点击「权限预览」核对直接授权、角色继承与自动推导项，保存后再到「用户角色」为统一用户分配角色并设置管理范围。平台 API 目录从真实接口声明生成，课程应用仍维护自己的权限与 API 映射。见[双系统操作手册](doc/双系统操作手册.md)。
 
 | 能力 | 实现 |
 |---|---|
@@ -14,9 +16,19 @@ MelonHub 以 **全局 RBAC2** 管理用户能执行的功能。用户在平台�
 | 三套后端 | `MELONHUB_BACKEND_STRATEGY=structured`、`ddd` 或 `fullpower`。三套通过 Spring MVC 提供相同业务契约。FullPower 另有 WebFlux 和 Spring Data R2DBC 身份入口 |
 | 控制台与接入 | Vue 3、TypeScript、Ant Design Vue，统一控制台登录。Java SDK 2 直接使用用户访问令牌和目标应用 |
 
+控制台统一用户通过 `POST /api/auth/console/login` 登录，支持多个管理部门。密码与动态口令错误按账号累计，默认连续失败 5 次锁定控制台 15 分钟，课程端登录独立。
+
 **已有库升级** 请先看[部署与回退](deploy/README.md)。V41 将移除旧授权存储。迁移会在发现待退役数据或部门规则时停止，禁止清表绕过。用副本完成核对，停写和备份后再切换。旧应用包和 V41 数据库不能混用。
 
 **接入变更** 管理端统一使用 `/api/admin/authorization`。业务端从 `/auth/login` 获取令牌，按应用读取身份及权限，取消按部门切换的授权流程。SDK 1.x 客户端需要接入 [SDK 2](sdk/java/README.md)。课程应用保留原身份、权限编码和接口目录。
+
+## 独立运行与验收
+
+使用 `structured`、`ddd` 或 `fullpower` Maven profile 可独立构建一个后端。每份单策略 JAR 都可在没有另外两个实现的环境启动，只有 FullPower 包含响应式高频入口。详见[独立打包与七大设计原则](doc/ARCHITECTURE.md#principles)。
+
+从[需求规格第 1 节](doc/requirements.md)查看外部应用、权限树、继承和互斥的验收场景。[真实页面演练](scripts/verify-rbac-ui.py)会向本机空白演练环境写入数据，使用方法与结果见[验证记录](doc/验证记录.md)。
+
+[需求追踪矩阵](doc/需求追踪矩阵.md#逐项用例)列出每项操作的正常、边界与拒绝结果。按[复验步骤](doc/需求与验收对照.md#复验当前需求)准备测试库并运行三套测试，再用 `python scripts/verify-requirements.py --reports ... --frontend` 逐套核对报告。省略报告目录时只检查源文件及需求引用。
 
 ## 文档
 
@@ -62,7 +74,7 @@ MelonHub 以 **全局 RBAC2** 管理用户能执行的功能。用户在平台�
 ## 数据库
 
 - 正式库 `melonhub_rbac`，独立测试库 `melonhub_rbac_test`，`utf8mb4` / `utf8mb4_unicode_ci`，连接强制 TLS。
-- 现行版本为 V41。V1–V40 是历史升级路径，V41 检查并移除旧表和当前部门字段，迁移控制台功能码。
+- 本分支迁移到 V44。V44 保存统一用户的控制台登录失败次数与锁定时间。V43 保存附加管理部门。V42 保留原权限编号，整理平台菜单和操作。V1–V40 是历史升级路径，V41 检查并移除旧表和当前部门字段，迁移控制台功能码。
 - 不重新初始化已有 MySQL，不执行实验初始化 SQL，不修改其他应用的数据；`SEED_DEMO=false`，空库通过控制台创建数据。
 - 启动保护在 Flyway 前核对所选主机、端口、固定库名和 TLS，错误配置直接停止，不自动切换环境；`local` 只允许回环地址。
 - 选择 `cloud` 时连接已有华为云 Swarm 中的 MySQL 9.2.0，字段见 `.env.example` 的 `CLOUD_DB_*`、`SWARM_*`；`./scripts/check-cloud-database.ps1` 只读检查云端。
@@ -105,4 +117,4 @@ Invoke-RestMethod http://127.0.0.1:8080/api/health
 - 平台角色编码全局唯一。应用的权限码、登录入口和 API 映射按应用独立维护。授权人员变更后要验证受影响的所有应用。
 - 应用密钥只存放在可信后端。业务系统在执行受保护操作前核查权限及具体资源的归属，不能因缓存故障、映射缺失或网络异常放行。
 - Webhook 先验签再去重。通知只用于刷新状态。缓存键按环境与版本区分，禁止对共享 Redis 整库清空。
-- 历史过程材料只供追溯。新增代码以 V41 的[权限边界](doc/ARCHITECTURE.md)和[现行接口](doc/API.md)为准。
+- 历史过程材料只供追溯。新增代码以 V44 的[权限边界](doc/ARCHITECTURE.md)和[现行接口](doc/API.md)为准。

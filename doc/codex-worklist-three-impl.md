@@ -2,6 +2,10 @@
 
 - 代码基线：`main` @ `9db1247`。
 
+## 2026-12-22 验收状态 · V42
+
+本轮核对 W01、W03、W06、W08、W09。服务实现之间没有引用，使用三个 Maven profile 构建并启动独立 JAR。服务层复用的缓存名称位于 [service.port.common](../backend/src/main/java/com/melonhub/rbac/service/port/common/MelonHubCacheNames.java)，各自声明缓存操作。旧清单中的 `service.common.cache` 为拟定路径。三套角色约束均按继承后集合判断，覆盖父角色修改和既有持有人。详见[架构与七大原则](ARCHITECTURE.md#principles)、[图件和课程技能](后端UML与代码导读.md)、[真实页面验收](验证记录.md)。
+
 ## 2026-12-22 验收状态 · V41
 
 全局 RBAC2 是唯一功能授权模型。部门管理组织与数据范围。V41 增补回归覆盖多部门调岗、跨应用授予、旧表及路由移除、控制台功能码和课程映射。下方原始背景保留作历史依据。
@@ -208,6 +212,8 @@
 ---
 
 ## W08 Domain 图（P0）
+
+**V42 验收**　采用课程参考仓库 `c2301ef` 中的 `uml-class-sequence-diagrams` 技能。三套约束类图与角色继承顺序图均可从[代码导读](后端UML与代码导读.md)打开，文末列有技能来源、检查项及导出命令。
 
 **用户原话**：绘制 Domain 图，按业务职责划分对象，一个领域对象对应多张表（按照 UML 图 skill）。
 

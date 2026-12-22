@@ -3,6 +3,7 @@ package com.melonhub.rbac.service.fullpower.application.console;
 import com.melonhub.rbac.dto.Requests;
 import com.melonhub.rbac.security.AdminPrincipal;
 import com.melonhub.rbac.service.port.console.ConsoleIdentityUseCase;
+import com.melonhub.rbac.service.port.error.ConsoleLoginFailure;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,7 +18,7 @@ public class FullPowerConsoleIdentityService implements ConsoleIdentityUseCase {
     }
 
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = ConsoleLoginFailure.class)
     public Session login(String username, String password, String mfaCode) {
         return catalog.login(username, password, mfaCode);
     }

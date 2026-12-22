@@ -10,10 +10,8 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
-/** 独立用例。 */
 class SeedCreatesOneRoleAcrossAllMembershipsAndOnlyGrantsTheProjectPermissionTest extends GlobalDemoSeedFixture {
-    @Test
-    void seedCreatesOneRoleAcrossAllMembershipsAndOnlyGrantsTheProjectPermission() {
+    @Test void seedCreatesOneRoleAcrossAllMembershipsAndOnlyGrantsTheProjectPermission() {
         var users = mock(RbacUseCase.class);
         var global = mock(AuthorizationUseCase.class);
         AtomicLong ids = new AtomicLong();

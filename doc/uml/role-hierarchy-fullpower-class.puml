@@ -1,0 +1,61 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontName Microsoft YaHei
+skinparam classAttributeIconSize 0
+title FullPower  /  全局角色继承与权限变更
+' cell C'
+class AuthorizationCatalogService {
+  - dao: AuthorizationStore
+  - rules: ConstraintUseCase
+  --
+  + saveRole(id, input, actor, admin)
+  - roleGraph()
+  - {static} reachableRoles(roots, roles, onlyEnabled)
+}
+' cell N'
+interface AuthorizationUseCase {
+  --
+  + saveRole(id, input, actor, admin)
+}
+' cell NW'
+class FullPowerAuthorizationService {
+  - catalog: AuthorizationCatalogService
+  --
+  + saveRole(id, input, actor, admin)
+}
+FullPowerAuthorizationService ..|> AuthorizationUseCase
+FullPowerAuthorizationService --> AuthorizationCatalogService : catalog
+' cell W'
+interface ConstraintUseCase {
+  --
+  + validateRoleChange(roleId, parents, permissions)
+  + validate(scope, context)
+}
+' cell E'
+interface AuthorizationStore {
+  --
+  + lockConfiguration()
+  + roles()
+  + save(entity, created)
+}
+' cell S'
+class GlobalRole {
+  - repository: AuthorizationStore
+  --
+  + configure(…)
+  + permissionIds()
+  + parentIds()
+  + save()
+}
+AuthorizationCatalogService --> ConstraintUseCase : rules
+AuthorizationCatalogService --> AuthorizationStore : dao
+AuthorizationCatalogService ..> GlobalRole
+GlobalRole --> AuthorizationStore : repository
+' cell SW'
+class FullPowerConstraintService {
+  - catalog: ConstraintCatalogService
+  --
+  + validateRoleChange(roleId, parents, permissions)
+}
+FullPowerConstraintService ..|> ConstraintUseCase
+@enduml

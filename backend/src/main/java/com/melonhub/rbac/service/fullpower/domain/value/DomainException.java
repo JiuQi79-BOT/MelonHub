@@ -1,31 +1,12 @@
 package com.melonhub.rbac.service.fullpower.domain.value;
 
-/**
- * 纯领域异常：不依赖 Spring/HTTP，通过语义类别 {@link Kind} 表达业务规则违背，
- * 由应用层或全局异常映射器转换为统一 API 错误响应。
- */
-public final class DomainException extends RuntimeException {
-    public enum Kind {
-        BAD_REQUEST,
-        UNAUTHORIZED,
-        FORBIDDEN,
-        NOT_FOUND,
-        CONFLICT,
-        BUSY
-    }
+import com.melonhub.rbac.service.port.error.DomainFailure;
 
-    private final Kind kind;
-    private final String code;
-
+/** 本策略的业务错误。错误类别沿用公共契约，领域对象无需依赖 HTTP。 */
+public final class DomainException extends DomainFailure {
     public DomainException(Kind kind, String code, String message) {
-        super(message);
-        this.kind = kind;
-        this.code = code;
+        super(kind, code, message);
     }
-
-    public Kind kind() { return kind; }
-
-    public String code() { return code; }
 
     public static DomainException bad(String message) {
         return new DomainException(Kind.BAD_REQUEST, "INVALID_REQUEST", message);

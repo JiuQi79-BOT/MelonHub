@@ -18,10 +18,10 @@ declare module 'vue-router' {
 
 const routes: RouteRecordRaw[] = [
   { path: '/', component: () => import('./pages/Overview.vue'), meta: { title: '概览' } },
-  { path: '/departments', component: () => import('./pages/Departments.vue'), meta: { title: '部门', group: '组织与软件', functions: ['org.view'] } },
-  { path: '/users', component: () => import('./pages/Users.vue'), meta: { title: '用户', group: '组织与软件', functions: ['org.view'] } },
+  { path: '/departments', component: () => import('./pages/Departments.vue'), meta: { title: '部门', group: '组织与软件', functions: ['org.view'], allApplications: true } },
+  { path: '/users', component: () => import('./pages/Users.vue'), meta: { title: '用户', group: '组织与软件', functions: ['org.view'], allApplications: true } },
   { path: '/applications', component: () => import('./pages/Applications.vue'), meta: { title: '软件接入', group: '组织与软件', functions: ['org.view'] } },
-  { path: '/authorization', component: () => import('./pages/Authorization.vue'), meta: { title: '全局授权', group: '授权治理', functions: ['authorization.view'], allDepartments: true } },
+  { path: '/authorization', component: () => import('./pages/Authorization.vue'), meta: { title: '全局授权', group: '授权治理', functions: ['authorization.view', 'governance.view'], allDepartments: true } },
   { path: '/constraints', component: () => import('./pages/Constraints.vue'), meta: { title: '授权约束', group: '授权治理', functions: ['authorization.view'], allDepartments: true, allApplications: true } },
   { path: '/audit', component: () => import('./pages/Audit.vue'), meta: { title: '审计日志', group: '安全与审计', functions: ['audit.view'] } },
   { path: '/status', component: () => import('./pages/Status.vue'), meta: { title: '系统状态', group: '安全与审计', functions: ['system.view'] } },

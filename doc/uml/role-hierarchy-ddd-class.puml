@@ -2,41 +2,52 @@
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-skinparam classBackgroundColor #F1F6FC
-skinparam classBorderColor #407094
-skinparam ArrowColor #407094
-title 全局角色继承与 RBAC2 · ddd
-class AuthorizationController {
-  updateRole()
-}
-interface AuthorizationUseCase {
-  saveRole()
-}
+title DDD  /  全局角色继承与权限变更
+' cell C'
 class DddAuthorizationService {
-  saveRole()
-  reachableRoles()
-  validateConstraints()
+  - dao: AuthorizationStore
+  - rules: ConstraintUseCase
+  --
+  + saveRole(id, input, actor, admin)
+  - roleGraph()
+  - {static} reachableRoles(roots, roles, onlyEnabled)
 }
-interface AuthorizationStore {
-  lockConfiguration()
-  permissions()
-  save()
+' cell N'
+interface AuthorizationUseCase {
+  --
+  + saveRole(id, input, actor, admin)
 }
+DddAuthorizationService ..|> AuthorizationUseCase
+' cell W'
 interface ConstraintUseCase {
-  validate()
+  --
+  + validateRoleChange(roleId, parents, permissions)
+  + validate(scope, context)
 }
+' cell E'
+interface AuthorizationStore {
+  --
+  + lockConfiguration()
+  + roles()
+  + save(entity, created)
+}
+' cell S'
 class GlobalRole {
-  code
-  parentIds
-  permissionIds
-  configure()
+  - parentIds: Set<Long>
+  - permissionIds: Set<Long>
+  --
+  + configure(…)
+  + permissionIds()
+  + parentIds()
 }
-AuthorizationController --> AuthorizationUseCase
-AuthorizationUseCase <|.. DddAuthorizationService
-DddAuthorizationService --> AuthorizationStore
-DddAuthorizationService --> ConstraintUseCase
-DddAuthorizationService --> GlobalRole
-GlobalRole "*" --> "*" GlobalRole : parentIds
-AuthorizationStore <|.. JpaAuthorizationRepository
-JpaAuthorizationRepository --> AuthorizationDao
+DddAuthorizationService --> ConstraintUseCase : rules
+DddAuthorizationService --> AuthorizationStore : dao
+DddAuthorizationService ..> GlobalRole
+' cell SW'
+class DddConstraintService {
+  - repository: ConstraintRepository
+  --
+  + validateRoleChange(roleId, parents, permissions)
+}
+DddConstraintService ..|> ConstraintUseCase
 @enduml

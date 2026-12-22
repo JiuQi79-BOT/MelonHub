@@ -21,7 +21,22 @@ public class LayerLoggingAspect {
     private final AuditLogPort logs;
     private final Executor executor;
 
-    public LayerLoggingAspect(AuditLogPort logs, @Qualifier("auditLogExecutor") Executor executor) {
+    /** 异步实现负责在请求完成时写入状态，未接管的普通返回值由切面同步处理。 */
+    @FunctionalInterface
+    public interface AsyncResult {
+        Optional<Object> observe(Object value, String requestId, String route, Completion completion);
+    }
+
+    @FunctionalInterface
+    public interface Completion {
+        void complete(String requestId, String route, Throwable error);
+    }
+
+    private final Optional<AsyncResult> asyncResult;
+
+    public LayerLoggingAspect(AuditLogPort logs, @Qualifier("auditLogExecutor") Executor executor,
+                              Optional<AsyncResult> asyncResult) {
+        this.asyncResult = asyncResult;
         this.logs = logs;
         this.executor = executor;
     }
@@ -42,12 +57,10 @@ public class LayerLoggingAspect {
             submit(signature, started, request, actor, route, error);
             throw error;
         }
-        if (value instanceof reactor.core.publisher.Mono<?> result) {
-            return result.transformDeferredContextual((mono, context) -> mono
-                    .doOnSuccess(response -> submit(signature, started, context.getOrDefault("requestId", request),
-                            actor, context.getOrDefault("route", route), statusError(response)))
-                    .doOnError(error -> submit(signature, started, context.getOrDefault("requestId", request),
-                            actor, context.getOrDefault("route", route), error)));
+        if (asyncResult.isPresent()) {
+            Optional<Object> result = asyncResult.get().observe(value, request, route,
+                    (id, path, error) -> submit(signature, started, id, actor, path, error));
+            if (result.isPresent()) return result.get();
         }
         submit(signature, started, request, actor, route, null);
         return value;
@@ -113,15 +126,5 @@ public class LayerLoggingAspect {
                 return Optional.empty();
             }
         }).orElse(null);
-    }
-
-    /** 函数式 HTTP 处理器已将异常转换为响应，保留失败状态而不采集响应体。 */
-    private static Throwable statusError(Object response) {
-        if (response instanceof org.springframework.web.reactive.function.server.ServerResponse http
-                && http.statusCode().isError()) {
-            return new com.melonhub.rbac.service.port.error.ApiException(org.springframework.http.HttpStatus.valueOf(
-                    http.statusCode().value()), "HTTP_" + http.statusCode().value(), "");
-        }
-        return null;
     }
 }

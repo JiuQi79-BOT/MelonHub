@@ -1,13 +1,13 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 独立用例。 */
 class FullPowerUseCasesDelegateToCatalogsUnitTest extends ArchitectureBoundaryUnitFixture {
     @Test
     @DisplayName("R40 满血模型的各个用例入口只向同包目录服务转发")

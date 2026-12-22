@@ -77,6 +77,26 @@ public class IdentityDao implements IdentitySessionStore, IdentityDirectoryStore
         ));
     }
 
+    /** 按改密时相同的用户、凭据顺序加锁，避免并发请求读到同一个失败次数。 */
+    @Override
+    public Optional<ConsoleAttempt> lockConsoleAttempt(String username) {
+        return credential(username).flatMap(found -> {
+            IdentityCredential current = lockIdentityCredential(found.userId());
+            if (current == null || !current.isEnabled() || !current.getUsername().equals(found.username())) {
+                return Optional.empty();
+            }
+            CredentialRow verified = new CredentialRow(found.userId(), current.getUsername(), current.getPasswordHash(),
+                    current.getMfaSecret(), current.getMfaPendingSecret(), current.getMfaLastStep());
+            return Optional.of(new ConsoleAttempt(verified, current.getConsoleFailedAttempts(), current.getConsoleLockedUntil()));
+        });
+    }
+
+    @Override
+    public void saveConsoleAttempt(long userId, int failures, Instant lockedUntil) {
+        entityManager.find(IdentityCredential.class, userId).consoleLoginState(failures, lockedUntil);
+        entityManager.flush();
+    }
+
     /**
      * 按统一身份用户标识查询用户。
      *

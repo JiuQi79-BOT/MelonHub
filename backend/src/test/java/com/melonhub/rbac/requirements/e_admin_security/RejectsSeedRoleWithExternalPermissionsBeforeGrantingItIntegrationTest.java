@@ -2,12 +2,12 @@ package com.melonhub.rbac.requirements.e_admin_security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.melonhub.rbac.dto.Requests;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** 独立用例。 */
 class RejectsSeedRoleWithExternalPermissionsBeforeGrantingItIntegrationTest extends UnifiedConsoleBootstrapIntegrationFixture {
     @Test
     void rejectsSeedRoleWithExternalPermissionsBeforeGrantingIt() {

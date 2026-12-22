@@ -1,28 +1,15 @@
 package com.melonhub.rbac.requirements.f_audit_guard;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.melonhub.rbac.security.ApiGuard;
-import com.melonhub.rbac.security.ApplicationRateLimits;
-import com.melonhub.rbac.security.GlobalRateLimiter;
-import com.melonhub.rbac.service.port.console.AuthUseCase;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.http.MediaType;
-import org.springframework.web.servlet.HandlerMapping;
 
 /** 核对管理菜单请求的完成日志与脱敏边界。 对应需求：R22（见 doc/requirements.md）。 */
 @ExtendWith(OutputCaptureExtension.class)
 abstract class R22_ApiGuardRequestLogUnitFixture {
-    /** 记录实际完成的管理请求，日志使用路由模板而非用户输入。 */
-
-    /** 统一控制台启用后，旧管理员登录入口必须关闭。 */
-
+    protected static final String REQUEST_ID = "menu-test-1234", TRACE_HEADER = "X-Request-Id";
+    protected static final String ACCOUNTS = "/api/admin/accounts/42", ACCOUNTS_ROUTE = "/api/admin/accounts/{id}";
+    protected static final String TOKEN = "private-test-token", SEARCH = "private-search-value";
+    protected static final String RETIRED_LOGIN = "/api/auth/login", RETIRED_CODE = "LEGACY_ADMIN_AUTH_RETIRED";
+    protected static final String LOG = "requestId=" + REQUEST_ID + " method=GET route=" + ACCOUNTS_ROUTE + " status=403 durationMs=";
+    protected static final int REQUEST_LIMIT = 10, FORBIDDEN_STATUS = 403, RETIRED_STATUS = 410;
 }

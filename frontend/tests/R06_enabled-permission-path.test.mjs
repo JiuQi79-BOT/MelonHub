@@ -1,12 +1,24 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { derivedRolePermissions, permissions, parent, role, enabledApplications, ids } from './authorization-fixture.mjs'
+import {
+  ORDERS,
+  PERMISSIONS,
+  PARENT,
+  ROLE,
+  ENABLED_APPLICATIONS,
+  rolePermissionSources,
+  indirectIds,
+} from './authorization-fixture.mjs'
 
-test('V06/V17: excludes a permission unless an enabled same-application path reaches login', () => {
-  const preview = (id, change) => ids(derivedRolePermissions(role, [parent],
-    permissions.map(permission => permission.id === id ? { ...permission, ...change } : permission), enabledApplications))
-  for (const id of [1, 2, 3]) assert.deepEqual(preview(id, { enabled: false }), [5, 6])
-  assert.deepEqual(preview(2, { parentId: 3 }), [5, 6])
-  assert.deepEqual(preview(2, { parentId: 5 }), [5, 6])
-  assert.deepEqual(ids(derivedRolePermissions(role, [parent], permissions, new Set([1]))), [1, 2, 3])
+const BAD_PATHS = [
+  [1, { enabled: false }], [2, { enabled: false }], [3, { enabled: false }], [2, { parentId: 3 }],
+  [2, { parentId: 5 }], [2, { parentId: 999 }], [2, { parentId: null }],
+]
+
+test('R26 只有同应用启用的完整登录路径可生效', () => {
+  for (const [id, change] of BAD_PATHS) {
+    const permissions = PERMISSIONS.map(permission => permission.id === id ? { ...permission, ...change } : permission)
+    assert.deepEqual(indirectIds(rolePermissionSources(ROLE, [PARENT], permissions, ENABLED_APPLICATIONS)), [5, 6])
+  }
+  assert.deepEqual(indirectIds(rolePermissionSources(ROLE, [PARENT], PERMISSIONS, new Set([ORDERS.id]))), [1, 2, 3])
 })

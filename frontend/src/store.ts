@@ -12,6 +12,12 @@ export const useHub = defineStore('hub', () => {
   const me = ref<Principal | null>(null)
   const departments = ref<Department[]>([])
   const applications = ref<Application[]>([])
+  type ApplicationSummary = Pick<Application, 'id' | 'name' | 'code' | 'enabled'>
+  const summaries = ref<ApplicationSummary[]>([])
+  const authorizationApplications = computed(() => can('org.view') ? applications.value : summaries.value)
+  async function loadAuthorizationApplications() {
+    summaries.value = await get<ApplicationSummary[]>('/admin/authorization/applications')
+  }
   const health = ref<Health | null>(null)
 
   const functions = computed(() => new Set(me.value?.functions ?? []))
@@ -36,9 +42,9 @@ export const useHub = defineStore('hub', () => {
   }
 
   const departmentName = (id: number | null | undefined) => id ? departments.value.find(d => d.id === id)?.name ?? `部门 #${id}` : '—'
-  const applicationName = (id: number | null | undefined) => id ? applications.value.find(a => a.id === id)?.name ?? `软件 #${id}` : '—'
+  const applicationName = (id: number | null | undefined) => id ? authorizationApplications.value.find(a => a.id === id)?.name ?? `软件 #${id}` : '—'
   const departmentOptions = computed(() => departments.value.map(d => ({ value: d.id, label: d.name })))
-  const applicationOptions = computed(() => applications.value.map(a => ({ value: a.id, label: a.enabled ? a.name : `${a.name}（已停用）` })))
+  const applicationOptions = computed(() => authorizationApplications.value.map(a => ({ value: a.id, label: a.enabled ? a.name : `${a.name}（已停用）` })))
 
   async function loadLists() {
     const [d, a] = await Promise.all([get<Department[]>('/admin/departments'), get<Application[]>('/admin/applications')])
@@ -74,11 +80,12 @@ export const useHub = defineStore('hub', () => {
     me.value = null
     departments.value = []
     applications.value = []
+    summaries.value = []
   }
 
   return {
     me, departments, applications, health,
     can, denial, inDepartment, canManageUser, departmentName, applicationName, departmentOptions, applicationOptions,
-    loadLists, refreshHealth, prepareGrant, takeGrantTarget, signIn, signOut,
+    authorizationApplications, loadAuthorizationApplications, loadLists, refreshHealth, prepareGrant, takeGrantTarget, signIn, signOut,
   }
 })

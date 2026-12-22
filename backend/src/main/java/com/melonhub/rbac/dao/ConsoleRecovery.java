@@ -11,11 +11,10 @@ import jakarta.persistence.FlushModeType;
 import jakarta.persistence.LockModeType;
 import java.util.List;
 
-/** 保留至少一位可以登录控制台的永久平台恢复管理员。 */
+/** Shared by all strategies. A temporary or disabled account cannot be the console recovery path. */
 final class ConsoleRecovery {
     private ConsoleRecovery() {}
 
-    /** 修改恢复角色授予前，核对授予目标。 */
     static void protectGrant(EntityManager em, GlobalRoleGrant grant) {
         GlobalRole role = em.find(GlobalRole.class, grant.roleId());
         if (role != null && ConsoleIdentityUseCase.RECOVERY_ROLE.equals(role.code())) {
@@ -23,8 +22,8 @@ final class ConsoleRecovery {
         }
     }
 
-    /** 按授权配置行串行化可能撤去恢复入口的写入。 */
     static void protectUser(EntityManager em, long user) {
+        // Same serialization point as role writes. COMMIT reads the old term before a managed grant is flushed.
         em.find(AuthorizationConfiguration.class, 1, LockModeType.PESSIMISTIC_WRITE);
         List<Long> permanent = em.createQuery("""
                 select g.userId from GlobalRoleGrant g

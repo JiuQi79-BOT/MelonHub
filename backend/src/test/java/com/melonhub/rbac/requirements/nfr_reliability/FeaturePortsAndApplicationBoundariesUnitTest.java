@@ -1,6 +1,7 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -8,7 +9,6 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-/** 独立用例。 */
 class FeaturePortsAndApplicationBoundariesUnitTest extends ArchitectureBoundaryUnitFixture {
     @Test
     void featurePortsAndApplicationBoundaries() throws IOException {

@@ -48,4 +48,9 @@ public class DddConstraintService implements ConstraintUseCase {
     public void validate(ConstraintScope scope, ConstraintContext context) {
         catalog.validate(scope, context);
     }
+
+    @Override
+    public void validateRoleChange(long roleId, Set<Long> parents, Set<Long> permissions) {
+        catalog.validateRoleChange(roleId, parents, permissions);
+    }
 }

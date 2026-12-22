@@ -3,9 +3,9 @@ package com.melonhub.rbac.requirements.nfr_reliability;
 import java.io.IOException;
 import java.nio.file.*;
 import org.junit.jupiter.api.Test;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 独立用例。 */
 class AuthorizationDoesNotSwitchByDepartmentOrFeatureFlagTest extends GlobalOnlyArchitectureFixture {
     @Test
     void authorizationDoesNotSwitchByDepartmentOrFeatureFlag() throws IOException {

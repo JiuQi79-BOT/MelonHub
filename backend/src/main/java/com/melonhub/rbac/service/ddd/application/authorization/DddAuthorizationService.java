@@ -107,7 +107,7 @@ public class DddAuthorizationService implements AuthorizationUseCase {
 
     @Override
     @Transactional
-        public void saveConsoleScope(long userId, ConsoleScopeInput input, String actor) {
+    public void saveConsoleScope(long userId, ConsoleScopeInput input, String actor) {
         catalog.saveConsoleScope(userId, input, actor);
     }
 

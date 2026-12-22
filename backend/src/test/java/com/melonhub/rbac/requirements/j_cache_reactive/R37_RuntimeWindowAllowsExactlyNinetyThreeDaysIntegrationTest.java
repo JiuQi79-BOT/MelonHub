@@ -4,19 +4,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import com.melonhub.rbac.security.AdminPrincipal;
 import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
 
-/** R37 独立用例。 */
 class R37_RuntimeWindowAllowsExactlyNinetyThreeDaysIntegrationTest extends R37_LogHttpIntegrationFixture {
-    @Test
-    void runtimeWindowAllowsExactlyNinetyThreeDays() throws Exception {
+    @Test void runtimeWindowAllowsExactlyNinetyThreeDays() throws Exception {
         String token = login(account(AdminPrincipal.SUPER_ADMIN, null));
-        java.time.Instant start = java.time.Instant.parse("2026-01-01T00:00:00Z");
-        java.time.Instant end = start.plus(java.time.Duration.ofDays(93));
-        mvc.perform(get(PATH).header("Authorization",token).param("from",start.toString()).param("to",end.toString()))
-                .andExpect(status().isOk());
-        for (java.time.Instant outside : java.util.List.of(start,end.plusSeconds(1))) {
-            mvc.perform(get(PATH).header("Authorization",token).param("from",start.toString()).param("to",outside.toString()))
-                    .andExpect(status().isBadRequest());
+        for (Window row : WINDOWS) {
+            var request = get(PATH).header("Authorization", token).param("to", row.to());
+            if (row.from() != null) request.param("from", row.from());
+            assertThat(mvc.perform(request).andReturn().getResponse().getStatus())
+                    .as(row.toString()).isEqualTo(row.status());
         }
     }
 }

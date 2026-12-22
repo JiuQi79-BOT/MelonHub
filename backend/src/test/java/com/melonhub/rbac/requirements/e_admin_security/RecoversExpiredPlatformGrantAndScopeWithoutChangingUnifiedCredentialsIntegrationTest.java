@@ -1,19 +1,19 @@
 package com.melonhub.rbac.requirements.e_admin_security;
 
-import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import com.melonhub.rbac.dto.Requests;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** 独立用例。 */
 class RecoversExpiredPlatformGrantAndScopeWithoutChangingUnifiedCredentialsIntegrationTest extends UnifiedConsoleBootstrapIntegrationFixture {
     @Test
     void recoversExpiredPlatformGrantAndScopeWithoutChangingUnifiedCredentials() throws Exception {

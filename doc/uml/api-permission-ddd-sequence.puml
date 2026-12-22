@@ -2,31 +2,40 @@
 skinparam shadowing false
 skinparam defaultFontName Microsoft YaHei
 skinparam classAttributeIconSize 0
-skinparam classBackgroundColor #F1F6FC
-skinparam classBorderColor #407094
-skinparam ArrowColor #407094
-title 统一身份 API 权限查询 · ddd
-actor 业务后端 as Client
-participant IdentityController as C
-participant DddIdentityProtocolService as I
-participant DddApiCatalogService as K
-participant DddAuthorizationService as A
-Client -> C : GET /auth/api-permissions/{operationId}
-C -> I : checkApiPermission()
-I -> I : target() 核对会话、用户与受众
-alt 课程权限编码未知
-  I --> C : 404 API_OPERATION_NOT_FOUND
-else 已通过身份检查
-  I -> K : decideAuthorityCode()
-  alt 无匹配 API
-    K --> I : allowed=false
-  else 有匹配 API
-    K -> A : effectivePermissions()
-    A --> K : 应用内直接和继承权限
-    K -> K : 对同一编码的每个操作执行 allows()
-    K --> I : Decision
-  end
-  I --> C : operationId, allowed
-  C --> Client : 200
+title DDD  /  使用操作码查询应用权限
+hide footbox
+participant "obj: 调用者" as obj
+participant "service: DddIdentityProtocolService" as service
+participant "tokens: IdentityTokenService" as tokens
+participant "auth: AuthorizationUseCase" as auth
+participant "catalog: DddApiCatalogService" as catalog
+participant "dao: AuthorizationStore" as dao
+activate obj
+obj -> service : 1. checkApiPermission(header, app, operationId)
+activate service
+service -> tokens : 2. claims = verifyAnyAudience(token)
+activate tokens
+deactivate tokens
+service -> auth : 3. access = effectivePermissions(user, app)
+activate auth
+deactivate auth
+opt [课程应用请求未收录的操作码]
+service -->> obj : ApiException  ·  API_OPERATION_NOT_FOUND
 end
+opt [目标应用与操作码通过预检]
+service -> catalog : 4. decision = decideAuthorityCode(user, app, operationId)
+activate catalog
+catalog -> dao : 5. items = operations(app)
+activate dao
+deactivate dao
+opt [存在匹配的 API 记录]
+catalog -> auth : 6. effective = effectivePermissions(user, app)
+activate auth
+deactivate auth
+end
+deactivate catalog
+service -->> obj : { operationId, allowed }
+end
+deactivate service
+deactivate obj
 @enduml

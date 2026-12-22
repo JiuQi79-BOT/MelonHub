@@ -1,26 +1,29 @@
 package com.melonhub.rbac.requirements.a_org_app;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
 import com.melonhub.rbac.dto.Requests;
-import com.melonhub.rbac.service.port.error.ApiException;
-import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** R01、R04 独立用例。 */
 class R01_R04_HierarchyReimportDoesNotCreateOrInheritGrantsIntegrationTest extends R01_R04_OrgUserAndAppIntegrationFixture {
-    @Test
-    void hierarchyReimportDoesNotCreateOrInheritGrants() {
-        var root = new Requests.DepartmentImportRow("根部门", "root-" + u1, "组长", null);
-        var child = new Requests.DepartmentImportRow("子部门", "child-" + u1, null, root.code());
-        var rows = new Requests.DepartmentImport(List.of(root, child));
-        var before = db.queryForObject("SELECT COUNT(*) FROM global_role_grants", Long.class);
-        assertThat(organization.importHierarchy(rows, "test")).containsEntry("created", 2);
-        assertThat(organization.importHierarchy(rows, "test")).containsEntry("created", 0);
-        assertThat(db.queryForObject("SELECT COUNT(*) FROM global_role_grants", Long.class)).isEqualTo(before);
-        assertThatThrownBy(() -> organization.importHierarchy(new Requests.DepartmentImport(List.of(
-                new Requests.DepartmentImportRow("修改后的名称", child.code(), null, root.code()))), "test"))
-                .isInstanceOf(ApiException.class);
+    @DisplayName("R1/R2a 父先于子的组织导入可重放，稳定关系且不创建授权")
+    @Test void hierarchyReimportDoesNotCreateOrInheritGrants() throws Exception {
+        var rows = hierarchy(root(), child());
+        JsonNode grantsBefore = view(grants());
+        assertImportCounts(call(post(DEPARTMENT_IMPORT), rows, OK), 2, 0);
+        long rootId = departmentId(root().code());
+        long childId = departmentId(child().code());
+        assertImportCounts(call(post(DEPARTMENT_IMPORT), rows, OK), 0, 2);
+        assertThat(departmentId(root().code())).isEqualTo(rootId);
+        assertThat(departmentId(child().code())).isEqualTo(childId);
+        assertThat(db.queryForObject("SELECT parent_id FROM departments WHERE id=?", Long.class, childId)).isEqualTo(rootId);
+        assertThat(db.queryForObject("SELECT manager_name FROM departments WHERE id=?", String.class, rootId)).isEqualTo(MANAGER);
+        assertThat(view(grants())).isEqualTo(grantsBefore);
+
+        call(post(DEPARTMENT_IMPORT), hierarchy(new Requests.DepartmentImportRow(UPDATED, child().code(), null, root().code())), CONFLICT);
+        call(delete(DEPTS + "/" + rootId), null, CONFLICT);
     }
 }

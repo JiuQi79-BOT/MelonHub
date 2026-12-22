@@ -1,15 +1,14 @@
 package com.melonhub.rbac.requirements.f_audit_guard;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** R21 独立用例。 */
 class R21_LateCommittedRowsJoinTheChainAndRemovedTailIsDetectedIntegrationTest extends R21_AuditHashChainIntegrationFixture {
     @DisplayName("R21 晚提交小 ID 审计记录按封存序入链并检出链尾缺失")
-    @Test
-    void lateCommittedRowsJoinTheChainAndRemovedTailIsDetected() {
+    @Test void lateCommittedRowsJoinTheChainAndRemovedTailIsDetected() {
         sealer.sealNow();
         rbacAudit(0);
         long late = lastAuditId();
@@ -24,18 +23,18 @@ class R21_LateCommittedRowsJoinTheChainAndRemovedTailIsDetectedIntegrationTest e
         sealer.sealNow();
         long from = sealSeq(sealedFirst);
         assertThat(sealSeq(late)).as("late row is appended, not skipped").isEqualTo(from + 1);
-        Map<String, Object> whole = sealer.verify(from, 10_000);
+        Map<String, Object> whole = sealer.verify(from, VERIFY_LIMIT);
         assertThat(whole.get("ok")).isEqualTo(true);
         assertThat(whole.get("checked")).isEqualTo(2L);
         assertThat(whole.get("complete")).isEqualTo(true);
         // Removing the newest sealed row leaves an intact but shorter chain; the recorded chain end exposes it.
         db.update("DELETE FROM audit_events WHERE id=?", late);
-        Map<String, Object> cut = sealer.verify(from, 10_000);
+        Map<String, Object> cut = sealer.verify(from, VERIFY_LIMIT);
         assertThat(cut.get("ok")).isEqualTo(false);
-        assertThat(cut.get("problem")).isEqualTo("TAIL_MISSING");
+        assertThat(cut.get("problem")).isEqualTo(TAIL_MISSING);
         db.update("DELETE FROM audit_events WHERE seal_seq IS NOT NULL");
-        Map<String, Object> emptied = sealer.verify(null, 10_000);
+        Map<String, Object> emptied = sealer.verify(null, VERIFY_LIMIT);
         assertThat(emptied.get("ok")).isEqualTo(false);
-        assertThat(emptied.get("problem")).isEqualTo("TAIL_MISSING");
+        assertThat(emptied.get("problem")).isEqualTo(TAIL_MISSING);
     }
 }

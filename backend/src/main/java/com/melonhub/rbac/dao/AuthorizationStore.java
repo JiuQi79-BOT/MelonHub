@@ -8,7 +8,6 @@ import com.melonhub.rbac.entity.GlobalRole;
 import com.melonhub.rbac.entity.GlobalRoleGovernance;
 import com.melonhub.rbac.entity.GlobalRoleGrant;
 import com.melonhub.rbac.entity.RbacConstraint;
-import com.melonhub.rbac.service.port.error.ApiException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -24,9 +23,7 @@ public interface AuthorizationStore {
     void lockConfiguration();
     Optional<ConsoleOperatorScope> consoleScope(long userId);
     void saveConsoleScope(long userId, ConsoleOperatorScope.Kind kind, Long department, Long application);
-    default void saveConsoleDepartments(long userId, Set<Long> departments) {
-        throw ApiException.bad("当前存储只支持单个管理部门");
-    }
+    void saveConsoleDepartments(long userId, Set<Long> departments);
     List<Long> auditDepartments(long userId, long applicationId);
     void saveAuditDepartments(long userId, long applicationId, Set<Long> departments);
     List<ApplicationPermission> permissions(long applicationId);

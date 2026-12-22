@@ -40,7 +40,8 @@ export async function api<T = unknown>(path: string, options: RequestInit = {}):
   }
   const body = await response.json().catch(() => null) as Record<string, unknown> | null
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith('/auth/login') && session.token() === token) {
+    const login = path.startsWith('/auth/login') || path.split('?', 1)[0] === '/auth/console/login'
+    if (response.status === 401 && !login && session.token() === token) {
       session.clear()
       window.dispatchEvent(new Event('session-expired'))
     }

@@ -43,6 +43,13 @@ public class AuthorizationDao implements AuthorizationStore {
         return Optional.ofNullable(em.find(ConsoleOperatorScope.class, userId));
     }
 
+    @Override
+    public void saveConsoleDepartments(long userId, Set<Long> departments) {
+        ConsoleRecovery.protectUser(em, userId);
+        em.merge(new ConsoleOperatorScope(userId, departments));
+        em.flush();
+    }
+
     public void saveConsoleScope(long userId, ConsoleOperatorScope.Kind kind, Long department, Long application) {
         if (kind != ConsoleOperatorScope.Kind.PLATFORM) ConsoleRecovery.protectUser(em, userId);
         em.merge(new ConsoleOperatorScope(userId, kind, department, application));

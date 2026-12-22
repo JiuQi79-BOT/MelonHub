@@ -1,11 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { renderRule, rule } from './management-components-fixture.mjs'
+import { CARDINALITY, VALID_RULES, INVALID_RULES, ALERT, rule } from './management-components-fixture.mjs'
 
-test('角色互斥与权限共现区分两个方向和不同编号', async () => {
-  const pair = (a,b) => renderRule({rule:{scope:'USER_ROLE',type:'MUTUAL_EXCLUSION',params:{leftRoleId:a,rightRoleId:b}}})
-  for (const value of [0, 2, '1', Number.MAX_SAFE_INTEGER + 1]) assert.match(await pair(value,2), /role="alert"/)
-  assert.match(await pair(1,2), /不能同时持有/)
-  assert.match(await renderRule({rule:{scope:'ROLE_PERMISSION',type:'CO_OCCURRENCE',
-    params:{requiredPermissionId:2,companionPermissionId:1}}}), /持有 #2 须同时持有 #1/)
+const validPairs = VALID_RULES.filter(([, type]) => type !== CARDINALITY)
+const invalidPairs = INVALID_RULES.filter(([, type]) => type !== CARDINALITY)
+
+test('R35 约束表单区分互斥和单向共现并拒绝非法关系端点', async () => {
+  for (const [scope, type, params, expected] of validPairs) {
+    const html = await rule(scope, type, params)
+    assert.match(html, expected)
+    assert.doesNotMatch(html, ALERT)
+  }
+  for (const [scope, type, params, expected] of invalidPairs) {
+    const html = await rule(scope, type, params)
+    assert.match(html, ALERT)
+    assert.match(html, expected)
+  }
 })

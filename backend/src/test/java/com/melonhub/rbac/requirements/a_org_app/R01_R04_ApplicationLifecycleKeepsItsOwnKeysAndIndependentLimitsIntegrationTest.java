@@ -1,30 +1,49 @@
 package com.melonhub.rbac.requirements.a_org_app;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
 import com.melonhub.rbac.dto.Requests;
-import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** R01、R04 独立用例。 */
 class R01_R04_ApplicationLifecycleKeepsItsOwnKeysAndIndependentLimitsIntegrationTest extends R01_R04_OrgUserAndAppIntegrationFixture {
-    @Test
-    void applicationLifecycleKeepsItsOwnKeysAndIndependentLimits() throws Exception {
-        r.updateApplication(a2, new Requests.Application("New App", "updated-" + a2, "changed", "Owner"), "test");
-        for (Integer limit : java.util.Arrays.asList(1, 0, null)) {
-            r.applicationRateLimit(a2, limit, "test");
-            assertThat(r.applications(List.of(a2))).singleElement().satisfies(row -> {
-                assertThat(row).containsEntry("name", "New App").containsEntry("code", "updated-" + a2);
-                assertThat(row.get("rateLimit")).isEqualTo(limit);
-            });
+    @DisplayName("R3 新应用生成一次性密钥，资料、限额及启停只作用于对应应用")
+    @Test void applicationLifecycleKeepsItsOwnKeysAndIndependentLimits() throws Exception {
+        JsonNode created = createApp(APP);
+        long app = created.path("id").asLong();
+        String key = created.path("apiKey").asText();
+        assertThat(key).isNotBlank();
+        assertThat(item(appPath(app) + KEYS, created.path("keyId").asLong()).has("apiKey")).isFalse();
+        JsonNode sibling = createApp(OTHER);
+        long otherApp = sibling.path("id").asLong();
+        String otherKey = sibling.path("apiKey").asText();
+        String appPath = appPath(app);
+        call(put(appPath), new Requests.Application(UPDATED, EDITED + suffix, DETAIL, OWNER), OK);
+        JsonNode row = item(APPS, app);
+        assertThat(row.path("name").asText()).isEqualTo(UPDATED);
+        assertThat(row.path("code").asText()).isEqualTo(EDITED + suffix);
+        assertThat(row.path("description").asText()).isEqualTo(DETAIL);
+        assertThat(row.path("owner").asText()).isEqualTo(OWNER);
+        for (Integer limit : LIMITS) {
+            call(put(appPath + RATE), new Requests.RateLimitUpdate(limit), OK);
+            JsonNode saved = item(APPS, app).required("rateLimit");
+            if (limit == null) assertThat(saved.isNull()).isTrue();
+            else assertThat(saved.intValue()).isEqualTo(limit);
+            assertThat(item(APPS, otherApp).required("rateLimit").isNull()).isTrue();
         }
-        r.applicationStatus(a2, false, "test");
-        mvc.perform(get("/api/v1/departments").header("X-API-Key", key2)).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/v1/departments").header("X-API-Key", key1)).andExpect(status().isOk());
-        r.applicationStatus(a2, true, "test");
-        mvc.perform(get("/api/v1/departments").header("X-API-Key", key2)).andExpect(status().isOk());
-        r.deleteApplication(a2, "test");
-        assertThat(r.applications(List.of(a2))).isEmpty();
+
+        call(patch(appPath + STATUS), DISABLED, OK);
+        assertThat(item(APPS, app).path("enabled").asBoolean()).isFalse();
+        usingKey(BUSINESS, key, UNAUTHORIZED);
+        usingKey(BUSINESS, otherKey, OK);
+        call(patch(appPath + STATUS), ENABLED, OK);
+        assertThat(item(APPS, app).path("enabled").asBoolean()).isTrue();
+        usingKey(BUSINESS, key, OK);
+        call(delete(appPath), null, OK);
+        assertThat(ids(view(APPS))).doesNotContain(app);
+        usingKey(BUSINESS, key, UNAUTHORIZED);
+        usingKey(BUSINESS, otherKey, OK);
     }
 }

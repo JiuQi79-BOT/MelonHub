@@ -1,6 +1,6 @@
 package com.melonhub.rbac.cache;
 
-import static com.melonhub.rbac.service.common.cache.MelonHubCacheNames.*;
+import static com.melonhub.rbac.service.port.common.MelonHubCacheNames.*;
 import com.melonhub.rbac.service.port.common.ReadModels.*;
 import com.melonhub.rbac.service.port.common.AuthorizationCache.Lookup;
 import com.melonhub.rbac.service.port.common.AuthorizationCache.Status;

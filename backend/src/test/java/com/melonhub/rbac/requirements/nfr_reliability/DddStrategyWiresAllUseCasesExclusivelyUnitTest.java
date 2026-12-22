@@ -1,6 +1,7 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
 import com.melonhub.rbac.service.ddd.application.admin.DddAdminRoleService;
 import com.melonhub.rbac.service.ddd.application.audit.DddAuditSealService;
 import com.melonhub.rbac.service.ddd.application.console.DddAuthService;
@@ -25,7 +26,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Bean;
 
-/** 独立用例。 */
 class DddStrategyWiresAllUseCasesExclusivelyUnitTest extends BackendStrategyWiringUnitFixture {
     @Test
     @DisplayName("ARCH-06 ddd 策略仅装配全部 10 个 Ddd*Service 与 DDD 适配器，且零 Structured Bean")

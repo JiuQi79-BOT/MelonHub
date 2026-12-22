@@ -1,6 +1,7 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -8,7 +9,6 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 独立用例。 */
 class DddApplicationLayerNeverBypassesDomainPortsUnitTest extends ArchitectureBoundaryUnitFixture {
     @Test
     @DisplayName("ARCH-04 DDD 应用层（service.ddd.application）只能经领域仓储/网关端口访问基础设施，严禁直接依赖 DAO/Entity/Cache/Structured")

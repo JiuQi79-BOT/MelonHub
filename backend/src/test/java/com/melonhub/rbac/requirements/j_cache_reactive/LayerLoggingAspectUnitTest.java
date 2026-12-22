@@ -32,7 +32,7 @@ class LayerLoggingAspectUnitTest {
         MDC.put("requestId", "request-1234");
         MDC.put("actorId", "42");
         try {
-            Object result = new LayerLoggingAspect(auditLogs, Runnable::run).record(invocation);
+            Object result = new LayerLoggingAspect(auditLogs, Runnable::run, java.util.Optional.empty()).record(invocation);
             assertThat(result).isEqualTo("business result");
             org.mockito.ArgumentCaptor<AuditLogEntry> entry = org.mockito.ArgumentCaptor.forClass(AuditLogEntry.class);
             org.mockito.Mockito.verify(auditLogs).record(entry.capture());

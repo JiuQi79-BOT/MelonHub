@@ -1,6 +1,7 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -8,7 +9,6 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 独立用例。 */
 class FullPowerApplicationLayerIsIndependentUnitTest extends ArchitectureBoundaryUnitFixture {
     @Test
     @DisplayName("ARCH-05 FullPower 应用层与 DDD/结构化实现完全隔离")

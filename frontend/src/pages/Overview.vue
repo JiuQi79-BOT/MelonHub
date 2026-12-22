@@ -19,10 +19,11 @@ const metrics = computed(() => [
 ])
 const links = computed(() => [
   { title: '全局角色', text: '组合跨应用权限，设置角色继承关系。', path: '/authorization', tab: 'roles', visible: globalAccess.value },
-  { title: '用户授权', text: '分配角色、设置到期时间和发起复核。', path: '/authorization', tab: 'grants', visible: globalAccess.value },
+  { title: '用户授权', text: '分配角色、设置到期时间和发起复核。', path: '/authorization', tab: 'grants', visible: globalAccess.value && hub.can('org.view') },
   { title: '应用权限', text: '维护应用的登录、菜单、页面和按钮。', path: '/authorization', tab: 'permissions', visible: appAccess.value },
   { title: 'RBAC2 约束', text: '检查基数、互斥和共现规则。', path: '/constraints', visible: globalAccess.value },
-  { title: '部门与成员', text: '维护组织归属，查看可管理的成员。', path: '/departments', visible: hub.can('org.view') },
+  { title: '部门与成员', text: '维护组织归属，查看可管理的成员。', path: '/departments', visible: hub.me?.allApplications && hub.can('org.view') },
+  { title: '申请与复核', text: '查看授权申请，处理权限复核。', path: '/authorization', tab: 'governance', visible: hub.me?.allDepartments && hub.can('governance.view') },
   { title: '接入指南', text: '对接统一登录，查询用户权限。', path: '/integration', visible: true },
 ].filter(link => link.visible))
 async function load() {
@@ -41,6 +42,8 @@ onMounted(load)
   <PageHead title="权限概览" description="全局角色决定用户能做什么，部门限定组织关系和数据范围。">
     <a-button :loading="busy" @click="load"><ReloadOutlined />刷新</a-button>
   </PageHead>
+  <a-alert v-if="hub.me?.role === 'UNASSIGNED'" type="info" show-icon class="block-gap"
+           message="尚未设置平台管理范围" description="请联系有委派权限的管理员，在全局授权的用户角色中设置平台管理范围。" />
   <a-alert v-if="error" type="warning" :message="error" show-icon class="block-gap" />
   <div v-if="status?.counts" class="metrics">
     <a-card v-for="[label, value] in metrics" :key="String(label)" size="small">

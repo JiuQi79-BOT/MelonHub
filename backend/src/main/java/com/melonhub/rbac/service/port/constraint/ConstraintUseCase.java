@@ -12,4 +12,7 @@ public interface ConstraintUseCase {
     ConstraintResult status(Long userId, Long roleId, Long applicationId);
     void validate(ConstraintScope scope, ConstraintContext context);
 
+    /** 以待保存的关系替换单个角色，连同受影响的子角色和用户一起检查。 */
+    void validateRoleChange(long roleId, Set<Long> parents, Set<Long> permissions);
+
 }

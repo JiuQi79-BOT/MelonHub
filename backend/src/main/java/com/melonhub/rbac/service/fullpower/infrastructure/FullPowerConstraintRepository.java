@@ -42,57 +42,26 @@ public class FullPowerConstraintRepository implements ConstraintRepository {
         return dao.activeRoleIds(Set.of(user)).getOrDefault(user, Set.of());
     }
 
-    public Set<Long> permissions(long role) {
-        return dao.role(role).orElseThrow(() -> ApiException.missing("角色不存在")).permissionIds();
-    }
-
-    public Set<Long> filter(ConstraintScope scope, Set<Long> values, long applicationId) {
-        if (applicationId == 0 || values.isEmpty()) return values;
-        Set<Long> allowed = dao.permissions(applicationId).stream().map(ApplicationPermission::id).collect(Collectors.toSet());
-        if (scope == ConstraintScope.ROLE_PERMISSION) return values.stream().filter(allowed::contains).collect(Collectors.toSet());
-        List<GlobalRole> graph = dao.roles();
-        Set<Long> matches = new HashSet<>();
-        int size;
-        do {
-            size = matches.size();
-            for (GlobalRole role : graph) {
-                if (!Collections.disjoint(role.permissionIds(), allowed) || !Collections.disjoint(role.parentIds(), matches))
-                    matches.add(role.id());
-            }
-        } while (size != matches.size());
-        matches.retainAll(values);
-        return matches;
+    @Override
+    public Map<Long, Links> roleLinks() {
+        return dao.roles().stream().collect(Collectors.toMap(GlobalRole::id,
+                role -> new Links(Set.copyOf(role.parentIds()), Set.copyOf(role.permissionIds()))));
     }
 
     @Override
-    public List<Sample> samples(long app) {
-        Set<Long> allowed = dao.permissions(app).stream().map(ApplicationPermission::id).collect(Collectors.toSet());
-        List<GlobalRole> roles = dao.roles();
-        Set<Long> affected = filter(ConstraintScope.USER_ROLE,
-                roles.stream().map(GlobalRole::id).collect(Collectors.toSet()), app);
-        List<Sample> result = new ArrayList<>();
-        for (GlobalRole role : roles) {
-            if (affected.contains(role.id())) result.add(sample(ConstraintScope.ROLE_PERMISSION, role.id(),
-                    role.permissionIds(), allowed, app));
-        }
-        Map<Long, Set<Long>> grants = new HashMap<>();
-        java.time.Instant now = java.time.Instant.now();
-        for (GlobalRoleGrant grant : em.createQuery("select g from GlobalRoleGrant g", GlobalRoleGrant.class).getResultList()) {
-            if (grant.expiresAt() == null || grant.expiresAt().isAfter(now))
-                grants.computeIfAbsent(grant.userId(), ignored -> new HashSet<>()).add(grant.roleId());
-        }
-        grants.forEach((id, ids) -> {
-            if (!Collections.disjoint(ids, affected)) result.add(sample(ConstraintScope.USER_ROLE, id, ids, affected, app));
-        });
-        return result;
+    public Set<Long> applicationPermissions(long app) {
+        return dao.permissions(app).stream().map(ApplicationPermission::id).collect(Collectors.toSet());
     }
 
-    private Sample sample(ConstraintScope scope, long id, Set<Long> ids, Set<Long> allowed, long app) {
-        Set<Long> scoped = new HashSet<>(ids);
-        scoped.retainAll(allowed);
-        boolean user = scope == ConstraintScope.USER_ROLE;
-        java.util.function.Function<Set<Long>, ConstraintContext> view = values -> new ConstraintContext(
-                user ? id : 0, user ? 0 : id, user ? values : Set.of(), user ? Set.of() : values, app, "status");
-        return new Sample(scope, view.apply(Set.copyOf(ids)), view.apply(Set.copyOf(scoped)));
+    /** 只加载本次变动波及的用户，再取得这些用户完整的有效授予。 */
+    @Override
+    public Map<Long, Set<Long>> holders(Set<Long> affectedRoles) {
+        if (affectedRoles.isEmpty()) return Map.of();
+        List<Long> users = em.createQuery("""
+                select distinct g.userId from GlobalRoleGrant g
+                where g.roleId in :roles and (g.expiresAt is null or g.expiresAt > :now)
+                """, Long.class).setParameter("roles", affectedRoles)
+                .setParameter("now", java.time.Instant.now()).getResultList();
+        return dao.activeRoleIds(new HashSet<>(users));
     }
 }

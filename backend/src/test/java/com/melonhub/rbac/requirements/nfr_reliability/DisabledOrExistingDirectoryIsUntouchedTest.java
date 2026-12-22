@@ -8,10 +8,8 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 import static org.mockito.Mockito.*;
 
-/** 独立用例。 */
 class DisabledOrExistingDirectoryIsUntouchedTest extends GlobalDemoSeedFixture {
-    @Test
-    void disabledOrExistingDirectoryIsUntouched() {
+    @Test void disabledOrExistingDirectoryIsUntouched() {
         var users = mock(RbacUseCase.class);
         var global = mock(AuthorizationUseCase.class);
         new DemoData(users, global, false).run(null);

@@ -1,6 +1,7 @@
 package com.melonhub.rbac.requirements.nfr_reliability;
 
 import static org.assertj.core.api.Assertions.assertThat;
+
 import com.melonhub.rbac.service.ddd.application.rbac.DddRbacService;
 import com.melonhub.rbac.service.ddd.infrastructure.JpaRbacRepositoryAdapter;
 import com.melonhub.rbac.service.port.admin.AdminRoleUseCase;
@@ -25,7 +26,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Bean;
 
-/** 独立用例。 */
 class StructuredStrategyWiresAllUseCasesExclusivelyUnitTest extends BackendStrategyWiringUnitFixture {
     @Test
     @DisplayName("ARCH-05 默认或 structured 策略仅装配全部 10 个 Structured*Service，且零 DDD Bean")

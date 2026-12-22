@@ -6,7 +6,7 @@ import type { ApplicationPermission } from '../authorization'
 import { authorizationPath } from '../authorization'
 import GuardedButton from './GuardedButton.vue'
 
-const props = defineProps<{ applicationId: number; permissions: ApplicationPermission[] }>()
+const props = defineProps<{ builtin?: boolean; applicationId: number; permissions: ApplicationPermission[] }>()
 const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
 interface OperationInput {
   code: string
@@ -16,7 +16,7 @@ interface OperationInput {
   enabled: boolean
   authorityCode?: string | null
 }
-interface Operation extends OperationInput { id: number; version: number; permissionIds: number[] }
+interface Operation extends OperationInput { allRequired?: boolean; id: number; version: number; permissionIds: number[] }
 interface PreviewRow { code: string; change: 'CREATE' | 'UPDATE' | 'UNCHANGED' | 'CONFLICT'; issue: string | null }
 const changes = { CREATE: '新增', UPDATE: '更新', UNCHANGED: '无变化', CONFLICT: '冲突' }
 const empty = (): OperationInput => ({ code: '', name: '', method: 'GET', route: '', enabled: true })
@@ -33,11 +33,24 @@ const columns = [
   { title: '路由模板', dataIndex: 'route' }, { title: '后端权限码', key: 'authorityCode' },
   { title: '状态', key: 'status' }, { title: '操作', key: 'actions' },
 ]
+const platformColumns = [
+  { title: '方法', dataIndex: 'method', width: 96 }, { title: '路由模板', dataIndex: 'route' },
+  { title: '校验菜单或按钮', key: 'checks' },
+]
+const search = ref('')
+const nodes = computed(() => new Map(props.permissions.map(node => [node.id, node])))
+const visible = computed(() => {
+  const text = search.value.trim().toLowerCase()
+  if (!props.builtin || !text) return operations.value
+  return operations.value.filter(op => [op.method, op.route, op.name, ...op.permissionIds.map(id => nodes.value.get(id)?.code)]
+    .some(value => value?.toLowerCase().includes(text)))
+})
 let sequence = 0
 
 async function load() {
   const requestId = ++sequence
   operations.value = []
+  search.value = ''
   if (!props.applicationId) return
   error.value = ''
   loading.value = true
@@ -116,12 +129,23 @@ const applyImport = () => run(async () => {
 
 <template>
   <a-alert v-if="error" :message="error" type="error" show-icon class="catalog-error" />
-  <a-space wrap class="catalog-actions">
+  <template v-if="builtin">
+    <a-alert type="info" class="catalog-actions" show-icon message="平台接口沿用菜单和按钮权限"
+             description="目录由后端生成，实际操作还会校验管理范围、目标对象和委派权限。可在全局角色中调整授权。" />
+    <a-input-search v-model:value="search" class="catalog-actions" allow-clear placeholder="搜索方法、路由、权限名称或编码" />
+  </template>
+  <a-space v-else wrap class="catalog-actions">
     <GuardedButton fn="authorization.configure" :app="applicationId" :disabled="!applicationId" type="primary" @click="edit()">登记 API</GuardedButton>
     <GuardedButton fn="authorization.configure" :app="applicationId" :disabled="!applicationId" @click="importOpen = true">增量导入</GuardedButton>
   </a-space>
-  <a-table :columns="columns" :data-source="operations" :loading="loading" size="small" row-key="id">
+  <a-table :columns="builtin ? platformColumns : columns" :data-source="visible" :loading="loading" size="small" row-key="id">
     <template #bodyCell="{ column, record }">
+      <template v-if="column.key === 'checks'">
+        <a-tag v-if="record.permissionIds.length > 1" color="blue">{{ record.allRequired ? '同时满足' : '任一满足' }}</a-tag>
+        <div v-for="id in record.permissionIds" :key="id">
+          {{ nodes.get(id)?.name }} <code>{{ nodes.get(id)?.code }}</code>
+        </div>
+      </template>
       <template v-if="column.key === 'authorityCode'">{{ record.authorityCode ?? record.code }}</template>
       <template v-if="column.key === 'status'"><a-tag :color="record.enabled ? 'green' : undefined">{{ record.enabled ? '启用' : '停用' }}</a-tag></template>
       <template v-if="column.key === 'actions'">
@@ -161,7 +185,12 @@ const applyImport = () => run(async () => {
              :columns="[{ title: '标识', dataIndex: 'code' }, { title: '变更', key: 'change' }, { title: '原因', dataIndex: 'issue' }]">
       <template #bodyCell="{ column, record }"><template v-if="column.key === 'change'">{{ changes[(record as PreviewRow).change] }}</template></template>
     </a-table>
-    <a-space wrap class="catalog-actions">
+    <template v-if="builtin">
+    <a-alert type="info" class="catalog-actions" show-icon message="平台接口沿用菜单和按钮权限"
+             description="目录由后端生成，实际操作还会校验管理范围、目标对象和委派权限。可在全局角色中调整授权。" />
+    <a-input-search v-model:value="search" class="catalog-actions" allow-clear placeholder="搜索方法、路由、权限名称或编码" />
+  </template>
+  <a-space v-else wrap class="catalog-actions">
       <GuardedButton fn="authorization.configure" :app="applicationId" :disabled="!importText.trim()" :loading="saving" @click="previewImport">预览</GuardedButton>
       <GuardedButton fn="authorization.configure" :app="applicationId" :disabled="!pending || preview.some(row => row.change === 'CONFLICT')"
                      :loading="saving" type="primary" @click="applyImport">确认导入</GuardedButton>

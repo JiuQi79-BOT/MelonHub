@@ -77,6 +77,8 @@ class LegacyAuthorizationMigrationTest {
         RecordProtection protection = new RecordProtection(
                 new FieldCipher(java.util.UUID.randomUUID().toString().replace("-", "")),
                 new RecordSigner(java.util.UUID.randomUUID().toString().replace("-", "")), 1, 0, "", "");
+        // 本例保留非空旧授权，先验证 V40 保护与备份，再单独验证 V41 的拒绝路径。
+        // 不能让新加入的 SQL 迁移越过未在此注册的 V41 Java 迁移。
         Flyway flyway = Flyway.configure().dataSource(source).target("40")
                 .javaMigrations(new V38__ProtectRecords(protection), new V40__ProtectDomainRelations(protection)).load();
         flyway.migrate();

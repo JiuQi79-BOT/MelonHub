@@ -1,22 +1,24 @@
 package com.melonhub.rbac.requirements.i_security;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
+
 import com.melonhub.infrastructure.security.crypto.FieldCipher;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** R36 独立用例。 */
 class R36_FieldCipherRoundTripsWithRandomIvUnitTest extends R36_FieldSecurityUnitFixture {
     @Test
-    @DisplayName("R36 AES 字段加密每次使用随机 IV，且可以还原明文")
+    @DisplayName("R36 AES 三种密钥长度均能回读空值、中文、电话和补充字符，每次 IV 互异")
     void fieldCipherRoundTripsWithRandomIv() {
-        FieldCipher cipher = new FieldCipher("01234567890123456789012345678901");
-
-        String first = cipher.encrypt("张三");
-        String second = cipher.encrypt("张三");
-
-        assertThat(first).isNotEqualTo(second);
-        assertThat(cipher.decrypt(first)).isEqualTo("张三");
-        assertThat(cipher.decrypt(second)).isEqualTo("张三");
+        for (int length : AES_VALID) {
+            FieldCipher cipher = new FieldCipher(KEY.substring(0, length));
+            for (String text : FIELDS) {
+                String first = cipher.encrypt(text);
+                String second = cipher.encrypt(text);
+                assertThat(first).isNotEqualTo(second);
+                assertThat(cipher.decrypt(first)).isEqualTo(text);
+                assertThat(cipher.decrypt(second)).isEqualTo(text);
+            }
+        }
     }
 }
