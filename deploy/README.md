@@ -136,3 +136,10 @@ docker service logs --since 2m --timestamps -f melonhub_melonhub-backend
 ### V42 发布记录
 
 正式环境沿用 FullPower。后端切换为 `mh-r2-v42c-*`，对外前端先发布 `mh-r2-web-42-live`，2026-12-22 16 点完成角色弹窗修正 `mh-r2-web-42u1-live`。内网身份入口配置不变。受限发布目录保存 `pre-v42.sql.gz`、`pre-v42.json`、`before42-*.json` 与 `release42.sha256`。前端补发校验值在 `release42u1.sha256`。上线前在管理节点复核服务版本和摘要。内部备份、服务规格、密钥与生产日志不得进入源码包。
+
+### V42u3 跨应用角色编辑
+
+2026-12-22 19:39（北京时间）完成 MelonHub 前端滚动发布。未更新后端、数据库结构、身份入口或课程服务。先分发新静态资源并保持原首页，再切换至新首页。两个副本均保留上版入口引用的资源。
+
+- 当前前端挂载 `mh-r2-web-42u1-live`、`mh-r2-web-42u3` 和 `mh-r2-web-42u3-live-start`。首项是兼容资源包，检查版本时同时核对启动配置和首页所引用的 `index-DIDJiagy.js`。
+- 在受限发布目录用 `sha256sum --check release42u3.sha256` 和 `python3 deploy42u3.py verify` 复核。若此次前端需要回退，在确认仍为本次发布配置后执行 `python3 deploy42u3.py rollback`，恢复旧首页并保留两版资源。该操作只适用于本次前端更新，无需恢复业务库。
